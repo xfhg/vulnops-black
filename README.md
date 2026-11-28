@@ -2,7 +2,7 @@
   <img src="assets/logo.svg" alt="VulnOps logo" width="240">
 </p>
 
-# VulnOps V5.X
+# VulnOps V5.X.BlackArchLinux
 
 
 
