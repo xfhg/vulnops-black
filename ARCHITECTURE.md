@@ -190,10 +190,9 @@ approval from confirming changed content. It proves which dossier was reviewed,
 not that the reviewer's reasoning is correct. Unresolved/rejected claims cannot
 mark objectives achieved.
 
-Fresh context is not model diversity. The shipped routes retain OMP sign-in:
-Astra for investigation/review and GPT-6.1 Sol for the lead, Recon and separate
-remediation, all at High effort. Daybreak Red/Blue are account access tiers,
-not model selectors; configuration cannot grant their safeguards or entitlements.
+All shipped routes use GPT-6.2 Astra at High effort through OMP sign-in.
+OMP requests Daybreak Blue when the signed-in account has access on that model
+and `llm.codex_daybreak` is enabled.
 Diversity is evaluated against all relied-upon contributors, preserving historical
 attribution. Effort changes or a different lead/synthesizer do not create diversity.
 

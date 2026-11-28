@@ -1,7 +1,5 @@
 import { defineConfig } from '@playwright/test';
-import { existsSync } from 'node:fs';
-
-const systemChrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+import { browserExecutable } from './tests/browser-executable';
 export default defineConfig({
   testDir: './tests/e2e',
   timeout: 45_000,
@@ -12,7 +10,7 @@ export default defineConfig({
   use: {
     baseURL: 'http://127.0.0.1:43179',
     viewport: { width: 1440, height: 1000 },
-    launchOptions: { executablePath: process.env.STAKE_BROWSER ?? (existsSync(systemChrome) ? systemChrome : undefined) },
+    launchOptions: { executablePath: browserExecutable },
     screenshot: 'only-on-failure',
     trace: 'retain-on-failure',
   },

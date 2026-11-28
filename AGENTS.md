@@ -1080,7 +1080,7 @@ Never apply, commit, push, or open a pull request automatically.
 
 ## 9. OMP orchestration behavior
 
-Use the pinned OMP 18.13.1 batch calls with shared `context` and per-item `name`, `agent`,
+Use the pinned OMP batch calls with shared `context` and per-item `name`, `agent`,
 `task`, `solutionSpace`, and `schemaMode: "strict"`. Keep canonical stable IDs
 separate from returned runtime identities, which can be qualified or uniquified.
 Ordinary acceptance requires actual successful terminal strict yield and semantic
@@ -1116,11 +1116,9 @@ orchestration mechanism.
 The required `[llm.routing]` keys are `audit_lead`, `recon`, `sast`,
 `campaign_planning`, `intrusion`, `synthesis`, `final_verification`, `reproduction`,
 `remediation`, `advantage_lead`, `advantage` and `advantage_verification`.
-GPT-6.1 Sol High owns audit lead, Recon, the linked Advantage controller and
-the separate remediation execution. Astra High owns attack investigation,
-ordinary and Advantage Synthesis, independent review and optional reproduction.
-Exact shipped selectors are `openai-codex/gpt-6.1-sol:high` and
-`openai-codex/gpt-6-astra:high`, retaining OMP sign-in.
+Each group uses `openai-codex/gpt-6.2-astra:high` through OMP sign-in.
+Set `llm.codex_daybreak` in `config.toml` to control whether OMP requests
+Daybreak Blue on eligible accounts and models.
 Daybreak Red/Blue denote access tiers, not model IDs.
 Cyber requires Red approval; GPT-6 Cyber requires separate model approval and is
 not the shipped default. Blue provides reduced refusals on supported mainline

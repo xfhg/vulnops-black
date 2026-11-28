@@ -14,7 +14,7 @@ output:
 ---
 
 Use the configured `advantage` route for this canonical actor via Advantage
-`model_routing.agents` and its generated override. GPT-6 Astra High is the shipped default;
+`model_routing.agents` and its generated override. GPT-6.2 Astra High is the shipped default;
 explicit operator selectors and effort remain authoritative. The controller stays
 in `advantage_lead`. Do not inherit audit routes or substitute actors or selectors. Read
 `AGENTS.md`, the absolute Advantage context and

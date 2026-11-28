@@ -138,7 +138,7 @@ test('repair brief is the default and explicit presentation choices take precede
   expect(new URL(page.url()).searchParams.get('repairSelected')).toBeNull();
   await expect(inspector(page)).not.toBeVisible();
   await expect(brief).toBeVisible();
-  await workspace.screenshot({ path: '/private/tmp/atstake-repair-brief-desktop.png' });
+  await workspace.screenshot({ path: test.info().outputPath('atstake-repair-brief-desktop.png') });
 });
 
 test('qualified repair and record selection survives history and opens the exact owning attack step', async ({ page }) => {
@@ -326,7 +326,7 @@ test('checks remain finding-level context across multiple actions and executed d
   await expect(inspector(page).locator('.rm-no-evidence')).toHaveText('No supporting references recorded for this item.');
   await expect(inspector(page).locator('header .badge')).not.toHaveText(/passed|fixed|verified/i);
   await expect(metric(workspace, 'finding-level checks')).toHaveText('5');
-  await workspace.locator('.rm-detail').screenshot({ path: '/private/tmp/atstake-repair-map-desktop.png' });
+  await workspace.locator('.rm-detail').screenshot({ path: test.info().outputPath('atstake-repair-map-desktop.png') });
   await inspector(page).getByRole('button', { name: 'Open verification', exact: true }).click();
   expect(new URL(page.url()).searchParams.get('finding')).toBe(auditFinding);
   await expect(page.getByRole('tab', { name: 'Verify', exact: true })).toHaveAttribute('data-state', 'active');
@@ -404,7 +404,7 @@ for (const theme of ['light', 'dark'] as const) test(`narrow ${theme} repair map
   await expect(brief.getByText(longRationale, { exact: true })).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
   await page.evaluate(() => window.scrollTo(0, 0));
-  await page.screenshot({ path: `/private/tmp/atstake-repair-brief-${theme}-mobile.png` });
+  await page.screenshot({ path: test.info().outputPath(`atstake-repair-brief-${theme}-mobile.png`) });
   await showMap(page);
   await selectRecord(page, /^Proposed repair · action-1 ·/);
   const rationale = inspector(page).locator('.rm-detail-field').filter({ has: page.getByText('Rationale', { exact: true }) });
@@ -427,6 +427,6 @@ for (const theme of ['light', 'dark'] as const) test(`narrow ${theme} repair map
       return rect.width > 0 && rect.left >= bounds.left && rect.right <= bounds.right && rect.bottom <= bounds.bottom;
     });
   })).toBe(true);
-  await workspace.locator('.repair-map-canvas').screenshot({ path: `/private/tmp/atstake-repair-map-${theme}-mobile.png` });
+  await workspace.locator('.repair-map-canvas').screenshot({ path: test.info().outputPath(`atstake-repair-map-${theme}-mobile.png`) });
   expect(errors).toEqual([]);
 });

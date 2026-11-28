@@ -130,7 +130,7 @@ test('dense Overview keeps each desktop column flowing and every mobile reposito
     expect(advantage.y - handoff.bottom).toBeLessThanOrEqual(30);
     expect(advantage.y).toBeLessThan(repository.bottom - 100);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    await page.screenshot({ path: `/private/tmp/atstake-overview-density-${theme}-desktop.png`, fullPage: true, animations: 'disabled' });
+    await page.screenshot({ path: test.info().outputPath(`atstake-overview-density-${theme}-desktop.png`), fullPage: true, animations: 'disabled' });
   }
 
   await page.setViewportSize({ width: 390, height: 844 });
@@ -151,7 +151,7 @@ test('dense Overview keeps each desktop column flowing and every mobile reposito
     previousBottom = bounds.bottom;
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await page.screenshot({ path: '/private/tmp/atstake-overview-density-dark-mobile.png', fullPage: true, animations: 'disabled' });
+  await page.screenshot({ path: test.info().outputPath('atstake-overview-density-dark-mobile.png'), fullPage: true, animations: 'disabled' });
 
   for (const repository of repositories) {
     const region = page.getByRole('region', { name: regionNames.repositories, exact: true });

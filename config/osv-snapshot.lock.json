@@ -1,79 +1,79 @@
 {
+  "schema": "vulnops.osv-snapshot-lock.v1",
+  "snapshot": "2026-11-28",
+  "generated_at": "2026-11-28T22:20:19Z",
   "ecosystems": [
     {
       "name": "CRAN",
-      "sha256": "b092239a51d546052e39e99d9be2076ec1b16af17d8209486132e00cbe4a2360",
-      "size": 12434,
-      "url": "https://osv-vulnerabilities.storage.googleapis.com/CRAN/all.zip"
+      "url": "https://osv-vulnerabilities.storage.googleapis.com/CRAN/all.zip",
+      "size": 11944,
+      "sha256": "f71c441293f040c6527e0cdaf1cd0196fbd1a23e4ceec1fd47e7f42bd6f3d1c4"
     },
     {
       "name": "Go",
-      "sha256": "1c66a0fa4eff9463225f340374d60d8a72109bf84344f14eab4e4c9001b36345",
-      "size": 10901863,
-      "url": "https://osv-vulnerabilities.storage.googleapis.com/Go/all.zip"
+      "url": "https://osv-vulnerabilities.storage.googleapis.com/Go/all.zip",
+      "size": 13110345,
+      "sha256": "af38a17002c6cab2b3b556a361dfaadfcf8c42251776c56b91a4efb54074bdd7"
     },
     {
       "name": "Hackage",
-      "sha256": "dc35a58ed6c7cf88b69eaf956dc5cfc12438b1f33fbdf9030b6303b55e82ec4e",
-      "size": 51080,
-      "url": "https://osv-vulnerabilities.storage.googleapis.com/Hackage/all.zip"
+      "url": "https://osv-vulnerabilities.storage.googleapis.com/Hackage/all.zip",
+      "size": 66212,
+      "sha256": "a9f875da69cd94972931747471d20795b34cabcd387ee0b22b44c65c745e6885"
     },
     {
       "name": "Hex",
-      "sha256": "3b8c3962c5d37b047982410d0590c4fa573a160226f629353b624cdb3b4a3d53",
-      "size": 382091,
-      "url": "https://osv-vulnerabilities.storage.googleapis.com/Hex/all.zip"
+      "url": "https://osv-vulnerabilities.storage.googleapis.com/Hex/all.zip",
+      "size": 1033274,
+      "sha256": "9f13fc09964067ebbcac9b9b86f0838d17560c22f4fd05148ef44bb7b1d28a31"
     },
     {
       "name": "Maven",
-      "sha256": "ecaeba9cb98ffe140842c5ebbc86f84c3211abc504f0630ccae10978dd588d9a",
-      "size": 9907905,
-      "url": "https://osv-vulnerabilities.storage.googleapis.com/Maven/all.zip"
+      "url": "https://osv-vulnerabilities.storage.googleapis.com/Maven/all.zip",
+      "size": 10568622,
+      "sha256": "d55fcc55fda1605f26bdd0a732d0cbb69532e5f8ad35c1721ee4f662e9168ee2"
     },
     {
       "name": "NuGet",
-      "sha256": "e37f3df8b313f446a5e754063cb299d0100a5fe5fac6ea05240b6ed2927d1089",
-      "size": 2469822,
-      "url": "https://osv-vulnerabilities.storage.googleapis.com/NuGet/all.zip"
+      "url": "https://osv-vulnerabilities.storage.googleapis.com/NuGet/all.zip",
+      "size": 2820420,
+      "sha256": "2ba92e1454ecfbb7392132e375da71ae68dcce683636f870f8244c7d18eff95b"
     },
     {
       "name": "Packagist",
-      "sha256": "99e371ef9dc007c5890a6a2e7e59d3a0eb2a163756588a48075a09b9223aa455",
-      "size": 10101952,
-      "url": "https://osv-vulnerabilities.storage.googleapis.com/Packagist/all.zip"
+      "url": "https://osv-vulnerabilities.storage.googleapis.com/Packagist/all.zip",
+      "size": 11255728,
+      "sha256": "c3c4488dd1134a258e70a0c9cebddaddd3cae5c88c9204c8c82b62300bbbc11c"
     },
     {
       "name": "Pub",
-      "sha256": "5fdd3db5059b4f935a507385cb93cab3c35ba3d632332a5c8f5deb604f95a5c0",
-      "size": 19448,
-      "url": "https://osv-vulnerabilities.storage.googleapis.com/Pub/all.zip"
+      "url": "https://osv-vulnerabilities.storage.googleapis.com/Pub/all.zip",
+      "size": 25896,
+      "sha256": "e19f6fa83938e3b5e203086a99ea97da4a676cf645521c137f20ca352701e815"
     },
     {
       "name": "PyPI",
-      "sha256": "35292e9604211ba95aa46ec5e706b41593ed8dd44256e0fe048db7d8b0eda4a6",
-      "size": 32617950,
-      "url": "https://osv-vulnerabilities.storage.googleapis.com/PyPI/all.zip"
+      "url": "https://osv-vulnerabilities.storage.googleapis.com/PyPI/all.zip",
+      "size": 38352904,
+      "sha256": "7d3a3fa9ecc3a9bb33947604d75a2e8591057110fbc1e9c9ce2a675610796633"
     },
     {
       "name": "RubyGems",
-      "sha256": "f127e67f1efef9819c9bcc3cfbeb91330a44210a8eaa2b739b5b088cf3131987",
-      "size": 4323697,
-      "url": "https://osv-vulnerabilities.storage.googleapis.com/RubyGems/all.zip"
+      "url": "https://osv-vulnerabilities.storage.googleapis.com/RubyGems/all.zip",
+      "size": 5378382,
+      "sha256": "68e0c34db1f9a37596963c6190301c15239bf79ee5af6268331a5e0d58bdd501"
     },
     {
       "name": "crates.io",
-      "sha256": "0b08ee327283615665c254366dbc4c1b6a27f83843f5f8518d216a5c508b0b9d",
-      "size": 3314429,
-      "url": "https://osv-vulnerabilities.storage.googleapis.com/crates.io/all.zip"
+      "url": "https://osv-vulnerabilities.storage.googleapis.com/crates.io/all.zip",
+      "size": 4019152,
+      "sha256": "c81b98fbd77ac1465feaaceb7ffa0a6a94176dc55ee5463d1074887c0da3e859"
     },
     {
       "name": "npm",
-      "sha256": "2da3841aabfb786a40c5348594f2fd1a6cb234198ce2db4f46866bba4ca93c96",
-      "size": 212994100,
-      "url": "https://osv-vulnerabilities.storage.googleapis.com/npm/all.zip"
+      "url": "https://osv-vulnerabilities.storage.googleapis.com/npm/all.zip",
+      "size": 222689687,
+      "sha256": "786765d8d532c52b4d13343c751fe216ce841a252097ad9e156caf7e893d06f5"
     }
-  ],
-  "generated_at": "2026-07-29T00:00:00Z",
-  "schema": "vulnops.osv-snapshot-lock.v1",
-  "snapshot": "2026-07-29"
+  ]
 }

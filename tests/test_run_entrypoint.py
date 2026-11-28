@@ -4,10 +4,16 @@ Requires an installed bins/omp. These cases prove pre-readiness diagnostics and
 native login dispatch, not provider entitlement or a completed OAuth exchange.
 """
 import os
+import pty
+import re
+import select
+import signal
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import termios
+import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -73,6 +79,43 @@ class NativeEntrypointTests(unittest.TestCase):
         result = self.invoke("--version")
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertFalse((self.root / ".harness").exists())
+
+    def test_terminal_displays_vulnops_in_the_first_welcome_card(self):
+        version = (ROOT / "bins/.omp.version").read_text().strip().lstrip("v")
+        if int(version.split(".")[0]) < 19:
+            self.skipTest("the classic terminal does not support card role painters")
+        shutil.copytree(ROOT / "assets", self.root / "assets")
+        overlay = self.root / "ui.json"
+        overlay.write_text('{"startup":{"setupWizard":false,"showSplash":false}}')
+        env = {**self.env, "TERM": "xterm-256color", "COLORTERM": "truecolor",
+               "OMP_SKIP_SETUP": "1", "HTTPS_PROXY": "http://127.0.0.1:9",
+               "HTTP_PROXY": "http://127.0.0.1:9", "PI_NATIVES_DIR": str(self.home / "natives")}
+        env.pop("NO_COLOR", None)
+        command = ["bash", "-c", 'source "$1"; shift; harness_launch_omp "$@"', "probe",
+                   str(self.root / "scripts/harness-lib.sh"), str(self.root / "bins/omp"),
+                   "--config", str(overlay), "--tools", "read", "--no-session", "--no-extensions",
+                   "--no-skills", "--no-rules", "--no-lsp", "--offline"]
+        master, slave = pty.openpty()
+        self.addCleanup(os.close, master)
+        self.addCleanup(os.close, slave)
+        termios.tcsetwinsize(slave, (36, 100))
+        process = subprocess.Popen(command, cwd=self.root, env=env, stdin=slave, stdout=slave,
+                                   stderr=slave, start_new_session=True)
+        recording = bytearray()
+        deadline = time.monotonic() + 20
+        try:
+            while time.monotonic() < deadline and process.poll() is None:
+                if select.select([master], [], [], 0.25)[0]:
+                    recording.extend(os.read(master, 65536))
+                    if "▀▓▒░".encode() in recording:
+                        break
+        finally:
+            if process.poll() is None:
+                os.killpg(process.pid, signal.SIGTERM)
+            process.wait(timeout=10)
+        screen = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", recording.decode(errors="replace"))
+        self.assertIn(f"░▒▓▀  v{version}  ▀▓▒░", screen)
+        self.assertNotIn("▄▀▀▄ █▀▄▀▄ █▀▀▄", screen)
 
 
 if __name__ == "__main__":

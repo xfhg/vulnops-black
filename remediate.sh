@@ -46,7 +46,7 @@ trap 'finish_launcher 130' INT
 trap 'finish_launcher 143' TERM
 harness_prepare_omp_runtime "$HARNESS_ROOT"
 
-"${OMP_BIN}" \
+harness_launch_omp "$OMP_BIN" \
     --append-system-prompt "${HARNESS_ROOT}/.omp/main/vulnops-remediation-main.md" \
     --tools "$(harness_omp_tools)" \
     --config "$VULNOPS_OMP_RUNTIME_CONFIG" \

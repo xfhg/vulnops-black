@@ -5,6 +5,7 @@ No case here dispatches a native OMP task or proves installed-runtime readiness.
 from __future__ import annotations
 
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -38,6 +39,15 @@ def delivery(name, data=None, status="valid", content="terminal delivery"):
 
 
 class LifecycleTests(unittest.TestCase):
+    def test_linux_amd64_reaches_configuration_check(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(probe, "ROOT", Path(tmp)), \
+                patch.object(probe, "host_platform", return_value="linux_amd64"), \
+                patch.dict(os.environ, {"VULNOPS_OMP_AGENT_DIR": tmp}), \
+                patch.object(sys, "argv", ["probe-omp-lifecycle.py"]), \
+                patch.object(sys, "stderr", new_callable=io.StringIO) as diagnostics:
+            self.assertEqual(probe.main(), 1)
+            self.assertEqual(json.loads(diagnostics.getvalue())["reason"], "generated_configuration_missing")
+
     def success(self):
         parent = [spawn("Coordinator"), delivery("Coordinator", {"status": "ok"})]
         coordinator = [spawn("Slow", "Fast"), delivery("Coordinator.Fast", {"worker": "Fast"}),

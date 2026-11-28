@@ -177,7 +177,7 @@ test('empty CLI setup loads and switches every view, rolls back failures, and re
     await expect(page.getByRole('heading', { name: 'Load your reports' })).toBeVisible();
     await expect(page.locator('.metric-grid')).toHaveCount(0);
     await expect(page.getByLabel('Ordinary run folder', { exact: true })).toHaveValue('');
-    await page.screenshot({ path: '/private/tmp/atstake-source-setup-desktop.png' });
+    await page.screenshot({ path: test.info().outputPath('atstake-source-setup-desktop.png') });
     const alphaState = await loadPair(page, cli.url, alpha);
     expect(alphaState.persistence.status).toBe('remembered');
     expect(JSON.parse(await readFile(join(configDir, 'sources.json'), 'utf8'))).toEqual({ version: 1, ordinaryPath: alpha.ordinaryPath, advantagePath: alpha.advantagePath });
@@ -204,7 +204,7 @@ test('empty CLI setup loads and switches every view, rolls back failures, and re
     await assertAllViews(page, cli.url, beta);
     await openSettings(page);
     await expect(page.getByRole('region', { name: 'Currently loaded' })).toContainText(beta.ordinaryPath);
-    await page.screenshot({ path: '/private/tmp/atstake-sources-desktop.png' });
+    await page.screenshot({ path: test.info().outputPath('atstake-sources-desktop.png') });
     await page.keyboard.press('Escape');
     await page.goto(deepLink(cli.url, alpha));
     await expect(page.getByRole('heading', { name: 'Finding unavailable' })).toBeVisible();
@@ -389,7 +389,7 @@ for (const theme of ['light', 'dark'] as const) test(`${theme} narrow setup supp
     expect((await state(page, server.url)).generation).toBe(initial.generation);
     await page.getByLabel('Ordinary run folder', { exact: true }).fill(pair.ordinaryPath);
     await page.evaluate(() => window.scrollTo(0, 0));
-    await page.screenshot({ path: `/private/tmp/atstake-source-setup-${theme}-mobile.png` });
+    await page.screenshot({ path: test.info().outputPath(`atstake-source-setup-${theme}-mobile.png`) });
     await page.getByLabel('Ordinary run folder', { exact: true }).press('Enter');
     await expect(page.getByRole('heading', { name: 'Assessment overview', exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Assessment overview', exact: true })).toBeFocused();
@@ -408,7 +408,7 @@ for (const theme of ['light', 'dark'] as const) test(`${theme} narrow setup supp
     await page.keyboard.press('Enter');
     await expect(page.getByLabel('Ordinary run folder', { exact: true })).toHaveValue(pair.ordinaryPath);
     await page.locator('.sources-sheet-body').evaluate(element => { element.scrollTop = 0; });
-    await page.screenshot({ path: `/private/tmp/atstake-sources-${theme}-mobile.png` });
+    await page.screenshot({ path: test.info().outputPath(`atstake-sources-${theme}-mobile.png`) });
     expect(external).toEqual([]);
     expect(await inventory([pair])).toEqual(before);
   } finally { await server.close(); await rm(root, { recursive: true, force: true }); }

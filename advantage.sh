@@ -65,7 +65,7 @@ export VULNOPS_ADVANTAGE_LAUNCH_REQUEST
 harness_prepare_omp_runtime "$HARNESS_ROOT"
 cd "$HARNESS_ROOT"
 status=0
-"$OMP_BIN" \
+harness_launch_omp "$OMP_BIN" \
     --no-session \
     --append-system-prompt "${HARNESS_ROOT}/.omp/main/vulnops-advantage-main.md" \
     --tools "$(harness_omp_tools)" \

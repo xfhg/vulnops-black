@@ -243,7 +243,7 @@ for (const theme of ['light', 'dark'] as const) {
     expect(hierarchy.border).toBe('rgb(255, 29, 88)');
     await page.mouse.move(0, 0);
     await page.evaluate(() => window.scrollTo(0, 0));
-    await page.screenshot({ path: `/private/tmp/atstake-red-theme-${theme}-overview-desktop.png` });
+    await page.screenshot({ path: test.info().outputPath(`atstake-red-theme-${theme}-overview-desktop.png`) });
 
     await page.goto('/?view=attacks');
     await expect(page.locator('.ep-canvas')).toHaveAttribute('data-layout-status', 'ready');
@@ -257,7 +257,7 @@ for (const theme of ['light', 'dark'] as const) {
     await page.getByRole('tab', { name: 'Summary', exact: true }).click();
     await contrast(page.locator('.finding-summary-panel p, .finding-summary-panel dt, .finding-summary-panel dd, .finding-summary-panel h4, .summary-component-trigger, .summary-trace-provenance, .summary-trace-copy .ui-trace-title, .summary-trace-preview, .dossier-source-link strong, .dossier-evidence strong, .dossier-evidence small'), `${theme} summary and source evidence`);
     await page.evaluate(() => window.scrollTo(0, 0));
-    await page.screenshot({ path: `/private/tmp/atstake-red-theme-${theme}-detail-desktop.png` });
+    await page.screenshot({ path: test.info().outputPath(`atstake-red-theme-${theme}-detail-desktop.png`) });
 
     await page.getByRole('tab', { name: /^Reproduce/ }).click();
     await expect(page.locator('.code-content pre.shiki')).toHaveCount(3);
@@ -308,13 +308,13 @@ for (const theme of ['light', 'dark'] as const) {
     await contrast(page.locator('.assessment-overview .metric-label, .assessment-overview .metric-foot, .assessment-overview .badge, .assessment-overview .priority-row p, .assessment-overview th, .assessment-overview td, .assessment-overview button'), `${theme} narrow overview text`);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
     await page.evaluate(() => window.scrollTo(0, 0));
-    await page.screenshot({ path: `/private/tmp/atstake-red-theme-${theme}-overview-mobile.png` });
+    await page.screenshot({ path: test.info().outputPath(`atstake-red-theme-${theme}-overview-mobile.png`) });
     await page.goto('/?' + new URLSearchParams({ view: 'findings', finding: findingKey, mode: 'procedure', panel: 'reproduce' }));
     await expect(page.locator('.code-content pre.shiki')).toHaveCount(3);
     await contrast(page.locator('.finding-summary-text, .finding-header .button, .finding-header-facts dd, .detail-badges .badge, .finding-journey-tabs .tabs-trigger, .repro-effect dd, .reproduce-panel .button'), `${theme} narrow finding text and actions`);
     await contrast(page.locator('.code-content .shiki span[style]'), `${theme} narrow syntax`);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
     await page.evaluate(() => window.scrollTo(0, 0));
-    await page.screenshot({ path: `/private/tmp/atstake-red-theme-${theme}-detail-mobile.png` });
+    await page.screenshot({ path: test.info().outputPath(`atstake-red-theme-${theme}-detail-mobile.png`) });
   });
 }

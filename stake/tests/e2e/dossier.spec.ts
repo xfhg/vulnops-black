@@ -53,7 +53,7 @@ async function noOverflow(page: Page) {
 async function capturePanelViewport(page: Page, panel: string) {
   await page.getByRole('tablist', { name: 'Finding detail', exact: true }).evaluate(node => node.scrollIntoView({ block: 'start' }));
   await page.evaluate(() => window.scrollBy(0, -88));
-  await page.screenshot({ path: `/private/tmp/atstake-${panel}-desktop-viewport.png` });
+  await page.screenshot({ path: test.info().outputPath(`atstake-${panel}-desktop-viewport.png`) });
 }
 
 async function expandRecordedExplanation(page: Page, summary: Locator) {
@@ -101,7 +101,7 @@ test('summary inventory preserves complete component entrypoints, service contex
   await openDossier(page, 'summary');
   const summary = page.locator('.finding-summary-panel');
   const explanation = await expandRecordedExplanation(page, summary);
-  await explanation.screenshot({ path: '/private/tmp/atstake-trace-expanded-desktop.png' });
+  await explanation.screenshot({ path: test.info().outputPath('atstake-trace-expanded-desktop.png') });
   for (const title of ['Starting access and prerequisites', 'Why the boundary fails', 'Impact and limits']) {
     const trigger = explanation.getByRole('button', { name: title, exact: true });
     await trigger.focus();
@@ -143,7 +143,7 @@ test('summary inventory preserves complete component entrypoints, service contex
   await expect(page.getByRole('dialog')).not.toContainText('This reference is not registered');
   await page.keyboard.press('Escape');
   await noOverflow(page);
-  await summary.screenshot({ path: '/private/tmp/atstake-summary-desktop.png' });
+  await summary.screenshot({ path: test.info().outputPath('atstake-summary-desktop.png') });
   await capturePanelViewport(page, 'summary');
 });
 
@@ -177,7 +177,7 @@ test('reproduction keeps expected and observed effects distinct and supports key
   await expect(example).toContainText('SYNTHETIC_ORDER');
   await expect(example).toContainText('not executed');
   await noOverflow(page);
-  await reproduce.screenshot({ path: '/private/tmp/atstake-reproduce-desktop.png' });
+  await reproduce.screenshot({ path: test.info().outputPath('atstake-reproduce-desktop.png') });
   await capturePanelViewport(page, 'reproduce');
 
   await example.getByRole('button', { name: 'step-2', exact: true }).focus();
@@ -207,7 +207,7 @@ test('repair cards lead with the control change and retain source context, exact
   await expect(locations.locator('.repair-location-context p')).toBeVisible();
   await expect(action.locator('.repair-step-link')).toHaveCount(2);
   await noOverflow(page);
-  await repair.screenshot({ path: '/private/tmp/atstake-repair-desktop.png' });
+  await repair.screenshot({ path: test.info().outputPath('atstake-repair-desktop.png') });
   await capturePanelViewport(page, 'repair');
 
   await action.getByRole('button', { name: 'Show interruption', exact: true }).click();
@@ -242,24 +242,24 @@ test('all dossier panels wrap long recorded prose and component identities on a 
   await expect.poll(() => explanation.locator('.ui-trace-title, .summary-access-facts dd, .summary-boundary-grid p, .summary-impact').evaluateAll(nodes => nodes.every(node => node.scrollWidth <= node.clientWidth + 1 && node.scrollHeight <= node.clientHeight + 1))).toBe(true);
   await expect.poll(() => explanation.locator('.ui-trace-content').first().evaluate(node => getComputedStyle(node).animationName)).toBe('none');
   await noOverflow(page);
-  await explanation.screenshot({ path: '/private/tmp/atstake-trace-expanded-mobile.png' });
+  await explanation.screenshot({ path: test.info().outputPath('atstake-trace-expanded-mobile.png') });
   await summary.locator('.summary-component-trigger').nth(0).click();
   await summary.locator('.summary-component-trigger').nth(1).click();
   await expect(summary.locator('.summary-entrypoints p')).toHaveText(['POST /orders/approve', longEntrypoint, secondEntrypoint]);
   await noOverflow(page);
-  await summary.screenshot({ path: '/private/tmp/atstake-summary-mobile.png' });
+  await summary.screenshot({ path: test.info().outputPath('atstake-summary-mobile.png') });
 
   await page.getByRole('tab', { name: /^Reproduce/ }).click();
   const reproduce = page.locator('.reproduce-panel');
   await expect(reproduce.locator('.procedure-card')).toHaveCount(2);
   await expect(reproduce.getByRole('region', { name: 'Recorded technical example example-1', exact: true })).toContainText('not executed');
   await noOverflow(page);
-  await reproduce.screenshot({ path: '/private/tmp/atstake-reproduce-mobile.png' });
+  await reproduce.screenshot({ path: test.info().outputPath('atstake-reproduce-mobile.png') });
 
   await page.getByRole('tab', { name: /^Repair/ }).click();
   const repair = page.locator('.repair-panel');
   await expect(repair.getByRole('region', { name: 'Repair location orders.ts:42', exact: true }).locator('.repair-location-context p')).toBeVisible();
   await expect(repair.locator('.repair-components')).toContainText('long-fulfillment-namespace-');
   await noOverflow(page);
-  await repair.screenshot({ path: '/private/tmp/atstake-repair-mobile.png' });
+  await repair.screenshot({ path: test.info().outputPath('atstake-repair-mobile.png') });
 });

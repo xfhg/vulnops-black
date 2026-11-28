@@ -22,6 +22,7 @@ AGENT_DIR="${VULNOPS_BOOTSTRAP_AGENT_DIR:-${PI_CODING_AGENT_DIR}}"
 "$PYTHON" - "$HARNESS_ROOT" "$CONFIG_PATH" "$PROJECT_CONFIG_PATH" "$AGENT_DIR" <<'PY'
 from __future__ import annotations
 
+import json
 import os
 import sys
 from pathlib import Path
@@ -127,6 +128,10 @@ config_lines = [
     f"shellPath: {q(root / 'scripts/agent-shell.sh')}",
     "startup:",
     "  setupWizard: false",
+    "",
+    "providers:",
+    "  openai-codex:",
+    f"    daybreak: {json.dumps(llm.get('codex_daybreak', True))}",
     "",
     "modelRoles:",
 ]

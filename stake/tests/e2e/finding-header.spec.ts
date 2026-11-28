@@ -71,7 +71,7 @@ for (const viewport of [
     await expect(header.getByText(execution, { exact: true })).not.toBeVisible();
     await expect(header.getByText(scope, { exact: true })).not.toBeVisible();
     await noHorizontalOverflow(page);
-    await header.screenshot({ path: `/private/tmp/atstake-finding-header-${viewport.dark ? 'mobile' : 'desktop'}.png` });
+    await header.screenshot({ path: test.info().outputPath(`atstake-finding-header-${viewport.dark ? 'mobile' : 'desktop'}.png`) });
 
     const paragraph = main.locator('.finding-summary-text');
     await expect(paragraph).toHaveText(summary);

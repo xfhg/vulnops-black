@@ -39,7 +39,7 @@ inherit counters or require old failed work to be repaired/deleted. If admission
 fails, report its actual bounded error and stop; do not retry with altered inputs,
 fall back to stale context or issue commands against a guessed execution.
 
-Standalone startup selects `model_routing.controllers.advantage` (shipped GPT-6.1 Sol
+Standalone startup selects `model_routing.controllers.advantage` (shipped GPT-6.2 Astra
 High). In-session entry requires the existing effective controller to match that
 configured route; launch-selected metadata alone does not prove the model after
 a manual switch. Missing readiness or a mismatch stops dispatch, without model

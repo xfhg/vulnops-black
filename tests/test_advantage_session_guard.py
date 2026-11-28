@@ -31,11 +31,13 @@ class AdvantageSessionGuardTests(unittest.TestCase):
             shell = scripts / "agent-shell.sh"
             shell.write_text('#!/bin/bash\nexec /bin/bash "$@"\n')
             shell.chmod(0o755)
+            # Mirror the real one-shot commands. On Linux closing fd 3 with
+            # unread socket data can reset the parent's private IPC channel.
+            read_call = "import json, os\nwith os.fdopen(3) as channel: call = json.load(channel)\n"
             (scripts / "init-advantage.py").write_text(
-                "from pathlib import Path\nprint(Path('.harness/tmp/input.json').read_text())\n")
+                read_call + "from pathlib import Path\nprint(Path('.harness/tmp/input.json').read_text())\n")
             (scripts / "validate-advantage.py").write_text(
-                "import json, os, sys\nfrom pathlib import Path\n"
-                "call=json.load(os.fdopen(3))\n"
+                read_call + "import sys\nfrom pathlib import Path\n"
                 "phase=sys.argv[sys.argv.index('--phase')+1] if '--phase' in sys.argv else None\n"
                 "with open('events','a') as stream: stream.write('validate:'+str(phase)+'\\n')\n"
                 "if phase=='report' and Path('reject-report').exists():\n"
@@ -44,13 +46,13 @@ class AdvantageSessionGuardTests(unittest.TestCase):
                 "    print('not JSON'); sys.exit(0)\n"
                 "print(json.dumps({'run_id':call['run_id'],'phase':phase,'valid':True,'workers':call['workers']}))\n")
             (scripts / "render-advantage-report.py").write_text(
-                "from pathlib import Path\n"
+                read_call + "from pathlib import Path\n"
                 "with open('events','a') as stream: stream.write('render\\n')\n"
                 "Path('scan/report').mkdir(parents=True,exist_ok=True)\n"
                 "Path('scan/report/security-report.json').write_text('{\"saved\":true}')\n"
                 "print('fixture bounded renderer receipt')\n")
             (scripts / "advantage-cleanup.py").write_text(
-                "import sys\nfrom pathlib import Path\n"
+                read_call + "import sys\nfrom pathlib import Path\n"
                 "with open('events','a') as stream: stream.write('cleanup\\n')\n"
                 "Path(sys.argv[sys.argv.index('--context')+1]).unlink()\n")
             return self.node(r'''

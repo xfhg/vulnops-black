@@ -11,22 +11,24 @@ base_url = ""
 # API key — empty string if no auth required
 api_key = ""
 
+# Request Daybreak Blue when the signed-in account is eligible for the model.
+codex_daybreak = true
+
 # Every model-owned actor has an explicit provider/model:effort route.
-# Keep OMP sign-in: Astra handles investigation/review; GPT-6.1 Sol handles the rest.
-# All routes retain High reasoning. Daybreak access remains account-controlled.
+# All roles use GPT-6.2 Astra with High reasoning through OMP sign-in.
 [llm.routing]
-audit_lead = "openai-codex/gpt-6.1-sol:high"
-recon = "openai-codex/gpt-6.1-sol:high"
-sast = "openai-codex/gpt-6-astra:high"
-campaign_planning = "openai-codex/gpt-6-astra:high"
-intrusion = "openai-codex/gpt-6-astra:high"
-synthesis = "openai-codex/gpt-6-astra:high"
-final_verification = "openai-codex/gpt-6-astra:high"
-reproduction = "openai-codex/gpt-6-astra:high"
-remediation = "openai-codex/gpt-6.1-sol:high"
-advantage_lead = "openai-codex/gpt-6.1-sol:high"
-advantage = "openai-codex/gpt-6-astra:high"
-advantage_verification = "openai-codex/gpt-6-astra:high"
+audit_lead = "openai-codex/gpt-6.2-astra:high"
+recon = "openai-codex/gpt-6.2-astra:high"
+sast = "openai-codex/gpt-6.2-astra:high"
+campaign_planning = "openai-codex/gpt-6.2-astra:high"
+intrusion = "openai-codex/gpt-6.2-astra:high"
+synthesis = "openai-codex/gpt-6.2-astra:high"
+final_verification = "openai-codex/gpt-6.2-astra:high"
+reproduction = "openai-codex/gpt-6.2-astra:high"
+remediation = "openai-codex/gpt-6.2-astra:high"
+advantage_lead = "openai-codex/gpt-6.2-astra:high"
+advantage = "openai-codex/gpt-6.2-astra:high"
+advantage_verification = "openai-codex/gpt-6.2-astra:high"
 
 # Provider metadata (used by scripts/bootstrap-omp.sh to generate
 # .harness/home/.omp/agent/models.yml)

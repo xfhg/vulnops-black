@@ -109,7 +109,7 @@ harness_prepare_omp_runtime "$HARNESS_ROOT"
 # The shared allowlist also drives the live lifecycle readiness probe.
 cd "$HARNESS_ROOT"
 audit_status=0
-"${OMP_BIN}" \
+harness_launch_omp "$OMP_BIN" \
     --append-system-prompt "${HARNESS_ROOT}/.omp/main/vulnops-main.md" \
     --tools "$(harness_omp_tools)" \
     --config "$VULNOPS_OMP_RUNTIME_CONFIG" \

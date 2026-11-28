@@ -174,7 +174,7 @@ for (const theme of ['light', 'dark'] as const) {
         expect(bounds!.x + bounds!.width).toBeLessThanOrEqual((size === 'mobile' ? 390 : 1440) + 1);
       }
       await page.evaluate(() => document.fonts.ready);
-      await page.screenshot({ path: `/private/tmp/atstake-overview-modern-${theme}-${size}.png`, fullPage: true, animations: 'disabled' });
+      await page.screenshot({ path: test.info().outputPath(`atstake-overview-modern-${theme}-${size}.png`), fullPage: true, animations: 'disabled' });
       expect(errors).toEqual([]); expect(external).toEqual([]);
     });
   }

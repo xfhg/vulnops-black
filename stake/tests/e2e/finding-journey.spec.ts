@@ -149,7 +149,7 @@ test('proposed repair location alerts open the exact owning action guide and res
     await expect(page.locator('.repair-implementation-card[data-repair-id="action-2"]').getByRole('region', { name: 'Repair location orders.ts:42', exact: true }))
       .toContainText('No source excerpt is recorded for this location.');
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
-    await guide.screenshot({ path: `/private/tmp/atstake-repair-source-guide-${narrow ? 'mobile-dark' : 'desktop-light'}.png` });
+    await guide.screenshot({ path: test.info().outputPath(`atstake-repair-source-guide-${narrow ? 'mobile-dark' : 'desktop-light'}.png`) });
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await page.reload();
     await expect(guide).toBeFocused();

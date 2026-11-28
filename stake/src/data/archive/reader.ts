@@ -128,22 +128,29 @@ export class ZipPublicationReader implements PublicationReader {
     const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
     const chunks: string[] = [];
     let bytes = 0;
+    // Some stream implementations replace a sink rejection with a close error.
+    let sinkError: ArchiveError | undefined;
+    function rejectChunk(code: string, message: string): never {
+      sinkError = new ArchiveError(code, message);
+      throw sinkError;
+    }
     try {
       await entry.getData(new WritableStream<Uint8Array>({ write: chunk => {
         bytes += chunk.byteLength;
         this.actualBytes += chunk.byteLength;
-        if (bytes > maximum || bytes > entry.uncompressedSize) throw new ArchiveError('entry_limit', 'An expanded artifact exceeds its declared or permitted size.');
-        if (this.actualBytes > this.budgets.expandedBytes) throw new ArchiveError('archive_limit', 'Consumed entries exceed the 1 GiB actual expansion budget.');
+        if (bytes > maximum || bytes > entry.uncompressedSize) rejectChunk('entry_limit', 'An expanded artifact exceeds its declared or permitted size.');
+        if (this.actualBytes > this.budgets.expandedBytes) rejectChunk('archive_limit', 'Consumed entries exceed the 1 GiB actual expansion budget.');
         try { chunks.push(decoder.decode(chunk, { stream: true })); }
-        catch { throw new ArchiveError('invalid_content', 'Artifact is not valid UTF-8 text.'); }
+        catch { rejectChunk('invalid_content', 'Artifact is not valid UTF-8 text.'); }
       }}), { checkCrc32: true, useWebWorkers: false, useCompressionStream: true, signal: controller.signal });
+      if (sinkError) throw sinkError;
       if (bytes !== entry.uncompressedSize) throw new ArchiveError('invalid_archive', 'An expanded artifact differs from its declared size.');
       try { chunks.push(decoder.decode()); }
       catch { throw new ArchiveError('invalid_content', 'Artifact is not valid UTF-8 text.'); }
       return { text: chunks.join(''), bytes };
     } catch (error) {
       if (controller.signal.aborted) throw new ArchiveError(this.disposed ? 'retired_archive' : 'timeout', this.disposed ? 'This archive is no longer active.' : 'Artifact reading exceeded its runtime allowance.');
-      throw safeArchiveError(error);
+      throw sinkError ?? safeArchiveError(error);
     } finally { clearTimeout(timer); this.lifetime.signal.removeEventListener('abort', abort); }
   }
 

@@ -26,13 +26,13 @@ function selectedId(page: Page) {
 test('procedure, assessed trace and explicit composition expose independent records', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-  await page.screenshot({ path: '/private/tmp/stake-desktop.png', fullPage: true });
+  await page.screenshot({ path: test.info().outputPath('stake-desktop.png'), fullPage: true });
   await openFinding(page);
   await expect(page.locator('.graph-context-bar')).toContainText('2 recorded steps');
   await expect(page.locator('.react-flow__edge')).toHaveCount(1);
   await expect(page.locator('.graph-node-title')).toHaveText([firstAction, secondAction]);
   await node(page, firstAction).click();
-  await page.locator('.stake-explorer').screenshot({ path: '/private/tmp/stake-graph.png' });
+  await page.locator('.stake-explorer').screenshot({ path: test.info().outputPath('stake-graph.png') });
 
   await page.getByRole('tab', { name: 'Code trace', exact: true }).click();
   await expect(page.locator('.graph-evidence-node')).toHaveCount(8);

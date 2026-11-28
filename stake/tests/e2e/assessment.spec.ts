@@ -30,7 +30,7 @@ test('assessment tabs expose source scope, exact accounting, question details an
   await expect(page.getByLabel('Assessment', { exact: true })).toHaveValue('audit-fixture');
   await expect(page.getByRole('tab', { name: 'Overview', exact: true })).toHaveAttribute('data-state', 'active');
   await expect(page.getByRole('heading', { name: 'Limits that matter', exact: true })).toHaveCount(0);
-  await page.screenshot({ path: '/private/tmp/atstake-assessment-desktop.png', fullPage: true });
+  await page.screenshot({ path: test.info().outputPath('atstake-assessment-desktop.png'), fullPage: true });
 
   await page.getByRole('tab', { name: 'Source scope', exact: true }).click();
   const repositories = page.getByRole('table').first();
@@ -101,6 +101,6 @@ test('assessment remains usable on narrow screens with dark theme and reduced mo
   await page.getByRole('tab', { name: 'Overview', exact: true }).click();
   await page.getByLabel('Assessment', { exact: true }).selectOption('advantage-fixture');
   await page.evaluate(() => window.scrollTo(0, 0));
-  await page.screenshot({ path: '/private/tmp/atstake-assessment-narrow.png', fullPage: true });
+  await page.screenshot({ path: test.info().outputPath('atstake-assessment-narrow.png'), fullPage: true });
   expect(await page.evaluate(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches)).toBe(true);
 });

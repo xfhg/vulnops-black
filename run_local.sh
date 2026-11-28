@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Local macOS entrypoint: reuse global OMP login before harness containment.
+# Reuse the operator's OMP login before entering the harness-local home.
 set +x
 set -euo pipefail
 

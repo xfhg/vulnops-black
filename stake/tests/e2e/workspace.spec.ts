@@ -115,7 +115,7 @@ test('narrow layout, themes, reduced motion and keyboard navigation remain usabl
   await page.reload();
   await expect(page.locator('html')).toHaveClass('dark');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await page.screenshot({ path: '/private/tmp/stake-narrow.png', fullPage: true });
+  await page.screenshot({ path: test.info().outputPath('stake-narrow.png'), fullPage: true });
   await page.route('**/api/findings/*', async route => {
     const response = await route.fetch();
     const finding = await response.json();

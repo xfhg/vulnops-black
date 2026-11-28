@@ -107,7 +107,7 @@ for (const theme of ['light', 'dark'] as const) for (const narrow of [false, tru
     const bounds = await page.locator('.cg-canvas').boundingBox();
     expect(bounds!.width).toBeLessThanOrEqual(narrow ? 390 : 1440);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
-    await page.locator('.cg-workspace').screenshot({ path: `/private/tmp/atstake-code-map-${theme}-${narrow ? 'narrow' : 'desktop'}.png` });
+    await page.locator('.cg-workspace').screenshot({ path: test.info().outputPath(`atstake-code-map-${theme}-${narrow ? 'narrow' : 'desktop'}.png`) });
     expect(errors).toEqual([]);
   });
 }

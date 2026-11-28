@@ -168,7 +168,7 @@ npm run test:e2e:web
 
 `build` produces CLI assets in `dist` and `dist-server`; `build:web` produces the standalone browser app in `dist-browser`. `dev` starts only Vite UI tooling; use the built CLI for local report loading. `dev:web` supports browser import. Private static publication uses the separate app-only workflow in [SITES.md](SITES.md).
 
-Tests use synthetic reports, isolated settings and temporary servers. Build before each corresponding browser suite. Playwright uses `STAKE_BROWSER`, installed macOS Chrome, or its Chromium; install the latter during preparation with `npm exec -- playwright install chromium`. Test processes need loopback and browser-launch permission. Reserve port `43179` for local-server tests and `43181` for browser-runtime tests.
+Tests use synthetic reports, isolated settings and temporary servers. Build before each corresponding browser suite. Playwright uses `STAKE_BROWSER`, an installed Linux Chromium/Chrome or macOS Chrome, or its bundled Chromium; install the latter during preparation with `npm exec -- playwright install chromium`. Test processes need loopback and browser-launch permission. Reserve port `43179` for local-server tests and `43181` for browser-runtime tests.
 
 The UI uses React, Radix/shadcn-style components and Tailwind; React Flow with ELK handles graphs, Recharts handles charts, and Shiki renders inert code examples. Runtime assets are bundled locally.
 

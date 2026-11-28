@@ -27,7 +27,7 @@ test('entrypoint overview associates shared exact labels within each owning scop
   await expect(page.locator('.ep-canvas')).toHaveAttribute('data-layout-status', 'ready');
   await expect(page.locator('.react-flow__node.selected .ep-node-entrypoint')).toContainText('3 findings');
   expect(new URL(page.url()).searchParams.get('entrySelected')).toBe(selection);
-  await page.locator('.entrypoint-explorer').screenshot({ path: '/private/tmp/atstake-entrypoints.png' });
+  await page.locator('.entrypoint-explorer').screenshot({ path: test.info().outputPath('atstake-entrypoints.png') });
 });
 
 test('cluster focus and keyboard linear navigation preserve scope, evidence and finding handoff', async ({ page }) => {
@@ -97,7 +97,7 @@ test('all composed attacks render independent qualified chains and open the sele
   await expect(selected.getByRole('complementary', { name: 'Selected evidence inspector' })).toContainText('The downstream consumer identity still requires deployment evidence.');
   await page.getByRole('button', { name: 'Show all compositions graph', exact: true }).click();
   await expect(all.locator('.react-flow__edge.selected')).toHaveCount(1);
-  await page.locator('.ep-composed').screenshot({ path: '/private/tmp/atstake-compositions.png' });
+  await page.locator('.ep-composed').screenshot({ path: test.info().outputPath('atstake-compositions.png') });
   await selected.getByRole('button', { name: 'Open full finding', exact: true }).click();
   expect(new URL(page.url()).searchParams.get('mode')).toBe('composition');
   expect(new URL(page.url()).searchParams.get('view')).toBe('attacks');
@@ -134,5 +134,5 @@ test('overview remains usable on a narrow viewport with reduced motion', async (
   await page.getByRole('button', { name: 'Linear entrypoint view', exact: true }).click();
   await page.locator('.ep-linear-heading').first().click();
   await expect(page.getByRole('complementary', { name: 'Entrypoint evidence inspector' }).getByRole('heading', { name: 'POST /orders/approve', exact: true })).toBeVisible();
-  await page.screenshot({ path: '/private/tmp/atstake-entrypoints-mobile.png', fullPage: true });
+  await page.screenshot({ path: test.info().outputPath('atstake-entrypoints-mobile.png'), fullPage: true });
 });

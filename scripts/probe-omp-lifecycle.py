@@ -11,7 +11,6 @@ import argparse
 import json
 import os
 from pathlib import Path
-import platform
 import resource
 import shlex
 import signal
@@ -20,6 +19,7 @@ import sys
 import tempfile
 
 from model_routing import load_routing, split_selector
+from offline_package import PLATFORMS, host_platform
 
 ROOT = Path(__file__).resolve().parents[1]
 MAX_TRANSCRIPT = 32 * 1024 * 1024
@@ -313,7 +313,7 @@ def main() -> int:
         parser.error("timeout must be between 1 and 900 seconds")
     outcome = {"probe": "omp-lifecycle", "scenario": args.scenario, "status": "failed"}
     try:
-        if platform.system() != "Darwin" or platform.machine() != "arm64":
+        if host_platform() not in PLATFORMS:
             raise ProbeFailure("unsupported_platform")
         (ROOT / ".harness").mkdir(exist_ok=True)
         agent_dir = Path(os.environ.get("VULNOPS_OMP_AGENT_DIR", ROOT / ".harness/home/.omp/agent"))

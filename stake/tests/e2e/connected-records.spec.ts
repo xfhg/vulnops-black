@@ -29,7 +29,7 @@ test('opening connected records before selecting a node fits the complete metada
         && bounds.top >= viewport.top - 1 && bounds.bottom <= viewport.bottom + 1;
     });
   })).toBe(true);
-  await canvas.screenshot({ path: '/private/tmp/stake-connected-records-fitted.png', animations: 'disabled' });
+  await canvas.screenshot({ path: test.info().outputPath('stake-connected-records-fitted.png'), animations: 'disabled' });
 });
 
 test('connected records retain exact associations, keyboard selection, URL restoration and linear evidence access', async ({ page }) => {

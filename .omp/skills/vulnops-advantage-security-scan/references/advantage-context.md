@@ -422,8 +422,8 @@ baseline finding as reused/revalidated/contradicted/not_revisited without editin
 it. Links identify finding, classification, baseline IDs, result refs and source
 view. Rediscovery never counts as a new root. Effective contributor identity
 includes every relied-on baseline primitive and linked result.
-The existing Synthesis actor uses `advantage` (shipped GPT-6 Astra High); `advantage_lead`
-owns the GPT-6.1 Sol controller, and explicit operator selectors are authoritative.
+The existing Synthesis actor uses `advantage` (shipped GPT-6.2 Astra High); `advantage_lead`
+owns the GPT-6.2 Astra controller, and explicit operator selectors are authoritative.
 Author concrete starting access/prerequisites, controlled inputs, ordered causal
 actions, faithful examples and expected versus observed results before review.
 Each repair explains why its enforcement interrupts the named `breaks_steps`, with

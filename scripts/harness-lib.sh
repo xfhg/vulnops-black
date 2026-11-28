@@ -13,6 +13,19 @@ harness_omp_tools() {
     printf '%s\n' 'read,bash,edit,write,grep,glob,lsp,task,wait,todo'
 }
 
+# OMP 19 introduced the shared terminal card renderer used by the welcome extension.
+harness_launch_omp() {
+    local binary="$1" root version
+    shift
+    root="$(harness_root)"
+    if [[ -t 0 && -t 1 && -r "$root/bins/.omp.version" ]]; then
+        if IFS= read -r version < "$root/bins/.omp.version" && [[ "$version" =~ ^v?([0-9]+)\. ]] && (( BASH_REMATCH[1] >= 19 )); then
+            set -- --extension "$root/assets/omp-welcome.ts" "$@"
+        fi
+    fi
+    "$binary" "$@"
+}
+
 harness_prepare_omp_runtime() {
     local root="${1:-$(harness_root)}"
     # Task preflight reloads explicit overlays. Unarmed task spawns fail closed.

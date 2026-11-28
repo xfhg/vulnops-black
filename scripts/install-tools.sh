@@ -74,7 +74,7 @@ runtime_field() {
 fix_binary() {
     local path="$1"
     chmod +x "$path"
-    if command -v xattr >/dev/null 2>&1; then
+    if [[ "$platform" == darwin_* ]] && command -v xattr >/dev/null 2>&1; then
         xattr -d com.apple.quarantine "$path" 2>/dev/null || true
         xattr -d com.apple.provenance "$path" 2>/dev/null || true
     fi

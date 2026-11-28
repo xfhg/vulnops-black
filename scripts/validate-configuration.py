@@ -26,7 +26,9 @@ def main() -> None:
     cfg = tomllib.loads(text)
     only(cfg, {"llm", "harness"}, "top-level")
     llm = cfg.get("llm", {})
-    only(llm, {"base_url", "api_key", "routing", "provider"}, "llm")
+    only(llm, {"base_url", "api_key", "routing", "provider", "codex_daybreak"}, "llm")
+    if not isinstance(llm.get("codex_daybreak", True), bool):
+        raise SystemExit("llm.codex_daybreak must be a boolean")
     routing = resolve_routing(llm)
     provider = llm.get("provider", {})
     custom = str(provider.get("name", "on-prem"))

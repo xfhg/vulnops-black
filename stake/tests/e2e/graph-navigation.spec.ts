@@ -153,5 +153,5 @@ for (const theme of ['light', 'dark'] as const) test(`narrow ${theme} graph keep
   await page.keyboard.press('Enter');
   await expect(records(canvas)).toHaveCount(6);
   await expect(canvas.locator('.react-flow__edge')).toHaveCount(4);
-  await canvas.screenshot({ path: `/private/tmp/atstake-graph-navigation-${theme}-mobile.png` });
+  await canvas.screenshot({ path: test.info().outputPath(`atstake-graph-navigation-${theme}-mobile.png`) });
 });
