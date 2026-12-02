@@ -15,7 +15,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from advantage_contract import (PHASES, check_identity, envelope, load, load_context,
+from advantage_contract import (check_identity, envelope, load, load_context,
                                 resolve_reference, sha256_file, validate_phase)
 from advantage_baseline import admit_action_source, build_catalog, catalog_records
 from advantage_lifecycle import cleanup, context_document, initialize, parser_for, resolve_source

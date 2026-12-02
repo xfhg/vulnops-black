@@ -13,7 +13,7 @@ from typing import Any
 
 from artifact_policy import DEFAULT_ARTIFACT_LIMIT, publication_content_error
 from dependency_contract import discover_dependency_files, is_scannable_dependency_path, is_supported_dependency_file
-from evidence_refs import EvidenceIssue, source_file, validate_evidence_refs
+from evidence_refs import EvidenceIssue, source_file
 from evidence_accounting import classify_refs
 
 
@@ -692,7 +692,6 @@ def main() -> int:
                 if args.target is not None and args.target.resolve() != source_root.resolve():
                     raise ValueError("source root differs from audit context")
                 scan = Path(context["scan_base"])
-                counts = {}
                 for candidate in candidates:
                     classify_refs(scan, source_root, context["repositories"], candidate.get("evidence_refs"),
                                   owner=str(candidate.get("id", "candidate")), field="evidence_refs",

@@ -1,5 +1,4 @@
 """A19/A20 contracts; mocked wrapper calls never execute target code."""
-import importlib.util
 import json
 import os
 from pathlib import Path
