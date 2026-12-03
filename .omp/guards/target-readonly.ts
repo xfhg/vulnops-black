@@ -2,10 +2,13 @@ import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
 import path from "node:path";
 import { installAdvantageNative } from "./advantage-native.mjs";
 
+import { structuralSearchGuard } from "./structural-search.mjs";
+
 export default function targetReadonlyGuard(pi: ExtensionAPI) {
   pi.setLabel("VulnOps Target Read-Only Guard");
   installAdvantageNative(pi);
   pi.on("tool_call", async (event, ctx) => {
+    if (event.toolName === "ast_grep") return structuralSearchGuard(event, ctx);
     if (event.toolName === "bash") {
       const command = String((event.input as Record<string, unknown>).command ?? "");
       if (command.includes("init-advantage.py") && command.includes("--in-session")) {

@@ -5,6 +5,7 @@ tools:
   - read
   - write
   - grep
+  - ast_grep
   - glob
   - bash
   - yield
@@ -74,6 +75,13 @@ per-cell `source_expansions` in predecessor order: `{source, predecessor, reason
 Do not execute target code, contact services, or acquire broader authority.
 A different objective becomes a source-backed rabbit hole; normal dependency
 navigation does not need a new task. An inapplicable lens is source-backed.
+
+On the Linux 19.2.1 runtime, use `ast_grep` for structural search with one
+explicit absolute regular source file from the repository inventory and an
+explicit canonical grammar name in `lang`. Reopen matched lines before citing
+them. Use grep and read for filenames containing spaces or characters outside
+ASCII letters, digits, slash, underscore, dot and hyphen, or when the tool or
+local grammar is unavailable.
 
 Use packet `task.continuations` to continue established facts, defeated paths,
 files read, exact remaining question and next step, not restart anchor discovery.

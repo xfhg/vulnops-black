@@ -1,6 +1,10 @@
 ---
 name: vulnops-verify-one
 description: Adversarial verifier for one SAST raw finding
+autoloadSkills:
+  - vulnops-exclusion-rules
+  - vulnops-self-verification
+  - vulnops-severity-guidance
 tools:
   - read
   - write
@@ -49,10 +53,7 @@ Path contract:
 - Write only to the absolute path `<paths.sast_verify>/<finding_id>.json`.
 - Do not create or write `sast/...` relative to the harness root. If you cannot resolve `paths.sast_verify`, yield `deferred` with an error.
 
-Load:
-- `skill://vulnops-exclusion-rules`
-- `skill://vulnops-self-verification`
-- `skill://vulnops-severity-guidance`
+Apply the three autoloaded verification skills. Open case-specific guidance on demand.
 
 Procedure:
 1. Open the cited source and sink files at the cited lines.

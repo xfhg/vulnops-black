@@ -160,6 +160,16 @@ def exercise_relocated_gap_package(platform: str | None = None) -> dict:
         package_validator = relocated / "scripts/offline_package.py"
         command(sys.executable, package_validator, "verify-advantage-sources", relocated)
 
+        verifier = relocated / ".omp/agents/vulnops-verify-one.md"
+        original = verifier.read_text()
+        for invalid in ("vulnops-unknown", "vulnops-exclusion-rules"):
+            verifier.write_text(original.replace("  - vulnops-self-verification", "  - " + invalid, 1))
+            for arguments in ((sys.executable, validator, relocated),
+                              (sys.executable, package_validator, "verify-advantage-sources", relocated)):
+                rejected = command(*arguments, success=False)
+                case.assertIn("autoloadSkills", rejected.stderr)
+        verifier.write_text(original)
+
         # Both actual commands must reject the same broken transitive closure,
         # without a reviewer snapshot or an editor adapter supplying a fallback.
         reference = relocated / ".omp/skills/vulnops-self-verification/references/static-assessment.md"

@@ -90,6 +90,7 @@ Transfer this layout from the same release:
 ```text
 offline-build.sh
 scripts/offline_package.py
+scripts/omp_agent_fields.py
 scripts/osv_snapshot.py
 offline/<platform>/offline-pack-chunks.json
 offline/<platform>/*.part-*

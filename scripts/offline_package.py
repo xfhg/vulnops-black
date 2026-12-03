@@ -23,9 +23,11 @@ from urllib.parse import urlparse
 sys.dont_write_bytecode = True
 
 try:
+    from omp_agent_fields import frontmatter
     from osv_snapshot import ECOSYSTEMS as OSV_ECOSYSTEMS
     from osv_snapshot import load_lock as load_osv_lock
 except ModuleNotFoundError:  # Imported as scripts.offline_package in tests.
+    from scripts.omp_agent_fields import frontmatter
     from scripts.osv_snapshot import ECOSYSTEMS as OSV_ECOSYSTEMS
     from scripts.osv_snapshot import load_lock as load_osv_lock
 
@@ -868,6 +870,20 @@ def verify_native_skill_references(root: Path) -> set[str]:
         consumers.append(taxonomy)
     for path in consumers:
         documents[path] = read_document(path, path, path.name, methodology=False)
+
+    mandatory = {"vulnops-exclusion-rules", "vulnops-self-verification", "vulnops-severity-guidance"}
+    for agent in sorted((root / ".omp/agents").glob("vulnops-*.md")):
+        if agent.stem != "vulnops-verify-one" and "autoloadSkills" not in documents[agent]:
+            continue
+        try:
+            skills = frontmatter(agent).get("autoloadSkills", [])
+        except ValueError as exc:
+            raise ContractError(f"{label(agent)}: {exc}") from exc
+        if (not isinstance(skills, list) or any(not isinstance(s, str) or s not in entries for s in skills)
+                or len(skills) != len(set(skills))):
+            raise ContractError(f"{label(agent)}: unknown, duplicate, or malformed autoloadSkills")
+        if agent.stem == "vulnops-verify-one" and set(skills) != mandatory:
+            raise ContractError(f"{label(agent)}: mandatory verifier autoloadSkills differ")
 
     pending = list(documents)
     visited: set[Path] = set()
