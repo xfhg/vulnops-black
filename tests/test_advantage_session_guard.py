@@ -99,6 +99,23 @@ SCENARIO
 '''.replace("HELPER", json.dumps(HELPER)).replace("FIXTURE_ROOT", json.dumps(str(root))).replace(
                 "SCENARIO", scenario))
 
+    def test_phase_acceptance_logs_each_validator_disposition_once(self):
+        self.node(r'''
+import assert from 'node:assert/strict';
+import {fileURLToPath} from 'node:url';
+import {NativeInvocation} from HELPER;
+const live = new NativeInvocation({run_id:'run', input_path:fileURLToPath(HELPER)}, 'main');
+const events = [];
+live.log = event => events.push(event);
+const dispositions = [['baseline','ok'], ['planning','degraded'], ['investigation','skipped']];
+for (const [phase,status] of dispositions) {
+  const result = {run_id:'run', phase, status, valid:true};
+  live.accept(phase,result);
+  live.accept(phase,result);
+}
+assert.deepEqual(events, dispositions.map(([phase,status]) => ({phase,status})));
+'''.replace('HELPER', json.dumps(HELPER)))
+
     def test_native_leaf_packets_block_before_queue_or_attempt(self):
         self.native_scenario(r'''
 await validate('baseline');

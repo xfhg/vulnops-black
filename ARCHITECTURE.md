@@ -62,6 +62,7 @@ configuration, identity and deployment relationships.
 | `work/` | Disposable source, patch and experiment workspaces. |
 | `remediations/` | Published patch bundles and receipts. |
 | Configured LLM service | Receives required prompt/source context; local scanners do not make model analysis local. |
+| Host workflow collector | Receives lifecycle metadata through a nonblocking local FIFO. The service owns its spool, AWS credentials and S3 retries. [Host setup](offline.md#workflow-logging) |
 | Target execution | Disabled by default; available only through explicitly enabled, functional safe containment. |
 
 Investigation stays offline except for the configured LLM endpoint. Advisory

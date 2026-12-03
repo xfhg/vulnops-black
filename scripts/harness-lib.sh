@@ -8,6 +8,17 @@ harness_root() {
     cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd
 }
 
+# Host cleanup and logging must not search a directory writable by the agent.
+HARNESS_HOST_PATH=/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/opt/homebrew/bin
+harness_prepare_shutdown() {
+    export PATH="$HARNESS_HOST_PATH" PYTHONNOUSERSITE=1
+    unset PYTHONPATH PYTHONHOME PYTHONUSERBASE
+}
+
+harness_log_launcher() {
+    PATH="$HARNESS_HOST_PATH" python3 -IS "$VULNOPSV3_ROOT/scripts/workflow_log.py" "$@" || :
+}
+
 # Keep launchers and the live readiness probe on the same explicit tool contract.
 harness_omp_tools() {
     printf '%s\n' 'read,bash,edit,write,grep,glob,lsp,task,wait,todo'
@@ -18,6 +29,9 @@ harness_launch_omp() {
     local binary="$1" root version
     shift
     root="$(harness_root)"
+    if [[ -n "${VULNOPS_LOG_SESSION:-}" ]]; then
+        set -- --extension "$root/assets/omp-workflow-log.mjs" "$@"
+    fi
     if [[ -t 0 && -t 1 && -r "$root/bins/.omp.version" ]]; then
         if IFS= read -r version < "$root/bins/.omp.version" && [[ "$version" =~ ^v?([0-9]+)\. ]] && (( BASH_REMATCH[1] >= 19 )); then
             set -- --extension "$root/assets/omp-welcome.ts" "$@"
@@ -135,6 +149,8 @@ harness_setup_containment() {
     # HOME is intentionally harness-local so agent/tool side effects do not
     # spill into the operator's user profile.
     export HOME="${VULNOPSV3_HOME}"
+    # Python helpers run as the launcher. The agent can write to this home's user site.
+    export PYTHONNOUSERSITE=1
     export PATH="${root}/bins:${PATH}"
 }
 

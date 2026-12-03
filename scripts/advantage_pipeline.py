@@ -5,6 +5,8 @@ inputs; finalizers retain supported evidence and disclose unusable work without 
 """
 from __future__ import annotations
 
+from workflow_log import log_publication
+
 import argparse
 import importlib.util
 import copy
@@ -125,6 +127,8 @@ def immutable(context, relative, value):
     if path.exists():
         raise ValueError(f"immutable artifact already exists: {relative}")
     core.atomic_json(path, value)
+    if relative in OUTPUTS.values():
+        log_publication("advantage", context.get("run_id"), Path(relative).parts[0], relative)
     return path
 
 

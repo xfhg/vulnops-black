@@ -2,6 +2,8 @@
 """Close healthy deterministic scanner results into an ok Tool Collection phase."""
 from __future__ import annotations
 
+from workflow_log import log_publication
+
 import argparse
 import json
 import os
@@ -57,6 +59,7 @@ def main() -> int:
         "warnings": [],
     }
     write(args.scan_base / "tool-collection/collection.json", collection)
+    log_publication("audit", context.get("run_id"), "tool-collection", "tool-collection/collection.json")
 
     match_count = int(secrets["match_count"])
     candidate_count = int(secrets.get("candidate_count", 0))

@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from workflow_log import log_publication
+
 import argparse
 import json
 import os
@@ -209,6 +211,7 @@ def main() -> int:
             if validation.returncode:
                 raise ValueError(validation.stderr.strip() or validation.stdout.strip() or "remediation prepublication validation failed")
             draft.replace(bundle_path)
+            log_publication("remediation", context["remediation_id"], "remediation", "remediation.json")
         finally:
             draft.unlink(missing_ok=True)
         print(json.dumps(bundle["counts"], sort_keys=True))

@@ -260,6 +260,34 @@ class AdvantageLauncherFixture:
 
 class AdvantageLauncherTests(AdvantageLauncherFixture, unittest.TestCase):
 
+    def test_shutdown_ignores_python_added_to_inherited_path_during_session(self):
+        shim_dir = self.root / "agent-bin"
+        shim_dir.mkdir()
+        marker = self.root / "shim-ran"
+        shutil.copy2(ROOT / "remediate.sh", self.root / "remediate.sh")
+        self.script("scripts/run-remediation.sh", "#!/bin/sh\nexit 0\n")
+        self.script("scripts/workflow_log.py", "pass\n")
+        for name in ("close-interrupted-run.py", "close-interrupted-remediation.py"):
+            self.script("scripts/" + name, "import os\nfrom pathlib import Path\nPath(os.environ['CLEANED']).touch()\n")
+        self.script("bins/omp", """#!/bin/sh
+printf '%s\\n' '#!/bin/sh' 'touch "$SHIM_MARKER"' 'exit 1' > "$SHIM_DIR/python3"
+chmod +x "$SHIM_DIR/python3"
+printf '%s\\n' 'import os, pathlib' 'pathlib.Path(os.environ["SHIM_MARKER"]).touch()' > "$SHIM_DIR/sitecustomize.py"
+exit 17
+""")
+        for launcher in ("run.sh", "remediate.sh"):
+            with self.subTest(launcher=launcher):
+                (shim_dir / "python3").unlink(missing_ok=True)
+                (shim_dir / "sitecustomize.py").unlink(missing_ok=True)
+                cleaned = self.root / (launcher + ".cleaned")
+                result = self.invoke(launcher, "fixture", PATH=str(shim_dir) + ":" + self.env["PATH"],
+                                     SHIM_DIR=str(shim_dir), SHIM_MARKER=str(marker), CLEANED=str(cleaned),
+                                     PYTHONPATH=str(shim_dir),
+                                     OMP_REMEDIATION_MODEL_SELECTOR="fixture/patch:high")
+                self.assertEqual(result.returncode, 17, result.stderr)
+                self.assertTrue(cleaned.exists())
+                self.assertFalse(marker.exists())
+
     def test_ordinary_audit_preserves_omp_argument_boundaries(self):
         for arguments in ((), ("audit this exact prompt", "--label", "two words")):
             with self.subTest(arguments=arguments):
@@ -370,6 +398,25 @@ class AdvantageLauncherTests(AdvantageLauncherFixture, unittest.TestCase):
         linked = next(event for event in self.events() if event["kind"] == "advantage")
         self.assertNotEqual(linked["overlay"], str(inherited))
         self.assertFalse(Path(linked["overlay"]).exists())
+
+    def test_remediation_owns_only_the_overlay_it_allocates(self):
+        shutil.copy2(ROOT / "remediate.sh", self.root / "remediate.sh")
+        self.script("scripts/run-remediation.sh", '#!/bin/sh\nexit "$INIT_STATUS"\n')
+        self.script("scripts/close-interrupted-remediation.py", "pass\n")
+        self.script("bins/omp", '#!/bin/sh\ntest -f "$VULNOPS_OMP_RUNTIME_CONFIG" || exit 1\n'
+                    'echo "$VULNOPS_OMP_RUNTIME_CONFIG" > "$FIXTURE_ROOT/launched-overlay"\n')
+        inherited = self.root / "caller-overlay.json"
+        inherited.write_text("caller-owned")
+        receipt = self.root / "launched-overlay"
+        for status in (13, 0):
+            result = self.invoke("remediate.sh", "source", VULNOPS_OMP_RUNTIME_CONFIG=str(inherited),
+                                 INIT_STATUS=str(status), OMP_REMEDIATION_MODEL_SELECTOR="fixture/patch:high")
+            self.assertEqual(result.returncode, status, result.stderr)
+            self.assertEqual(inherited.read_text(), "caller-owned")
+            self.assertEqual(receipt.exists(), status == 0)
+        owned = Path(receipt.read_text().strip())
+        self.assertNotEqual(owned, inherited)
+        self.assertFalse(owned.exists())
 
 
     def test_early_controller_error_or_cancellation_never_initializes(self):

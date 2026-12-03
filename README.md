@@ -84,6 +84,10 @@ Remediation boxes show the steps within its separate workflow; patches are not a
 | Remediation | Generate production patches in a separate execution | `./remediate.sh` |
 | VulnOps @stake | Explore completed reports, code references and repair instructions | [Viewer guide](stake/README.md) |
 
+After one-time host setup, the collector streams controller and worker lifecycle
+metadata to S3 by default. Audits submit events through a nonblocking local FIFO.
+[Workflow logging setup](offline.md#workflow-logging)
+
 V5 is the product version; artifacts use schema `2.0` under `schemas/v2/`.
 
 V5 is an AI-driven security audit platform that investigates application code from an attacker’s perspective. It traces how weaknesses combine into paths to compromise, challenges those paths through independent review, and connects supported findings to the code and controls that need to change. Each finding explains the attacker’s starting access, the conditions required, the potential impact, and **the actions that break the attack path** // giving engineering teams evidence to prioritize and implement repairs, not just a list of findings.

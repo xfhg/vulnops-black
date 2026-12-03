@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from workflow_log import transition
+
 import argparse
 import json
 import os
@@ -387,6 +389,7 @@ def initialize(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int
     atomic_write(ledger_path, ledger)
     context_path = Path(os.environ.get("VULNOPS_AUDIT_CONTEXT", root / ".harness/audit-context.json"))
     atomic_write(context_path, context)
+    transition("audit", context["run_id"], status="initialized")
     print(json.dumps(context, indent=2, sort_keys=True))
     return 0
 

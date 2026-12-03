@@ -34,7 +34,11 @@ spawn only their declared workers with bounded concurrency.
    Every explicit Advantage invocation instead investigates fresh current source.
 3. Keep durable audit artifacts under `scans/`, linked remediation bundles under
    `remediations/`, and runtime state under `.harness/` or `work/`.
-4. Keep audit execution offline except for the configured LLM endpoint.
+4. Keep ordinary and Advantage audits offline except for the configured LLM
+   endpoint. The independent
+   host logging service may stream allowlisted workflow metadata to the operator's WORM S3 destination
+   during execution. OMP and phase publishers use only its nonblocking local
+   FIFO. The service owns AWS credentials and retries. See [host setup](offline.md#workflow-logging).
 5. Ordinary phases read `.harness/audit-context.json`; Advantage phases use only
    their initializer-returned immutable `input_path`. Use its absolute paths,
    current routes, depth and reproduction policy. Evidence retains original attribution.
@@ -125,6 +129,7 @@ hiding the original nonzero exit/cancellation status or changing completed evide
 Ordinary unfinished audits retain their recovery boundary. Advantage ends that
 invocation: another explicit request starts fresh (Section 18). Only host exit
 deletes the private runtime overlay; in-session closure keeps OMP available.
+The remediation launcher cleans up only its own overlay on startup failure.
 
 For ordinary audit requests only, initialize the requested depth exactly once:
 

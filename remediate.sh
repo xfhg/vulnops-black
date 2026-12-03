@@ -25,7 +25,9 @@ fi
 export VULNOPS_REMEDIATION_CONTEXT="${HARNESS_ROOT}/.harness/remediation-context.json"
 VULNOPS_REMEDIATION_LAUNCHER_SESSION_ID="$(date -u +%Y%m%dT%H%M%SZ)-$$-${RANDOM}${RANDOM}"
 export VULNOPS_REMEDIATION_LAUNCHER_SESSION_ID
-"${HARNESS_ROOT}/scripts/run-remediation.sh" "$SOURCE_SCAN" >/dev/null
+export VULNOPS_LOG_SESSION="remediation-$VULNOPS_REMEDIATION_LAUNCHER_SESSION_ID"
+harness_log_launcher launcher_start
+unset VULNOPS_OMP_RUNTIME_CONFIG
 
 close_interrupted_remediation() {
     if ! python3 "${HARNESS_ROOT}/scripts/close-interrupted-remediation.py" \
@@ -37,13 +39,16 @@ close_interrupted_remediation() {
 finish_launcher() {
     local status="${1:-$?}"
     trap - EXIT INT TERM
+    harness_prepare_shutdown
     close_interrupted_remediation
     rm -f "${VULNOPS_OMP_RUNTIME_CONFIG:-}"
+    harness_log_launcher launcher_exit "$status"
     exit "$status"
 }
 trap 'finish_launcher $?' EXIT
 trap 'finish_launcher 130' INT
 trap 'finish_launcher 143' TERM
+"${HARNESS_ROOT}/scripts/run-remediation.sh" "$SOURCE_SCAN" >/dev/null
 harness_prepare_omp_runtime "$HARNESS_ROOT"
 
 harness_launch_omp "$OMP_BIN" \

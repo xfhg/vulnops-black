@@ -208,3 +208,61 @@ package verification still checks its shipped inventory. See
   completed evidence; runtime rollback does not rewrite assessment records.
 
 Never pair a new archive with an old chunk manifest or edit package manifests by hand.
+
+## Workflow logging
+
+Audit, Advantage and remediation launchers capture workflow metadata by default.
+Provision the host service once per machine. It accepts bounded events on a local
+FIFO and spools them in its own private directory. The host needs an absolute AWS
+CLI executable supporting conditional PutObject, SHA-256 checksums and S3 Object
+Lock. This is a host dependency only. Package verification and the audit can run
+without the service or AWS connectivity.
+
+1. Supply the existing bucket and optional prefix in
+   `/etc/vulnops/harness-log-s3-uri`, one `s3://bucket/prefix` per host. Enable
+   versioning and default Object Lock retention on that bucket. Configure the
+   service identity through an instance role or service-readable
+   `/etc/vulnops/aws-config` and `/etc/vulnops/aws-credentials`. Restrict credentials
+   to the service account. Grant bucket Object Lock configuration read access and
+   object write and checksum read access on the prefix. Grant `s3:ListBucket`
+   with `s3:prefix` restricted to the configured prefix's `*/session.jsonl`
+   keys so replay can recognize a completed capture. With SSE-KMS, grant the
+   corresponding key permissions. Keep service code, AWS, configuration and
+   credential helpers in operator-managed locations outside agent-writable paths.
+2. Install `scripts/workflow-log-service.py` at
+   `/usr/local/libexec/vulnops/workflow-log-service.py` as a root-owned file.
+   On Linux, create the dedicated system user and group `vulnops-log`, and add
+   harness operators to the group for FIFO write access. Install
+   [the systemd unit](assets/log-service/vulnops-log.service) in
+   `/etc/systemd/system/`, run `systemctl daemon-reload` and
+   `systemctl enable --now vulnops-log`. A new operator login picks up group
+   membership. The service defaults to `/usr/bin/aws`. If AWS is installed
+   elsewhere, append `--aws /absolute/path/to/aws` to the unit's `ExecStart`.
+3. On macOS use a dedicated `_vulnopslog` user and group. Grant operators group
+   membership and provision `/var/db/vulnops-log-input` (0750) and
+   `/var/db/vulnops-log` (0700) owned by that account. Install
+   [the launchd plist](assets/log-service/org.vulnops.workflow-log.plist) as
+   root under `/Library/LaunchDaemons/`. Set the Python and AWS executable paths
+   to the host installation and run `launchctl bootstrap system /Library/LaunchDaemons/org.vulnops.workflow-log.plist`.
+
+Each capture has immutable `events/<sha256>.json` objects and
+a closing `session.jsonl` under the same prefix and capture ID. Controller and
+worker sessions have distinct opaque IDs. The stream includes workflow transitions,
+phase publications, tool types and statuses, and token counts when OMP supplies them.
+Prompts, arguments, tool output, target source and artifact contents stay out
+of the spool. The FIFO is a local input shared with the workflow account.
+WORM protects accepted bytes after delivery. The stream does not establish an
+independent finding verdict or authenticate arbitrary code running as that account.
+
+To see pending events, oldest age and known loss in the current spool, run
+`/usr/bin/python3 -I /usr/local/libexec/vulnops/workflow-log-service.py status`
+as the Linux service account. On macOS use the plist's Python executable and
+add `--spool /var/db/vulnops-log`.
+The service retains spooled bytes across network failures and restarts. It
+reuses the same conditional key and verifies the stored checksum on a duplicate.
+Collector outages, full buffers, full disk or abrupt host loss can leave gaps.
+Check service diagnostics for rejected delivery and capture warnings. Upload
+continues after launcher exit. Local spools are removed after the final object
+is confirmed. Keep the spool on storage sized for the expected outage window.
+If a capture ID already has a different immutable final object, the service
+retains the conflicting JSONL in a `.conflict` file for inspection.

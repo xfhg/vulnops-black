@@ -85,6 +85,8 @@ export VULNOPS_OMP_CONTROLLER_SELECTOR="$OMP_MODEL_SELECTOR"
 VULNOPS_LAUNCHER_SESSION_ID="$(date -u +%Y%m%dT%H%M%SZ)-$$-${RANDOM}${RANDOM}"
 VULNOPS_LAUNCHER_PID=$$
 export VULNOPS_LAUNCHER_SESSION_ID VULNOPS_LAUNCHER_PID
+export VULNOPS_LOG_SESSION="audit-$VULNOPS_LAUNCHER_SESSION_ID"
+harness_log_launcher launcher_start
 unset VULNOPS_OMP_RUNTIME_CONFIG VULNOPS_ADVANTAGE_LAUNCHER_SESSION_ID VULNOPS_ADVANTAGE_LAUNCH_REQUEST VULNOPS_ADVANTAGE_CONTEXT VULNOPS_ADVANTAGE_CALL
 
 close_interrupted_audit() {
@@ -97,8 +99,10 @@ close_interrupted_audit() {
 finish_launcher() {
     local status="${1:-$?}"
     trap - EXIT INT TERM
+    harness_prepare_shutdown
     close_interrupted_audit || { if [ "$status" -eq 0 ]; then status=1; fi; }
     rm -f "${VULNOPS_OMP_RUNTIME_CONFIG:-}"
+    harness_log_launcher launcher_exit "$status"
     exit "$status"
 }
 trap 'finish_launcher $?' EXIT

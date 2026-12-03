@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Publish Intrusion only after all bounded waves and composition decisions close."""
 from __future__ import annotations
+
+from workflow_log import log_publication
 import argparse
 import json
 import os
@@ -57,6 +59,7 @@ def main():
         if len(ids) != len(set(ids)):
             raise ValueError("duplicate intrusion candidate identity")
         publish(scan / "intrusion/intrusion-results.json", wrapper)
+        log_publication("audit", context.get("run_id"), "intrusion", "intrusion/intrusion-results.json")
     except (ValueError, OSError, KeyError, TypeError) as exc:
         errors.append(str(exc))
     counts = {name: sum(r.get("resolution", {}).get("outcome") == name for r in results) for name in ("established", "contradicted", "locally_unresolved", "externally_blocked", "budget_deferred", "execution_failed")}

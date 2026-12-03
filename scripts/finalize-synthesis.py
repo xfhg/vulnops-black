@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Close model-authored synthesis after strict schema validation."""
 from __future__ import annotations
+
+from workflow_log import log_publication
 import argparse,json,os,sys
 from datetime import datetime,timezone
 from pathlib import Path
@@ -228,6 +230,7 @@ def main()->int:
             return 0
     except (ValueError,OSError,KeyError,TypeError) as exc:print(f"synthesis provenance/reconciliation: {exc}",file=sys.stderr);return 1
     write(path,doc)
+    log_publication("audit", context.get("run_id"), "synthesis", "synthesis/findings.json")
     findings=json.loads(path.read_text()).get("findings",[]);counts={name:sum(x.get("origin")==name for x in findings) for name in ("standalone_known","known_impact_expansion","composite_chain","independent_discovery","cross_evidence_discovery")};needs=sum(x.get("status")=="needs_environment" for x in findings)
     limited=sum(row["disposition"]=="evidence_limited" for row in doc["non_promoted"])
     unreviewed_summary=f"\n- Unreviewed supplementary inputs: {len(doc['unreviewed'])}\n" if doc.get("unreviewed") else ""

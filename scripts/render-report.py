@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Publish accepted assessment dossiers without repeating source review."""
 from __future__ import annotations
+
+from workflow_log import log_publication
 import argparse,html,json,os,re,sys
 from datetime import datetime,timezone
 from pathlib import Path
@@ -814,6 +816,7 @@ def main()->int:
     write(a.scan_base/"report/phase-manifest.json",json.dumps(manifest,indent=2,sort_keys=True)+"\n")
     write(a.scan_base/"report/security-report.md",markdown_text)
     write(a.scan_base/"report/security-report.json",json.dumps(report,indent=2,sort_keys=True)+"\n")
+    log_publication("audit", context["run_id"], "report", "report/security-report.json")
     return 0
 if __name__=="__main__":
     try:raise SystemExit(main())

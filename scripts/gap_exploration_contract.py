@@ -6,6 +6,8 @@ admission receipts, never today's source tree or disposable graph index.
 """
 from __future__ import annotations
 
+from workflow_log import log_publication
+
 import argparse
 from copy import deepcopy
 from contextlib import nullcontext
@@ -801,6 +803,7 @@ def finalize_phase_locked(context, *, failure_reason=None):
     if linked(context):
         value = aggregate(context, failure_reason=failure_reason)
         publish(path(context, PHASE + "/results.json"), value)
+        log_publication("advantage", context.get("run_id"), PHASE, PHASE + "/results.json")
         return value
     ledger = dispatch_state(context)
     if ledger.get("finalization"):
@@ -815,6 +818,7 @@ def finalize_phase_locked(context, *, failure_reason=None):
         core.atomic_json(path(context, PHASE + "/results.json"), value)
     else:
         publish(path(context, PHASE + "/results.json"), value)
+    log_publication("audit", context.get("run_id"), PHASE, PHASE + "/results.json")
     now = core.now()
     phase = {"phase": PHASE, "status": value["status"], "started_at": ledger["started_at"], "completed_at": now,
              "inputs": [r["ref"] for r in read(context, PHASE + "/inputs.json")["inputs"]] if path(context, PHASE + "/inputs.json").exists() else [],

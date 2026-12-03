@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>org.vulnops.workflow-log</string>
+  <key>UserName</key><string>_vulnopslog</string>
+  <key>GroupName</key><string>_vulnopslog</string>
+  <key>ProgramArguments</key><array>
+    <string>/usr/bin/python3</string><string>-I</string>
+    <string>/usr/local/libexec/vulnops/workflow-log-service.py</string><string>serve</string>
+    <string>--aws</string><string>/usr/local/bin/aws</string>
+    <string>--spool</string><string>/var/db/vulnops-log</string>
+    <string>--fifo</string><string>/var/db/vulnops-log-input/events</string>
+  </array>
+  <key>KeepAlive</key><true/>
+  <key>RunAtLoad</key><true/>
+  <key>StandardErrorPath</key><string>/var/db/vulnops-log/service.log</string>
+</dict></plist>

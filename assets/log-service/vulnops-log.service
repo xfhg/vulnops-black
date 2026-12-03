@@ -1,0 +1,21 @@
+[Unit]
+Description=VulnOps workflow event collector and S3 uploader
+
+[Service]
+User=vulnops-log
+Group=vulnops-log
+RuntimeDirectory=vulnops-log
+RuntimeDirectoryMode=0750
+StateDirectory=vulnops-log
+StateDirectoryMode=0700
+UMask=0077
+ExecStart=/usr/bin/python3 -I /usr/local/libexec/vulnops/workflow-log-service.py serve
+Restart=always
+RestartSec=1
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

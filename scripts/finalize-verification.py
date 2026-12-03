@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Finalize strict synthesized findings from fresh-context verifier results."""
 from __future__ import annotations
+
+from workflow_log import log_publication
 import argparse, importlib.util, json, os, re
 from datetime import datetime, timezone
 from pathlib import Path
@@ -269,6 +271,7 @@ def main()->int:
     if error:raise ValueError(error)
     require_active_phase(a.scan_base,context,"final-verification")
     write(a.scan_base/"final-verification/findings.json",output)
+    log_publication("audit", context.get("run_id"), "final-verification", "final-verification/findings.json")
     (a.scan_base/"final-verification/summary.md").write_text("# Independent Final Verification\n\n"+"\n".join(f"- {k.replace('_',' ').title()}: {v}" for k,v in counts.items())+f"\n- Verifier model: {verifier}\n- Model diversity: {str(diversity).lower()}\n")
     write(a.scan_base/"final-verification/phase-manifest.json",manifest)
     return 0

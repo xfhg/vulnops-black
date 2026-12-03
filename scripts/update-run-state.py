@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from workflow_log import transition
+
 import argparse
 import json
 import os
@@ -297,6 +299,9 @@ def update(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     # the matching manifest checkpoint is published; recovery never infers it from files.
     atomic_write(ledger_path, ledger)
     atomic_write(manifest_path, manifest)
+    transition("audit", manifest["run_id"], phase=args.phase, task=args.task,
+               status=phase_status or manifest["status"], task_status=task.get("status") if args.task else None,
+               attempt=task.get("attempts") if args.task else None, published=bool(args.artifact))
     if args.run_status == "complete":
         from report_bundle import retire_controls
         retire_controls(scan, manifest["run_id"])
@@ -373,6 +378,8 @@ def close_optional_failure(scan: Path, manifest: dict, ledger: dict,
         manifest["updated_at"] = timestamp()
         atomic_write(scan / "task-ledger.json", ledger)
         atomic_write(scan / "run-manifest.json", manifest)
+        transition("audit", manifest["run_id"], phase="gap-exploration", task="GapExploration",
+                   status="degraded", task_status="failed", attempt=task["attempts"], published=True)
     except (OSError, ValueError, TypeError, KeyError) as exc:
         parser.error(str(exc))
     return 0

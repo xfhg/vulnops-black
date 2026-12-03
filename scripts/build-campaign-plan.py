@@ -2,6 +2,8 @@
 """Prepare optional discovery, then seal deterministic source-first campaigns."""
 from __future__ import annotations
 
+from workflow_log import log_publication
+
 import argparse
 from datetime import datetime, timezone
 import json
@@ -168,6 +170,7 @@ def main() -> int:
     _schema(doc, "campaign-plan.schema.json")
     validate_selection(scan, target, context, doc)
     write(plan_path, doc)
+    log_publication("audit", context.get("run_id"), "campaign-planning", "campaign-planning/campaign-plan.json")
     counts = {lane: sum(c["lane"] == lane for c in doc["campaigns"])
               for lane in ("primitive_led", "gap_driven", "direct_validation")}
     unresolved = sum(row["status"] == "evidence_limited" for row in doc["evidence_dispositions"])

@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from workflow_log import log_publication
+
 import argparse
 import hashlib
 import json
@@ -720,6 +722,7 @@ def finalize(root: Path, repo: Path, scan: Path, *, validate_only: bool = False)
             raise ValueError("SAST verified proof differs from deterministic reviewer-derived support")
         return
     write(scan / "sast/verified-findings.json", verified)
+    log_publication("audit", context.get("run_id"), "sast", "sast/verified-findings.json")
     write(scan / "sast/dropped-findings.json", validation_dropped)
     write(scan / "sast/coverage-ledger.json", ledger)
     validate_sast_provenance(scan, routing, source_root=repo, repositories=repositories)

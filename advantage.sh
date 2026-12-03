@@ -33,14 +33,18 @@ source "${HARNESS_ROOT}/scripts/harness-lib.sh"
 harness_setup_containment "$HARNESS_ROOT"
 VULNOPS_ADVANTAGE_LAUNCHER_SESSION_ID="$(date -u +%Y%m%dT%H%M%SZ)-$$-${RANDOM}${RANDOM}"
 export VULNOPS_ADVANTAGE_LAUNCHER_SESSION_ID
+export VULNOPS_LOG_SESSION="advantage-$VULNOPS_ADVANTAGE_LAUNCHER_SESSION_ID"
+harness_log_launcher launcher_start
 export VULNOPS_LAUNCHER_PID=$$
 # Never inherit ownership of another launcher's overlay or audit context.
 unset VULNOPS_OMP_RUNTIME_CONFIG VULNOPS_LAUNCHER_SESSION_ID VULNOPS_ADVANTAGE_CONTEXT VULNOPS_ADVANTAGE_CALL
 finish_launcher() {
     local status="${1:-$?}"
     trap - EXIT INT TERM
+    harness_prepare_shutdown
     rm -f "${VULNOPS_OMP_RUNTIME_CONFIG:-}"
     echo "[advantage] exit status: $status" >&2
+    harness_log_launcher launcher_exit "$status"
     exit "$status"
 }
 # Native invocation teardown owns temporary Advantage inputs and descendants.

@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from workflow_log import transition
+
 import argparse
 import json
 from pathlib import Path
@@ -102,6 +104,7 @@ def main() -> int:
             context = load_object(pointer)
             if context.get("remediation_id") == bundle["remediation_id"] and context.get("remediation_base") == str(base):
                 pointer.unlink()
+    transition("remediation", manifest["remediation_id"], status=args.status, attempt=attempts, published=bool(artifact_ref))
     return 0
 
 

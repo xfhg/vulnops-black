@@ -3,6 +3,7 @@ import { readFileSync, realpathSync, lstatSync, rmSync } from "node:fs";
 import { spawn } from "node:child_process";
 import path from "node:path";
 import os from "node:os";
+import { opaqueId, producer } from "../../assets/omp-workflow-log.mjs";
 // Rebound OMP factories share this module, but never serialize its live maps.
 // Lifecycle starts, not task declarations or queued jobs, establish execution.
 const phases = ["baseline", "planning", "investigation", "gap-exploration", "synthesis", "final-verification", "handoff", "report"];
@@ -120,6 +121,9 @@ export class NativeInvocation {
   inputHash;
   constructor(context, rootId) {
     this.rootId = rootId;
+    const send = producer("harness");
+    const execution = createHash("sha256").update(String(context.run_id)).digest("hex");
+    this.log = (fields) => send("workflow_transition", { workflow: "advantage", execution, ...fields });
     this.context = context;
     this.inputHash = fileHash(context.input_path);
   }
@@ -151,6 +155,7 @@ export class NativeInvocation {
       yieldFailed: false
     };
     this.workers.set(runtimeId, worker);
+    this.log({ phase: binding.phase, status: "running", agent: opaqueId(runtimeId), attempt });
     let resolve;
     const promise = new Promise(done => { resolve = done; });
     this.terminalWaiters.set(runtimeId, { promise, resolve });
@@ -297,6 +302,7 @@ export class NativeInvocation {
     const index = phases.indexOf(phase);
     if (index < 0 || phases.slice(0, index).some((prior) => !this.accepted.has(prior)))
       fail("phase predecessor validation is missing");
+    if (!this.accepted.has(phase)) this.log({ phase, status: result.status });
     this.accepted.add(phase);
   }
   call(caller, phase, operation) {

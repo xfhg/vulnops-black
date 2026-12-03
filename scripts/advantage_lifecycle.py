@@ -2,6 +2,8 @@
 """Fresh Advantage intake and read-only evidence validation; no recovery state."""
 from __future__ import annotations
 
+from workflow_log import log_publication, transition
+
 import argparse
 import json
 import os
@@ -185,12 +187,14 @@ def initialize(args) -> dict:
             "patch_ref": (context["patch_binding"] or {}).get("patch_ref"), "limitations": []}}
         catalog = build_catalog(context, scan)
         atomic_json(base / "baseline/catalog.json", catalog)
+        log_publication("advantage", run_id, "baseline", "baseline/catalog.json")
         document = context_document(context)
         # Exclusive immutable input publication; no mutable context or last-run pointer.
         with input_path.open("x", encoding="utf-8") as handle:
             input_created = True
             json.dump(document, handle, indent=2, sort_keys=True)
             handle.write("\n")
+        transition("advantage", run_id, phase="baseline", status="initialized")
         return document
     except BaseException:
         if input_created:

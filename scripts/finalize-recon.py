@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from workflow_log import log_publication
+
 import argparse
 import json
 import os
@@ -146,6 +148,7 @@ def main() -> int:
     validate_recon_provenance(scan, context.get("model_routing") or {})
     document["evidence_quality"] = recon_evidence_quality(scan, repo, context["repositories"])
     write(repo_context_path, document)
+    log_publication("audit", context.get("run_id"), "recon", "repo-context/repo-context.json")
 
     outputs = [
         "repo-context/repo.md",

@@ -1,6 +1,8 @@
 """Selected patch assessments and historical finding actions; never a patch publisher."""
 from __future__ import annotations
 
+from workflow_log import log_publication
+
 import argparse
 import copy
 import hashlib
@@ -532,6 +534,7 @@ def finalize_handoff(base: Path, context: dict) -> dict:
         document["tracking"] = {"status": "completed", "records": records}
     document = assess_actions(context, document)
     core().atomic_json(base / "handoff/actions.json", document)
+    log_publication("advantage", context.get("run_id"), "handoff", "handoff/actions.json")
     from advantage_pipeline import record_source_receipts
     record_source_receipts(context, "handoff")
     return document

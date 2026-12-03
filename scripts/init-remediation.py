@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from workflow_log import transition
+
 import argparse
 import json
 import os
@@ -321,6 +323,7 @@ def main() -> int:
             )
         )
         atomic_json(context_path, context)
+        transition("remediation", selected_manifest["remediation_id"], status="initialized")
         print(json.dumps(context, indent=2, sort_keys=True))
         return 0
     except (OSError, ValueError, KeyError, json.JSONDecodeError) as exc:
