@@ -36,6 +36,18 @@ The fetch verifies the local advisory databases against `config/osv-snapshot.loc
 
 ## Ordinary Red Team audit
 
+| Phase | What it does | Evidence handed forward |
+|---|---|---|
+| **01 · Recon** | Map the application and identify where trust changes. | A source map of projects, identities, assets, entrypoints and trust boundaries. |
+| **02 · Tool Collection** | Collect dependency observations and redacted indicators of exposed secrets. | Normalized dependency and redacted-secret observations with collection receipts. |
+| **03 · ThreatHunter** | Review candidate weaknesses against the source and record counterevidence. | Source-reviewed candidates with their supporting evidence and outstanding questions. |
+| **04 · Campaign Planning** | Identify the objectives and open questions the audit will assess. | A campaign plan that identifies objectives and missing evidence for each proposed transition. |
+| **05 · Intrusion** | Assess whether the available evidence supports a proposed chain or an alternative route. | Results that record which transitions have compatible conditions and which alternatives have support. |
+| **06 · Gap Exploration** | Examine consequential questions left open by the earlier phases. | Results for the remaining paths, including unresolved conditions. |
+| **07 · Synthesis** | Group findings by root cause and link each proposed repair to the behavior it addresses. | A dossier for each distinct root cause or supported chain, with repairs linked to the steps they interrupt. |
+| **08 · Final Verification** | Independently challenge the claimed access, controls, conditions and impact. | Independent verdicts, corrections, rejections and the evidence still needed for uncertain claims. |
+| **09 · Report** | Publish the reviewed findings with their scope and limitations. | Markdown and JSON publications containing the reviewed findings, evidence, repair guidance and limits. |
+
 ```mermaid
 ---
 config:
@@ -103,7 +115,18 @@ The audit lead accepts each phase’s evidence before the next phase begins. [Ph
 
 ## Advantage audit
 
-Advantage requires a completed ordinary audit as its baseline.
+Advantage requires a completed ordinary audit as its baseline. Investigation uses all eight phases. Actions-only uses phases 01, 07 and 08.
+
+| Phase | What it does | Evidence handed forward |
+|---|---|---|
+| **01 · Baseline Intelligence** | Read the completed ordinary audit, including prior findings, defeated routes and unresolved questions. | A baseline that identifies the original assessment and the scope of each prior conclusion. |
+| **02 · Planning** | Set fresh objectives for the current source and identify what evidence would change the baseline assessment. | A plan with the scope, review questions and criteria for answering them. |
+| **03 · Investigation** | Assess whether the current source supports an alternate entrypoint, a new chain or greater impact. | Candidate outcomes with source references, conditions and counterevidence. |
+| **04 · Gap Exploration** | Review overlooked consumers and missing transitions that could change an outcome. | Additional evidence or a record of what remains unresolved. |
+| **05 · Synthesis** | Compare each candidate with the baseline and reconcile overlapping claims. | Dossiers that distinguish new outcomes, material corrections and revalidations. |
+| **06 · Final Verification** | Independently review both the finding and its claimed difference from the baseline. | A verdict on each claim, with objections and outstanding evidence requirements. |
+| **07 · Handoff** | Complete the selected fix verification, patch-risk assessment, hardening review or offline tracking work. | Assessment records linked to the selected findings and any supplied patch. |
+| **08 · Report** | Publish what the investigation added or corrected, with remediation priorities and remaining limits. | A report linked to the ordinary audit. An actions-only report covers the selected assessments. |
 
 ```mermaid
 ---
@@ -228,6 +251,13 @@ A decisive result records the responding service’s URL or socket peer. [Report
 
 ## Production remediation
 
+| Step | What it does |
+|---|---|
+| **Admission and planning** | Check each accepted finding against one repository and the exact source revision authorized for patching. Missing authority can stop admission. For multi-repository assessments, assign each fix to its owning repository. |
+| **Production patch work** | Prepare the proposed production change in a disposable copy of the authorized source. |
+| **Safety and applicability checks** | Check paths, secrets, whitespace and patch applicability against the authorized base with `git apply --check`. |
+| **Remediation outcome** | A `patch_ready` item contains a patch that passed the publication checks. A `manual_required` item identifies the missing prerequisite or engineering work. Applying a patch and running functional or regression tests are separate engineering actions. |
+
 ```mermaid
 ---
 config:
@@ -272,9 +302,7 @@ Patch bundle or explicit manual prerequisites`"]
     class R4 output
 ```
 
-- **Admission.** Automated patch work requires an accepted finding, one repository and verified authority for the exact source revision. For multi-repository assessments, assign each fix to its owning repository.
-- **`patch_ready`.** The patch passed path, secret, whitespace and applicability checks. Applying it and running functional or regression tests are separate engineering actions.
-- **`manual_required`.** The item identifies missing prerequisites or engineering work. Missing source authority can also stop the execution at admission. [Remediation rules](ARCHITECTURE.md#remediation)
+[Remediation rules](ARCHITECTURE.md#remediation)
 
 ## VulnOps @stake
 
