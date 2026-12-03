@@ -35,12 +35,15 @@ actions. A contradicted route does not close every route to an objective. Local
 uncertainty, an external prerequisite, an allocation limit and execution failure
 remain distinct outcomes; none implies clean coverage.
 
-## Three executions, different authority
+<a id="three-executions-different-authority"></a>
+
+## Workflow authority
 
 | Execution | Input and purpose | Authority boundary |
 |---|---|---|
 | Ordinary audit | Discover and assess attack paths in the current application source namespace. | Reviewed assessment under `scans/`; accepted unfinished work can resume. |
 | Advantage | Investigate from a completed ordinary audit plus authorized current source or patch views. | A separate linked assessment; every explicit investigation invocation starts fresh. |
+| Live verification | Test environment-dependent cases from a completed ordinary audit and a linked Advantage investigation when available. | A separate report records observations on the tested lab deployment and links them to the original verdicts. |
 | Remediation | Produce production patches from eligible accepted findings and supported exact-source authority. | A separate `remediations/` bundle; it does not alter the assessment or apply patches. |
 
 Each workflow requires its own explicit request. Completing one never launches
@@ -57,7 +60,7 @@ configuration, identity and deployment relationships.
 | Location or capability | Boundary |
 |---|---|
 | `target/` | Read-only input: no generated files, indexing state, package installation, builds, tests or direct execution. |
-| `scans/` | Durable sanitized audit/Advantage evidence and reports. |
+| `scans/` | Durable sanitized audit and Advantage evidence, reports and linked live-verification results. |
 | `.harness/` | Runtime contexts, configuration, caches and temporary tool/navigation state. |
 | `work/` | Disposable source, patch and experiment workspaces. |
 | `remediations/` | Published patch bundles and receipts. |
@@ -65,8 +68,14 @@ configuration, identity and deployment relationships.
 | Host workflow collector | Receives lifecycle metadata through a nonblocking local FIFO. The service owns its spool, AWS credentials and S3 retries. [Host setup](offline.md#workflow-logging) |
 | Target execution | Disabled by default; available only through explicitly enabled, functional safe containment. |
 
-Investigation stays offline except for the configured LLM endpoint. Advisory
-snapshots are prepared before the audit. Egress policy and enforced OS isolation
+Ordinary and Advantage investigation stay offline except for the configured LLM endpoint.
+Explicit post-audit live verification uses the Linux host network to test
+the application in its controlled lab, starting from `context/target.json`.
+Bubblewrap gives the probe a writable workspace and mounts the checkout and
+imported reports read-only. The probe can use the invoking account's host tools
+and follow the finding across lab services. The linked follow-up attributes
+each observation to the responding service.
+Advisory snapshots are prepared before the audit. Egress policy and enforced OS isolation
 are separate settings; policy-only mode is not a network sandbox.
 
 Current inventory governs new work. Retained evidence keeps its producing attempt

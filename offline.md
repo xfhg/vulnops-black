@@ -184,6 +184,12 @@ Ordinary incomplete work can resume; every explicit Advantage invocation starts
 fresh. See [README.md](README.md) for workflow selection, authentication alternatives,
 follow-on actions and separate production remediation.
 
+For live verification on Linux, supply the lab's `context/target.json` after
+setup. The packer excludes `context/` even with `--include-config`. The installer
+currently treats the endpoint map as an extra file during its inventory check.
+If you rerun `setup.sh`, move the map outside the installation for that command
+and restore it afterward. [Live verification setup and example](WORKFLOWS.md#live-verification-after-publication)
+
 Reports live in `scans/`, runtime state in `.harness/` or `work/`, and linked
 remediation bundles in `remediations/`. Transfer completed reports with their
 sanitized canonical evidence, excluding target source, runtime state, credentials
@@ -192,14 +198,14 @@ and recovery archives.
 ## Runtime boundaries and updates
 
 The template uses `harness.network.linux_agent_egress = "policy_only"` and
-`harness.reproduction.mode = "off"`. It needs no Bubblewrap and does not technically
-enforce agent-shell egress. Canonical audit policy permits the configured LLM
-connection and does not depend on other online services.
+`harness.reproduction.mode = "off"`. Ordinary audits with these settings run
+without Bubblewrap. Agent-shell egress follows policy, and the configured LLM is
+the only network service ordinary and Advantage audits require.
 
-Enforced egress or safe reproduction requires functional Linux Bubblewrap, which
-is not bundled. Unavailable containment never permits unsandboxed target execution
-or a macOS/Docker fallback. Codegraph failures allow source-only investigation;
-package verification still checks its shipped inventory. See
+Install working Linux Bubblewrap on the host for enforced egress, safe
+reproduction or live probes. Live probes use the host network in either egress
+mode. Codegraph failures allow source-only investigation. Package verification
+still checks its shipped inventory. See
 [ARCHITECTURE.md](ARCHITECTURE.md) for evidence and containment contracts.
 
 - Lost only the archive: reconstruct it from unchanged verified chunks.

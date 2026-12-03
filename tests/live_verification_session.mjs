@@ -1,0 +1,135 @@
+// Exercise the same native dispatch used by the built-in Bash tool, with a local fixture service.
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { createServer } from "node:http";
+import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { promisify } from "node:util";
+import { installLiveVerification } from "../.omp/guards/live-verification.mjs";
+import { literalArgv } from "../.omp/guards/advantage-native.mjs";
+
+const root = process.argv[2];
+const hooks = new Map();
+let selected;
+let submitted;
+let report;
+let input;
+const pi = {
+  on(event, handler) { hooks.set(event, handler); },
+  registerCommand(name, command) { assert.equal(name, "verify-live"); selected = command; },
+  async sendUserMessage(prompt) { submitted = prompt; },
+  async exec(command, argv, options) {
+    let result;
+    try {
+      // OMP's pi.exec cancels descendants. Node execFile's own timeout kills only
+      // the direct child, so use Linux timeout's process group for the fixture.
+      const {timeout, ...spawnOptions} = options;
+      result = timeout > 0
+        ? await promisify(execFile)("timeout", ["-s", "KILL", String(timeout / 1000), command, ...argv], spawnOptions)
+        : await promisify(execFile)(command, argv, spawnOptions);
+    } catch (error) {
+      return { code: error.code, stdout: error.stdout, stderr: error.stderr };
+    }
+    if (argv.includes("prepare")) input = JSON.parse(result.stdout);
+    if (argv.includes("finish")) report = result.stdout.trim();
+    return { ...result, code: 0 };
+  },
+};
+const ctx = {agent: {id: "fixture-session", kind: "main"}, cwd: root};
+ctx.invokeTool = async (params, {signal}) => {
+  const result = await pi.exec("/bin/bash", ["-c", params.command], {cwd: params.cwd, signal});
+  return {content: [{type: "text", text: result.stdout + result.stderr}], isError: result.code !== 0};
+};
+const dispatch = installLiveVerification(pi, () => ({busy: false}), literalArgv);
+const shell = (command) => dispatch({command}, undefined, ctx);
+assert.equal(await shell("true"), undefined);
+
+let created = false;
+const traffic = [];
+const callback = createServer((_req, res) => res.end("different service"));
+await new Promise((resolve, reject) => callback.once("error", reject).listen(0, "127.0.0.1", resolve));
+const callbackUrl = "http://127.0.0.1:" + callback.address().port + "/another-service";
+const server = createServer((req, res) => {
+  const role = req.headers["x-test-role"];
+  traffic.push([req.method, req.url, role]);
+  if (req.url === "/api/order/moved") {
+    res.writeHead(302, {Location: callbackUrl}).end();
+  } else if (role === "owner" && req.method === "POST") {
+    created = true;
+    res.writeHead(201).end();
+  } else if (created && role === "peer" && req.method === "GET") {
+    res.end("synthetic-owned-order");
+  } else {
+    res.writeHead(403).end();
+  }
+});
+await new Promise((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
+const hostDir = await mkdtemp(path.join(os.tmpdir(), "live host's files-"));
+try {
+  process.env.VULNOPS_LINUX_AGENT_EGRESS = "policy_only";
+  process.env.VULNOPS_LIVE_HOST_HOME = hostDir;
+  const url = "http://127.0.0.1:" + server.address().port + "/api/order";
+  await writeFile(path.join(root, "context/target.json"), JSON.stringify({endpoints: [{url, repo: "shop"}]}));
+  await selected.handler("", ctx);
+  const policy = await hooks.get("before_agent_start")({prompt: submitted, systemPrompt: ["audit"]}, ctx);
+  assert.ok(input?.case_count > 0, policy.systemPrompt.at(-1));
+  const checkWrite = file => hooks.get("tool_call")({toolName: "write", input: {path: file}}, ctx);
+  assert.equal(checkWrite(path.join(hostDir, "helper")), undefined);
+  assert.equal(checkWrite(path.join(input.workspace, "helper")), undefined);
+  await symlink(path.join(root, "target"), path.join(input.workspace, "alias dir"));
+  assert.equal(checkWrite(path.join(input.workspace, "alias\u00a0dir", "helper")).block, true);
+  const filesystem = await shell('set -e\nprintf ok > "$HOME/host-fixture"\n'
+    + '! touch "' + root + '/.harness/probe-must-not-write"\n');
+  assert.equal(filesystem.isError, false);
+  assert.equal(await readFile(path.join(hostDir, "host-fixture"), "utf8"), "ok");
+  await assert.rejects(readFile(path.join(root, ".harness/probe-must-not-write")), {code: "ENOENT"});
+  assert.equal(await dispatch({command: "true"}, undefined, {agent: {id: "peer", kind: "sub"}}), undefined);
+  const code = [
+    "import sys", "from urllib.request import Request, urlopen",
+    'req = Request(sys.argv[1], headers={"X-Test-Role": "peer"})',
+    'with urlopen(req) as response:', '    assert response.read() == b"synthetic-owned-order"',
+    '    print(response.geturl())',
+  ].join("\n");
+  const measured = await shell("set -eu\nmkdir -p helpers\ncat > helpers/check.py <<'PY'\n"
+    + code + "\nPY\n" + "curl -fsS -X POST -H 'X-Test-Role: owner' '" + url + "'\npython3 helpers/check.py '" + url + "'");
+  const observed = measured.content[0].text.trim();
+  assert.equal(observed, url);
+  const headers = await shell("echo 'Set-Cookie: private-fixture-session'");
+  assert.match(headers.content[0].text, /Set-Cookie: <redacted>/);
+  assert.deepEqual(traffic, [["POST", "/api/order", "owner"], ["GET", "/api/order", "peer"]]);
+  const source = path.join(root, "target/shop");
+  const original = path.join(input.sources[0], "report/security-report.md");
+  await shell("! touch '" + source + "/write-attempt' && ! echo changed >> '" + original + "'");
+  const rows = [{cases: ["audit:F-001", "advantage:AF-001"], endpoints: [url], response_urls: [observed], attack_path: "Owner creates, peer reads.",
+    observation: "The peer read the owner's fixture.", outcome: "reproduced", scripts: ["helpers/check.py"]},
+    {cases: ["sast:open"], endpoints: [], response_urls: [], attack_path: "Map the case to a service.", observation: "Missing service mapping.",
+    outcome: "unresolved", scripts: []}];
+  const redirect = await shell("curl -fsSL -o /dev/null -w '%{url_effective}' '" + url + "/moved'");
+  const effective = redirect.content[0].text.trim();
+  assert.equal(effective, callbackUrl);
+  const results = path.join(input.workspace, "results.json");
+  await writeFile(results, JSON.stringify([{...rows[0], response_urls: [effective]}, rows[1]]));
+  const rejected = await shell("live-finish");
+  assert.equal(rejected.isError, true);
+  assert.match(rejected.content[0].text, /endpoints credited/);
+  // The live shell must also reach the host network when the ordinary agent shell is offline.
+  process.env.VULNOPS_LINUX_AGENT_EGRESS = "enforced";
+  const lab = await shell("curl -fsS '" + effective + "'");
+  assert.equal(lab.content[0].text.trim(), "different service");
+  const timed = await dispatch({command: "(sleep 0.5; touch timed-out) & wait", timeout: 0.1}, undefined, ctx);
+  assert.equal(timed.isError, true);
+  await new Promise(resolve => setTimeout(resolve, 600));
+  await assert.rejects(readFile(path.join(input.workspace, "timed-out")), {code: "ENOENT"});
+  const discovered = {...rows[0], response_urls: [observed, effective]};
+  delete discovered.endpoints;
+  await writeFile(results, JSON.stringify([discovered, rows[1]]));
+  await shell("live-finish");
+  const published = await readFile(report, "utf8");
+  assert.match(published, /helpers\/check.py/);
+  assert.ok(published.includes(effective));
+  assert.equal(await shell("true"), undefined);
+} finally {
+  await rm(hostDir, {recursive: true, force: true});
+  await Promise.all([server, callback].map(listener => new Promise(resolve => listener.close(resolve))));
+}

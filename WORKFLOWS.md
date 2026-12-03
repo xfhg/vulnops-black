@@ -8,6 +8,7 @@ Use this guide to choose the work. [README.md](README.md) provides launch comman
 |---|---|---|
 | Ordinary audit | Authorized application source under `target/`. | A reviewed assessment of attacker paths and unresolved obligations. Valid unfinished work can resume. |
 | Advantage | A completed ordinary audit plus authorized current source or patch views. | A separate assessment of new roots, chains, impact expansions and baseline corrections/revalidations. Each invocation starts fresh. |
+| Live verification | A completed ordinary audit, an optional linked Advantage investigation and the controlled lab. | A linked report of findings reproduced, contradicted or unresolved on the tested services. |
 | Production remediation | Eligible accepted findings with supported exact-source patch authority. | A separate production patch bundle; no automatic apply, commit or push. |
 | VulnOps @stake | Completed ordinary/Advantage reports. | Read-only exploration of findings, evidence and repairs. See the [viewer guide](stake/README.md). |
 
@@ -52,6 +53,37 @@ Corrections remain separate and never edit the original audit. A failed or
 interrupted invocation has no resumable investigation checkpoint; see
 [retained publication](ARCHITECTURE.md#entry-and-baseline-selection) for the
 separate, constrained report-only operation.
+
+## Live verification after publication
+
+Live probes need Bubblewrap on the Linux auditor host. In `context/target.json`,
+map starting services by network URL. An optional `repo` names an existing
+directory under `target/`. This example maps an API route and a TCP service.
+
+```json
+{
+  "endpoints": [
+    {"url": "https://shop.audit.internal/api", "repo": "backend", "service": "orders-api", "context": "Order creation and lookup"},
+    {"url": "tcp://db.audit.internal:5432", "service": "orders-db"}
+  ]
+}
+```
+
+Enter `/verify-live` in OMP or start with
+`./run_local.sh "verify the environment-dependent findings"`. To select specific
+completed reports, use `/verify-live "audit directory" "Advantage directory"`.
+Eligible cases are ordinary and linked non-actions Advantage findings marked
+`needs_environment`, plus source-reviewed ordinary SAST cases marked
+`environment_required` that Final Verification has not already decided.
+With zero eligible cases the command publishes an empty follow-up immediately.
+
+The operator's host tools and custom probes can follow redirects, callbacks and
+other services across the lab. A decisive result records the actual response
+URL or socket peer. The publisher attributes it to the most specific matching
+configured route, or to the observed origin when the route cannot be identified.
+Find `report.md`, `results.json` and any attached helpers under
+`scans/<application>/live-verifications/<run>/`. The report links back to the
+original publications.
 
 ## Shared evidence rules
 

@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Live target endpoints for the current application",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["endpoints"],
+  "properties": {
+    "endpoints": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["url"],
+        "allOf": [{"anyOf": [{"required": ["service"]}, {"required": ["repo"]}]}],
+        "properties": {
+          "url": {"type": "string", "format": "uri", "pattern": "^[A-Za-z][A-Za-z0-9+.\\-]*://"},
+          "service": {"type": "string", "pattern": "\\S"},
+          "repo": {"type": "string", "pattern": "\\S"},
+          "context": {"type": "string"}
+        }
+      }
+    }
+  }
+}

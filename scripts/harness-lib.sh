@@ -98,6 +98,13 @@ harness_loading() (
 harness_setup_containment() {
     local root="${1:-$(harness_root)}"
     local hdir="${root}/.harness"
+    if [[ ${2:-} == --live-host ]]; then
+        # A live probe uses the invoking operator's tool settings. OMP itself uses the harness paths below.
+        local key
+        for key in HOME TMPDIR TMP TEMP XDG_CACHE_HOME XDG_CONFIG_HOME XDG_DATA_HOME PIP_CACHE_DIR NPM_CONFIG_CACHE CARGO_HOME GOMODCACHE GOCACHE; do
+            export "VULNOPS_LIVE_HOST_${key}=${!key-}"
+        done
+    fi
 
     mkdir -p \
         "${hdir}/tmp" \

@@ -1,12 +1,13 @@
 import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
 import path from "node:path";
-import { installAdvantageNative } from "./advantage-native.mjs";
+import { installAdvantageNative, liveSessionState, literalArgv } from "./advantage-native.mjs";
+import { installLiveVerification } from "./live-verification.mjs";
 
 import { structuralSearchGuard } from "./structural-search.mjs";
 
 export default function targetReadonlyGuard(pi: ExtensionAPI) {
   pi.setLabel("VulnOps Target Read-Only Guard");
-  installAdvantageNative(pi);
+  installAdvantageNative(pi, installLiveVerification(pi, liveSessionState, literalArgv));
   pi.on("tool_call", async (event, ctx) => {
     if (event.toolName === "ast_grep") return structuralSearchGuard(event, ctx);
     if (event.toolName === "bash") {

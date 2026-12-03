@@ -476,7 +476,11 @@ export async function confinedCommand(command, options, env, signal) {
     });
   });
 }
-export function installAdvantageNative(pi) {
+export function liveSessionState(ctx) {
+  return { busy: Boolean(invocation(ctx)), baseline: ordinaryBaselines.get(ctx.agent.id) };
+}
+
+export function installAdvantageNative(pi, liveVerification) {
   let hostId;
   pi.on("session_start", async (_event, ctx) => {
     hostId = ctx.agent.id;
@@ -520,6 +524,8 @@ export function installAdvantageNative(pi) {
       concurrency: approvalTool.concurrency,
       strict: approvalTool.strict,
       async execute(id, params, signal, _update, toolCtx) {
+        const verificationResult = await liveVerification?.(params, signal, toolCtx);
+        if (verificationResult) return verificationResult;
         const command = String(params.command ?? "");
         if (command.includes("VULNOPS_ADVANTAGE_CALL"))
           fail("caller-supplied native authority is forbidden");

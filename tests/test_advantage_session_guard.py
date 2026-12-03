@@ -208,7 +208,7 @@ import assert from 'node:assert/strict';
 import guard from GUARD_PATH;
 const handlers = new Map();
 let effort = 'high';
-guard({setLabel() {}, on(name, callback) {
+guard({setLabel() {}, registerCommand() {}, on(name, callback) {
   const list = handlers.get(name) ?? []; list.push(callback); handlers.set(name, list);
 }, events: {on() {}}, getThinkingLevel() {return effort}});
 process.env.VULNOPS_MODEL_ROUTING = JSON.stringify({controllers: {advantage: 'fixture/controller:high'}});

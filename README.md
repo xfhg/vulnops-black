@@ -62,6 +62,8 @@ flowchart LR
     AUDIT -. "Optional · completed audit<br/>+ current source" .-> ADVANTAGE
     AUDIT -. "Explicit remediation<br/>request" .-> REMEDIATION
     ADVANTAGE -. "Explicit remediation<br/>request" .-> REMEDIATION
+    A9 -. "Explicit request" .-> LIVE["Live red-team verification<br/>Controlled lab services"]
+    B8 -. "Linked findings" .-> LIVE
     AUDIT -->|Reports| W
     ADVANTAGE -->|Reports| W
 
@@ -81,6 +83,7 @@ Remediation boxes show the steps within its separate workflow; patches are not a
 |---|---|---|
 | Ordinary audit | Assess an application or resume unfinished work | `./run.sh` |
 | Advantage | Investigate further using a completed audit as intelligence | `./advantage.sh` |
+| Live verification | Test environment-dependent audit and Advantage findings across the target lab's services | `/verify-live` in OMP. [Setup and examples](WORKFLOWS.md#live-verification-after-publication) |
 | Remediation | Generate production patches in a separate execution | `./remediate.sh` |
 | VulnOps @stake | Explore completed reports, code references and repair instructions | [Viewer guide](stake/README.md) |
 

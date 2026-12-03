@@ -49,7 +49,7 @@ esac
 # harness repo during audit execution.
 # shellcheck source=scripts/harness-lib.sh
 source "${HARNESS_ROOT}/scripts/harness-lib.sh"
-harness_setup_containment "$HARNESS_ROOT"
+harness_setup_containment "$HARNESS_ROOT" --live-host
 
 # Login and audit startup share OMP's persistent credential store. OMP owns
 # provider selection, OAuth refresh, and credential storage; no token extraction.

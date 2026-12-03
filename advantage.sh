@@ -30,7 +30,7 @@ while [ "$#" -gt 0 ]; do
 done
 # shellcheck source=scripts/harness-lib.sh
 source "${HARNESS_ROOT}/scripts/harness-lib.sh"
-harness_setup_containment "$HARNESS_ROOT"
+harness_setup_containment "$HARNESS_ROOT" --live-host
 VULNOPS_ADVANTAGE_LAUNCHER_SESSION_ID="$(date -u +%Y%m%dT%H%M%SZ)-$$-${RANDOM}${RANDOM}"
 export VULNOPS_ADVANTAGE_LAUNCHER_SESSION_ID
 export VULNOPS_LOG_SESSION="advantage-$VULNOPS_ADVANTAGE_LAUNCHER_SESSION_ID"

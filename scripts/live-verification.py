@@ -1,0 +1,324 @@
+#!/usr/bin/env python3
+"""Prepare a live red-team follow-up and publish its per-finding observations."""
+import argparse
+from datetime import datetime, timezone
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from urllib.parse import quote, unquote, urlsplit
+from uuid import uuid4
+
+from advantage_contract import inside, component
+from artifact_policy import DEFAULT_ARTIFACT_LIMIT, publication_content_error
+from dossier_contract import dossier_hash, validate_publication_schema
+from remediation_common import atomic_json
+from report_bundle import artifact_value, document, publication_identity, read_publication
+
+ROOT = Path(__file__).resolve().parents[1]
+SAST = "sast/verified-findings.json"
+FINAL = "final-verification/findings.json"
+
+
+def network_route(url):
+    parts = urlsplit(url)
+    if (not parts.scheme or parts.scheme == "file" or not parts.hostname or parts.port == 0
+            or parts.username is not None or re.search(r"[\s\\\x00-\x1f\x7f]", url)):
+        raise ValueError("expected a network URL with a host and no embedded credentials")
+    port = parts.port or {"https": 443, "http": 80, "wss": 443, "ws": 80}.get(parts.scheme)
+    return (parts.scheme, parts.hostname, port), parts.path.rstrip("/")
+
+
+def public_url(url):
+    return re.split(r"[?#]", url, maxsplit=1)[0]
+
+
+def responding_endpoint(url, routes):
+    origin, path = network_route(url)
+    # A traversal or encoded separator can be the very thing being tested. Record
+    # its literal response URL and identify the peer without guessing a backend route.
+    decoded = unquote(path)
+    if not (re.search(r"%2f|%5c|%25", path, re.I) or "//" in decoded or {"..", "."}.intersection(decoded.split("/"))):
+        matches = []
+        for name, (host, route) in routes.items():
+            prefix = unquote(route)
+            if host == origin and (decoded == prefix or decoded.startswith(prefix + "/")):
+                matches.append((len(prefix), name))
+        if matches:
+            return max(matches)[1]
+    return urlsplit(url)._replace(path="", query="", fragment="").geturl()
+
+
+def endpoints(root):
+    target = (root / "target").resolve(strict=True)
+    config = document(root, "context/target.json")
+    try:
+        validate_publication_schema(config, "live-target.schema.json")
+    except ValueError as exc:
+        raise ValueError(f"context/target.json: {exc}") from exc
+    for i, endpoint in enumerate(config["endpoints"]):
+        try:
+            network_route(endpoint["url"])
+        except ValueError as exc:
+            raise ValueError(f"context/target.json endpoints[{i}].url: {exc}") from exc
+        if "repo" in endpoint:
+            repo = Path(endpoint["repo"])
+            location = (target / repo).resolve()
+            if repo.is_absolute() or ".." in repo.parts or not location.is_relative_to(target) or not location.is_dir():
+                raise ValueError(f"context/target.json endpoints[{i}].repo must be an existing directory within target/")
+    return config["endpoints"]
+
+
+def discover(runs, kind, baseline=None):
+    """Harness run directory names begin with the execution's UTC timestamp."""
+    matches = []
+    for report in runs.glob("*/report/security-report.json"):
+        base = inside(runs, report.parent.parent)
+        try:
+            publication = publication_identity(base, require_complete=True)
+        except (ValueError, OSError, KeyError, TypeError):
+            # Incomplete and unavailable siblings cannot supply a completed publication.
+            continue
+        if publication["execution_kind"] != kind:
+            continue
+        if kind == "advantage" and (publication.get("mode") == "actions" or baseline_id(publication) != baseline):
+            continue
+        matches.append(base)
+    return max(matches, key=lambda base: base.name, default=None)
+
+
+def baseline_id(publication):
+    return (publication.get("baseline") or {}).get("execution_id") or (publication.get("source") or {}).get("source_run_id")
+
+
+def ordinary_cases(audit):
+    base, final = Path(audit["scan_base"]), audit["final"]
+    cases = []
+    claimed = set()
+    decided = {row["id"] for row in final["findings"] + final.get("rejections", [])}
+    for claim in final.get("input_claims", []):
+        path, _, sid = claim["input_ref"].replace("#", ":", 1).partition(":")
+        if path == SAST and (decided.intersection(claim["finding_ids"]) or claim["disposition"] == "rejected"):
+            claimed.add(sid)
+    for finding in final["findings"]:
+        for ref in finding.get("source_refs", []):
+            if ref.get("kind") == "sast":
+                claimed.add(ref.get("source_id"))
+        if finding.get("verdict", finding.get("status")) == "needs_environment":
+            cases.append(case("audit", finding, FINAL, finding.get("closure_rationale", "")))
+    limitations = []
+    if (base / SAST).is_file():
+        rows = artifact_value(base, SAST)
+        if not isinstance(rows, list):
+            raise ValueError(f"{SAST} must be an array")
+        by_id = None
+        for row in rows:
+            if row["id"] in claimed or row.get("verification_level") != "environment_required":
+                continue
+            review = row.get("validation")
+            if not review and (base / "sast/validation-results.json").is_file():
+                if by_id is None:
+                    by_id = {r["candidate_id"]: r for r in artifact_value(base, "sast/validation-results.json")}
+                review = by_id.get(row["id"])
+            if not review or review.get("candidate_id") != row["id"] or review.get("status") not in {"source_verified", "environment_required"}:
+                limitations.append(f"SAST case {row['id']} lacks a supporting source review.")
+                continue
+            cases.append(case("sast", row, SAST, review.get("closure_reason", "")))
+    else:
+        limitations.append("SAST supporting records are unavailable in the supplied ordinary publication.")
+    return cases, limitations
+
+
+def case(kind, row, artifact, reason):
+    return {"id": f"{kind}:{row['id']}", "title": row["title"], "artifact": artifact,
+            "source_id": row["id"], "missing_proof": reason}
+
+
+def advantage_cases(publication):
+    base = Path(publication["scan_base"])
+    reviews = [r for r in publication["final"]["reviews"] if r["status"] == "needs_environment"]
+    if not reviews:
+        return []
+    synthesis = document(base, "synthesis/findings.json")
+    dossiers = {f["id"]: f for f in synthesis["findings"]}
+    links = {row["finding_id"]: row for row in synthesis.get("links", [])}
+    cases = []
+    for row in reviews:
+        fid = component(row["finding_id"])
+        ref = f"final-verification/results/{fid}.json"
+        if ref != row["artifact_ref"]:
+            raise ValueError(f"{fid} has a foreign Advantage review")
+        review = document(base, ref)
+        if (review["finding_id"] != fid or review["status"] != "needs_environment"
+                or review["dossier_review"]["dossier_sha256"] != dossier_hash(dossiers[fid])
+                or hashlib.sha256((base / ref).read_bytes()).hexdigest() != row["sha256"]):
+            raise ValueError(f"{fid} differs from its published Advantage review")
+        item = case("advantage", dossiers[fid], "synthesis/findings.json", review["closure_reason"])
+        item.update(review_ref=ref, baseline_ids=links.get(fid, {}).get("baseline_ids", []),
+                    source_view=links.get(fid, {}).get("source_view"))
+        cases.append(item)
+    return cases
+
+
+def prepare(root, audit_path=None, advantage_path=None):
+    session = os.environ.get("VULNOPS_LAUNCHER_SESSION_ID")
+    pointer = Path(os.environ.get("VULNOPS_AUDIT_CONTEXT", root / ".harness/audit-context.json"))
+    if session and pointer.is_file() and document(pointer.parent, pointer.name).get("launcher_session_id") == session:
+        raise ValueError("finish or close this session's ordinary audit before live verification")
+    declared = endpoints(root)
+    args = [sys.executable, str(ROOT / "scripts/target-inventory.py"), str(root / "target")]
+    if os.environ.get("VULNOPS_APPLICATION_NAME"):
+        args += ["--application-name", os.environ["VULNOPS_APPLICATION_NAME"]]
+    inventory = json.loads(subprocess.check_output(args, text=True))
+    app = component(inventory["application_id"])
+    app_root = inside(root, root / "scans" / app)
+    audit_path = audit_path or discover(app_root / "runs", "audit")
+    if not audit_path:
+        raise ValueError("no completed ordinary audit for this application; supply its directory to /verify-live")
+    audit = read_publication(Path(audit_path), expected_kind="audit", require_complete=True)
+    cases, limitations = ordinary_cases(audit)
+    sources = {"audit": audit["scan_base"]}
+    advantage_path = advantage_path or discover(Path(audit["scan_base"]).parent, "advantage", audit["run_id"])
+    if advantage_path:
+        followup = read_publication(Path(advantage_path), expected_kind="advantage", require_complete=True)
+        if followup.get("mode") == "actions" or baseline_id(followup) != audit["run_id"]:
+            raise ValueError("select an Advantage investigation linked to this ordinary audit")
+        cases.extend(advantage_cases(followup))
+        sources["advantage"] = followup["scan_base"]
+    if len(cases) != len({c["id"] for c in cases}):
+        raise ValueError("duplicate live case in audited inputs")
+    run = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ-") + uuid4().hex[:12]
+    output = inside(root, app_root / "live-verifications" / run)
+    working = inside(root, root / "work/live-verification" / run)
+    for source in sources.values():
+        if output.is_relative_to(source) or working.is_relative_to(source):
+            raise ValueError("live verification output overlaps a completed publication")
+    data = {"schema_version": "2.0", "application": app, "run": run, "sources": sources,
+            "endpoints": declared, "source_root": inventory["source_root"], "target": str(root / "target"),
+            "output": str(output), "cases": cases, "limitations": limitations}
+    working.mkdir(parents=True, exist_ok=False)
+    atomic_json(working / "input.json", data)
+    workspace = working / "probes"
+    workspace.mkdir()
+    if not cases:
+        atomic_json(workspace / "results.json", [])
+        finish(root, run)
+    return {"run": run, "input": str(working / "input.json"), "workspace": str(workspace), "output": str(output),
+            "case_count": len(cases), "sources": list(sources.values())}
+
+
+def prose(value):
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("each result needs a nonempty attack path and observation")
+    return re.sub(r"([\\`*_{}\[\]()#+!|<>~])", r"\\\1", " ".join(value.split()))
+
+
+def finish(root, run):
+    data = document(root, f"work/live-verification/{component(run)}/input.json")
+    out = inside(root, root / "scans" / component(data["application"]) / "live-verifications" / run)
+    if data["output"] != str(out) or data["run"] != run:
+        raise ValueError("live verification destination mismatch")
+    workspace = inside(root, root / "work/live-verification" / run / "probes")
+    results = artifact_value(workspace, "results.json")
+    error = publication_content_error(results)
+    if error:
+        raise ValueError(error)
+    if not isinstance(results, list):
+        raise ValueError("results.json must be an array")
+    remaining = {row["id"] for row in data["cases"]}
+    routes = {public_url(item["url"]): network_route(item["url"]) for item in data["endpoints"]}
+    attachments = set()
+    sources = {}
+    lines = ["# Live verification", ""]
+    for kind, source in data["sources"].items():
+        relative = os.path.relpath(Path(source) / "report/security-report.md", out)
+        sources[kind] = str(Path(relative).with_suffix(".json"))
+        lines.append(f"- [{kind.capitalize()} report]({quote(relative)})")
+    lines.extend(["", *map(prose, data["limitations"])])
+    if not remaining:
+        lines.append("No environment-dependent cases were identified in the available inputs.")
+    for row in results:
+        if not isinstance(row, dict):
+            raise ValueError("each live result must be an object")
+        row.setdefault("response_urls", [])
+        row.setdefault("scripts", [])
+        explicit_endpoints = "endpoints" in row
+        row.setdefault("endpoints", [])
+        if set(row) != {"cases", "endpoints", "response_urls", "attack_path", "observation", "outcome", "scripts"}:
+            raise ValueError("unexpected or missing fields in live result")
+        ids, used, responses, helpers = (row[key] for key in ("cases", "endpoints", "response_urls", "scripts"))
+        if not all(isinstance(group, list) and all(isinstance(item, str) for item in group)
+                   and len(group) == len(set(group)) for group in (ids, used, responses, helpers)):
+            raise ValueError("cases, endpoints, response_urls and scripts must be lists of unique strings")
+        if not ids or not set(ids) <= remaining:
+            raise ValueError("result has duplicate or unknown case IDs")
+        outcome = row["outcome"]
+        if outcome not in ("reproduced", "contradicted", "unresolved"):
+            raise ValueError("invalid live outcome")
+        responses = row["response_urls"] = list(dict.fromkeys(map(public_url, responses)))
+        responders = list(dict.fromkeys(responding_endpoint(url, routes) for url in responses))
+        if outcome != "unresolved" and not responders:
+            raise ValueError("decisive observations require effective response URLs")
+        if explicit_endpoints:
+            claimed = {network_route(url) for url in used}
+            observed = {network_route(url) for url in responders}
+            if not observed <= claimed or (outcome != "unresolved" and claimed != observed):
+                raise ValueError("response URLs must identify the endpoints credited with the observation")
+            responders = list(dict.fromkeys(map(public_url, used)))
+        row["endpoints"] = responders
+        remaining.difference_update(ids)
+        lines.extend(["", f"## {', '.join(map(prose, ids))} — {outcome}", "",
+                      "Endpoints: " + (", ".join(map(prose, responders)) or "unmapped"), "",
+                      "Observed response URLs: " + (", ".join(map(prose, responses)) or "none"), "",
+                      f"Attack path: {prose(row['attack_path'])}", "", f"Observation: {prose(row['observation'])}"])
+        for name in helpers:
+            rel = Path(name)
+            if rel.is_absolute() or rel.parts[:1] != ("helpers",):
+                raise ValueError("helper paths must be relative to helpers/")
+            attachments.add(rel)
+            lines.append(f"- [{prose(name)}]({quote(rel.as_posix())})")
+    if remaining:
+        raise ValueError("missing results for " + ", ".join(sorted(remaining)))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=out.parent) as staging:
+        staged = Path(staging)
+        for rel in attachments:
+            helper = inside(workspace, workspace / rel)
+            if not helper.is_file():
+                raise ValueError("unreadable helper script")
+            with helper.open("rb") as src:
+                source = src.read(DEFAULT_ARTIFACT_LIMIT + 1)
+            if len(source) > DEFAULT_ARTIFACT_LIMIT:
+                raise ValueError("helper exceeds the attachment size limit; keep it in the probe workspace")
+            if publication_content_error(source.decode("utf-8"), size_limit=None):
+                raise ValueError("unsanitized helper script")
+            dest = staged / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(source)
+            dest.chmod(helper.stat().st_mode & 0o777)
+        atomic_json(staged / "results.json", {"schema_version": "2.0", "run": run, "sources": sources,
+                                            "results": results, "limitations": data["limitations"]})
+        (staged / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        staged.rename(out)
+    return out / "report.md"
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="action", required=True)
+    start = sub.add_parser("prepare")
+    start.add_argument("audit", type=Path, nargs="?")
+    start.add_argument("advantage", type=Path, nargs="?")
+    sub.add_parser("finish").add_argument("run")
+    options = parser.parse_args()
+    try:
+        if options.action == "prepare":
+            print(json.dumps(prepare(ROOT, options.audit, options.advantage)))
+        else:
+            print(finish(ROOT, options.run))
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+        parser.exit(1, f"[live-verification] {exc}\n")

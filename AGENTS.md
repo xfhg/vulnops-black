@@ -35,7 +35,8 @@ spawn only their declared workers with bounded concurrency.
 3. Keep durable audit artifacts under `scans/`, linked remediation bundles under
    `remediations/`, and runtime state under `.harness/` or `work/`.
 4. Keep ordinary and Advantage audits offline except for the configured LLM
-   endpoint. The independent
+   endpoint. Explicit post-audit live verification uses the auditor host network
+   for the operator's controlled target lab, starting from `context/target.json` (Section 8.2). The independent
    host logging service may stream allowlisted workflow metadata to the operator's WORM S3 destination
    during execution. OMP and phase publishers use only its nonblocking local
    FIFO. The service owns AWS credentials and retries. See [host setup](offline.md#workflow-logging).
@@ -89,9 +90,9 @@ lock last.
 Use the offline guide for transfer, reconstruction, verification and configuration.
 `setup.sh verify` and `configure` never download; `login` may contact only the
 selected authentication service and cannot install dependencies. Packaging must
-preserve configured OMP, network and reproduction capabilities. Default operation
-needs no Bubblewrap; enforced egress and safe reproduction require a working host
-installation.
+preserve configured OMP, network and reproduction capabilities. Ordinary audits
+with the default settings run without Bubblewrap. Enforced egress, safe
+reproduction and post-audit live probes require working Linux Bubblewrap.
 
 Start OMP through the contained launcher:
 
@@ -1085,6 +1086,37 @@ validation. A bounded candidate failure after retry becomes `manual_required`;
 identity, schema, publication, or sanitizer failures fail the execution. Use
 `scripts/remediation-status.sh <remediation-base>` for the read-only result view.
 Never apply, commit, push, or open a pull request automatically.
+
+### 8.2 Post-audit live red-team verification
+
+In a prepared Linux OMP session, use `/verify-live [audit-directory [advantage-directory]]`
+or ask `verify the environment-dependent findings`. The session hook selects the
+associated completed ordinary audit or the newest completed ordinary audit for
+the current application. It includes the newest linked non-actions Advantage
+publication when available. Explicit directories take precedence. Finish or close
+active audit or Advantage work in the session first. Reports with embedded
+publication metadata can be used after retirement of execution controls.
+Legacy reports need their original completed manifest. Where a manifest
+remains, it must identify the same completed run.
+
+The operator supplies `context/target.json` with an `endpoints` array. Each
+entry has a network `url`, a `service` or `repo` (or both), and optional
+`context`. Repo paths are relative to `target/`. The single application file
+remains local. See `schemas/v2/live-target.schema.json`.
+
+The controller follows `.omp/main/vulnops-live-verification.md`. Use the full host
+toolchain and write or compile custom probes to establish or contradict the
+claimed attacker effect across the application's lab services. Use the supplied
+endpoints as starting points and follow relevant lab routes, redirects and callbacks.
+Probes share the invoking account's tools, filesystem permissions and host network.
+Bubblewrap mounts the harness, including source and runtime state, and any
+imported reports read-only, with a writable workspace for the probe. Attribute
+decisive observations to the effective service and route reported by the probe.
+An unverified responder leaves the case unresolved. Keep probe output sanitized.
+
+Read the original evidence and prepare results in `work/live-verification/<run>/probes/`.
+The `live-finish` command publishes `results.json`, `report.md` and any linked
+helpers under `scans/<application>/live-verifications/<run>/`.
 
 ## 9. OMP orchestration behavior
 

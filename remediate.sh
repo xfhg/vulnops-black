@@ -4,7 +4,7 @@ set -euo pipefail
 HARNESS_ROOT="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=scripts/harness-lib.sh
 source "${HARNESS_ROOT}/scripts/harness-lib.sh"
-harness_setup_containment "$HARNESS_ROOT"
+harness_setup_containment "$HARNESS_ROOT" --live-host
 if [ "$#" -ne 1 ]; then
     echo "Usage: $0 <completed-scan-base>" >&2
     exit 2

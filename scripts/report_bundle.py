@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import stat
 from copy import deepcopy
 from pathlib import Path
@@ -11,7 +12,7 @@ from artifact_policy import artifact_size_limit, publication_content_error
 from evidence_refs import _parts
 
 
-def _value(scan: Path, relative: str):
+def artifact_value(scan: Path, relative: str):
     base = Path(scan).resolve()
     path = base / relative
     if path.resolve() != path or not path.is_relative_to(base):
@@ -33,7 +34,7 @@ def _value(scan: Path, relative: str):
 
 
 def document(scan: Path, relative: str) -> dict:
-    value = _value(scan, relative)
+    value = artifact_value(scan, relative)
     if not isinstance(value, dict):
         raise ValueError(f"{relative}: expected object")
     return value
@@ -108,14 +109,14 @@ def publication_metadata(context: dict, *, execution_kind: str, producer_routes:
                 if finding.get("independent_verification_ref"):
                     refs.add(finding["independent_verification_ref"])
         for relative in sorted(refs):
-            _value(base, relative)
+            artifact_value(base, relative)
             route = (context["model_routing"] if execution_kind == "advantage" else
                      routing_for_artifact(base, relative, context.get("model_routing", {})))
             metadata["producer_routes"][relative] = deepcopy(route)
     return metadata
 
 
-def publication_identity(scan: Path, *, expected_kind: str | None = None) -> dict:
+def publication_identity(scan: Path, *, expected_kind: str | None = None, require_complete: bool = False) -> dict:
     """Read recorded completion identity even when a required companion is lost."""
     base = Path(scan).resolve()
     report = document(base, "report/security-report.json")
@@ -141,6 +142,17 @@ def publication_identity(scan: Path, *, expected_kind: str | None = None) -> dic
     else:
         from dossier_contract import validate_publication_schema
         validate_publication_schema(metadata, "publication-metadata.schema.json")
+        if require_complete:
+            manifests = [name for name in ("run-manifest.json", "advantage-manifest.json") if os.path.lexists(base / name)]
+            expected = "run-manifest.json" if metadata["execution_kind"] == "audit" else "advantage-manifest.json"
+            if manifests:
+                if manifests != [expected]:
+                    raise ValueError("execution controls differ from the publication kind")
+                manifest = document(base, expected)
+                if manifest.get("status") != "complete" or manifest.get("run_id") != run_id:
+                    raise ValueError(f"{expected} does not identify this publication as complete")
+            elif os.path.lexists(base / "task-ledger.json"):
+                raise ValueError("execution controls are present without a completed manifest")
     if not isinstance(run_id, str) or not run_id:
         raise ValueError("report/security-report.json: missing execution identity")
     if not isinstance(metadata, dict) or metadata.get("execution_kind") not in {"audit", "advantage"}:
@@ -157,8 +169,9 @@ def publication_identity(scan: Path, *, expected_kind: str | None = None) -> dic
     return {**deepcopy(metadata), "report": report, "run_id": run_id, "scan_base": str(base)}
 
 
-def read_publication(scan: Path, *, expected_kind: str | None = None, validate_evidence: bool = False) -> dict:
-    identity = publication_identity(scan, expected_kind=expected_kind)
+def read_publication(scan: Path, *, expected_kind: str | None = None, validate_evidence: bool = False,
+                     require_complete: bool = False) -> dict:
+    identity = publication_identity(scan, expected_kind=expected_kind, require_complete=require_complete)
     base, report = Path(identity["scan_base"]), identity["report"]
     run_id = identity["run_id"]
     metadata = {key: value for key, value in identity.items() if key not in {"report", "run_id", "scan_base"}}
@@ -219,7 +232,7 @@ def read_publication(scan: Path, *, expected_kind: str | None = None, validate_e
             for source in finding.get("source_refs", []):
                 reference = _local_reference(source, run_id, metadata)
                 if reference is not None:
-                    _value(base, reference)
+                    artifact_value(base, reference)
     if validate_evidence and metadata.get("publication_method") == "retained_evidence":
         from advantage_publication import validate_published
         validate_published(base, report)

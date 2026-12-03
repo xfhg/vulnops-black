@@ -8,6 +8,9 @@ launch or rerun an ordinary audit or start another OMP to enter this workflow.
 
 ## Initialize visibly before reading execution context
 
+An explicit live-verification request after this investigation uses the native
+`/verify-live` workflow and its session instructions instead of this initializer.
+
 First read **Shared top-level entry** in
 `.omp/skills/vulnops-advantage-security-scan/references/advantage-context.md`.
 It owns entry selection, baseline resolution, readiness, deep/full defaults and
