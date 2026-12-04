@@ -1,0 +1,17 @@
+{
+  "provenance": {
+    "repository": "https://github.com/AntiFox-AI/antifox",
+    "revision": "deef065c4bff34c564e560ab3a7553316e91a5ab",
+    "sources": ["server/server.go", "server/dto.go", "server/manager.go", "server/findings_enrich.go", "server/finding_traffic.go", "server/report.go"],
+    "kind": "Source-derived REST contract fixture; no real target finding."
+  },
+  "health": {"status": "ok", "version": "2.1.0"},
+  "profiles": {"profiles": [{"id": "3", "name": "VulnOps shared gateway", "format": "openai", "model": "fixture-model"}]},
+  "task": {"id": "8", "exploration_id": 18, "name": "fixture", "status": "done", "paused": false, "created_at": 1796342400, "timeout_seconds": 1800, "egress": "direct"},
+  "task_list_tokens": {"input_tokens": 120, "output_tokens": 15, "cache_read_tokens": 10, "cache_write_tokens": 0},
+  "findings": [{"id": "9001", "node_id": "41", "task_id": "8", "vulnclass": "fixture-control", "enr_name": "Fixture control observation", "enr_target": "https://shop.audit.internal/control", "severity": "medium", "summary": "The fixture returned its expected marker.", "evidence": "Recorded fixture exchange."}],
+  "detail": {"finding": {"id": "9001", "node_id": "41", "task_id": "8", "evidence": "Recorded fixture exchange."}, "enrichment": null, "reproduction": {"entry_point": "https://shop.audit.internal/control", "prerequisites": ["Reach the fixture listener."], "steps": [{"request": "GET /control", "response": "200 fixture marker", "expected": "The configured marker.", "proves": "The listener answered.", "exchange_id": "fixture-exchange"}]}},
+  "traffic": {"exchanges": [{"id": "fixture-exchange", "ts": "2026-12-04T00:00:00Z", "host": "shop.audit.internal", "method": "GET", "url": "https://shop.audit.internal/control?fixture=1", "status": 200, "content_type": "text/plain", "resp_len": 14}]},
+  "report_started": {"status": "generating", "started_at": "2026-12-04T00:00:00Z"},
+  "report_done": {"status": "done", "filename": "fixture.docx", "started_at": "2026-12-04T00:00:00Z"}
+}

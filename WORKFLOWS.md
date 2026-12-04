@@ -9,6 +9,7 @@ Use this guide to choose the work. [README.md](README.md) provides launch comman
 | Ordinary audit | Authorized application source under `target/`. | A reviewed assessment of attacker paths and unresolved obligations. Valid unfinished work can resume. |
 | Advantage | A completed ordinary audit plus authorized current source or patch views. | A separate assessment of new roots, chains, impact expansions and baseline corrections/revalidations. Each invocation starts fresh. |
 | Live verification | A completed ordinary audit, an optional linked Advantage investigation and the controlled lab. | A linked report of findings reproduced, contradicted or unresolved on the tested services. |
+| Live discovery | Explicit live scope and starting routes; a source audit is optional. | Independently replayed runtime findings, native engine attachments and leads for fresh source review. |
 | Production remediation | Eligible accepted findings with supported exact-source patch authority. | A separate production patch bundle; no automatic apply, commit or push. |
 | VulnOps @stake | Completed ordinary/Advantage reports. | Read-only exploration of findings, evidence and repairs. See the [viewer guide](stake/README.md). |
 
@@ -72,6 +73,9 @@ directory under `target/`. This example maps an API route and a TCP service.
 Enter `/verify-live` in OMP or start with
 `./run_local.sh "verify the environment-dependent findings"`. To select specific
 completed reports, use `/verify-live "audit directory" "Advantage directory"`.
+The default engine is `direct`. After [installing the live engines](deploy/live-engines/README.md),
+use `--engine artex|antifox|both` and `--scope <file>` to run a scoped external
+assessment. The default scope file is `context/live-scope.json`.
 Eligible cases are ordinary and linked non-actions Advantage findings marked
 `needs_environment`, plus source-reviewed ordinary SAST cases marked
 `environment_required` that Final Verification has not already decided.
@@ -85,6 +89,30 @@ Find `report.md`, `results.json` and any attached helpers under
 `scans/<application>/live-verifications/<run>/`. The report links back to the
 original publications.
 
+## Live discovery
+
+Use `/scan-live --engine artex|antifox|both --scope <file>` in a prepared Linux
+OMP session. ARTEX is the default. The `LiveScope` file declares the application,
+permitted hosts or CIDRs, TCP/UDP ports, and exclusions. Existing
+`context/target.json` endpoints supply starting routes. Assets outside the
+declared scope remain unexecuted leads. A completed source audit is optional.
+
+One host supervisor owns both REST adapters, their native persistent stores,
+task deadlines, cancellation, and cleanup. `both` runs ARTEX and then AntiFox.
+The supervisor closes target egress before startup, recovers stale work, and
+installs the selected destination and port rules in its own nftables table.
+The shared model gateway is configured only in `/etc/vulnops-live/engines.env`.
+See the [installation and operator procedure](deploy/live-engines/README.md).
+
+Engine findings require an independently executed VulnOps replay before they
+receive a decisive outcome. The immutable bundle is published under
+`scans/<application>/live-assessments/<run>/`. It contains JSON, Markdown,
+execution receipts, replay evidence, metrics, and source-review leads. Accepted
+AntiFox finding-node IDs can produce an attached English native DOCX; an empty
+selection does not request a document. Before a new ThreatModel, the hunt-plan
+builder snapshots the prior leads. Each lead then needs a fresh source-review
+disposition before it can guide a source-backed hunt question.
+
 ## Shared evidence rules
 
 Prove attacker access, control, boundary crossing and concrete impact. Chains need
@@ -92,3 +120,8 @@ every transition and compatible prerequisites. Preserve counterevidence and exac
 unknowns; zero confirmed findings does not establish clean coverage. Distinguish
 source-established behavior from contained observations, and proposed repair
 checks from executed tests.
+
+## Workflow logging
+
+Live engines emit their phase transitions through the existing best-effort
+workflow collector. See the [host setup and delivery contract](offline.md#workflow-logging).

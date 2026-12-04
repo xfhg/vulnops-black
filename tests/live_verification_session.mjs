@@ -17,7 +17,7 @@ let report;
 let input;
 const pi = {
   on(event, handler) { hooks.set(event, handler); },
-  registerCommand(name, command) { assert.equal(name, "verify-live"); selected = command; },
+  registerCommand(name, command) { assert.ok(["verify-live", "scan-live"].includes(name)); if (name === "verify-live") selected = command; },
   async sendUserMessage(prompt) { submitted = prompt; },
   async exec(command, argv, options) {
     let result;

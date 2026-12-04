@@ -13,6 +13,7 @@ function inside(directory, file) {
 function editorCanWrite(raw, cwd, run) {
   if (typeof raw !== "string" || !raw || /^[@~]|[:#\\[\]\x00-\x1f]/.test(raw) || raw.split("/").includes("..")) return false;
   const file = path.resolve(cwd, raw.replace(/[\u00a0\u2000-\u200a\u202f\u205f\u3000]/g, " "));
+  if (run.scoped && !inside(run.workspace, file)) return false;
   if (run.sources.some(source => inside(source, file)) || (inside(run.root, file) && !inside(run.workspace, file))) return false;
   for (let part = file; part !== path.dirname(part); part = path.dirname(part)) {
     try {
@@ -34,44 +35,70 @@ function toolResult(result) {
 
 export function installLiveVerification(pi, sessionState, parseArgs) {
   let active;
+  const cancelActive = async () => {
+    const run = active;
+    if (run?.scoped) {
+      const result = await pi.exec("python3", [run.engineScript, "cancel", "--run", run.run], {cwd: run.root, timeout: 0});
+      if (result.code !== 0) throw new Error(result.stderr?.trim() || "live-engine cleanup failed");
+    }
+    active = undefined;
+  };
   pi.registerCommand("verify-live", {
-    description: "Verify environment-dependent findings against context/target.json. Optional arguments: audit directory, Advantage directory.",
+    description: "Verify environment-dependent findings. Options: --engine direct|artex|antifox|both, --scope file; optional audit and Advantage directories.",
     handler: async (args) => pi.sendUserMessage(("verify-live " + args).trim()),
+  });
+  pi.registerCommand("scan-live", {
+    description: "Discover live weaknesses with ARTEX (default), AntiFox, or both. Options: --engine artex|antifox|both, --scope file.",
+    handler: async (args) => pi.sendUserMessage(("scan-live " + args).trim()),
   });
 
   pi.on("before_agent_start", async (event, ctx) => {
     if (ctx.agent.kind !== "main") return;
     const prompt = event.prompt.trim();
-    const named = /^verify-live(?:\s|$)/.test(prompt);
+    const named = /^(verify-live|scan-live)(?:\s|$)/.exec(prompt);
     if (!named && !plainRequest.test(prompt)) {
-      active = undefined;
+      await cancelActive();
       return;
     }
     const root = path.resolve(process.env.VULNOPSV3_ROOT ?? ctx.cwd);
     const guidance = (text) => ({ systemPrompt: [...event.systemPrompt, text] });
-    active = undefined;
     try {
+      await cancelActive();
       if (process.platform !== "linux") throw new Error("live verification requires the Linux auditor host");
       const { busy, baseline } = sessionState(ctx);
       if (busy) throw new Error("finish or stop the active Advantage execution first");
-      const args = named ? parseArgs(prompt)?.slice(1) : [];
-      if (!args || args.length > 2) throw new Error("usage: /verify-live [audit-directory [advantage-directory]]");
-      if (!args.length && baseline) args.push(baseline);
-      const procedure = readFileSync(path.join(root, ".omp/main/vulnops-live-verification.md"), "utf8");
-      const script = path.join(root, "scripts/live-verification.py");
-      const prepared = await pi.exec("python3", [script, "prepare", ...args], { cwd: root });
+      const discovery = named?.[1] === "scan-live";
+      const parsed = named ? parseArgs(prompt)?.slice(1) : [];
+      if (!parsed) throw new Error("invalid live command arguments");
+      const positions = [], options = [], seen = new Set();
+      for (let i = 0; i < parsed.length; i++) {
+        const raw = parsed[i];
+        if (!raw.startsWith("--")) { positions.push(raw); continue; }
+        const equal = raw.indexOf("=");
+        const flag = equal < 0 ? raw : raw.slice(0, equal);
+        const value = equal < 0 ? parsed[++i] : raw.slice(equal + 1);
+        if (!["--engine", "--scope"].includes(flag) || seen.has(flag) || !value || value.startsWith("--")) throw new Error("invalid or duplicate " + flag);
+        if (flag === "--engine" && !(discovery ? ["artex", "antifox", "both"] : ["direct", "artex", "antifox", "both"]).includes(value)) throw new Error("invalid live engine");
+        seen.add(flag); options.push(flag, value);
+      }
+      if (positions.length > (discovery ? 0 : 2)) throw new Error(discovery ? "usage: /scan-live [--engine artex|antifox|both] [--scope file]" : "usage: /verify-live [audit-directory [advantage-directory]] [--engine direct|artex|antifox|both] [--scope file]");
+      if (!discovery && !positions.length && baseline) positions.push(baseline);
+      const script = path.join(root, discovery ? "scripts/live-assessment.py" : "scripts/live-verification.py");
+      const prepared = await pi.exec("python3", [script, "prepare", ...positions, ...options], { cwd: root });
       if (prepared.code !== 0) throw new Error(prepared.stderr.trim() || "live intake failed");
       const run = JSON.parse(prepared.stdout);
-      if (!run.case_count) return guidance("Live verification completed with zero eligible cases. Return the report at " + path.join(run.output, "report.md") + ". End this request here.");
-      active = { ...run, owner: ctx.agent.id, root, script };
+      if (!discovery && !run.case_count) return guidance("Live verification completed with zero eligible cases. Return the report at " + path.join(run.output, "report.md") + ". End this request here.");
+      let procedure = discovery ? "" : readFileSync(path.join(root, ".omp/main/vulnops-live-verification.md"), "utf8");
+      if (run.scoped) procedure += "\n" + readFileSync(path.join(root, ".omp/main/vulnops-live-engines.md"), "utf8");
+      active = { ...run, owner: ctx.agent.id, root, script, engineScript: path.join(root, "scripts/live-engines.py") };
       return guidance(procedure + "\nRead this prepared input now: " + run.input + "\nProbe workspace: " + run.workspace);
     } catch (error) {
-      return guidance("Live verification could not start. Return this diagnostic to the operator and end this request: " + error.message);
+      return guidance("Live testing could not start. Return this diagnostic to the operator and end this request: " + error.message);
     }
   });
 
   for (const event of ["agent_end", "session_stop", "session_shutdown", "session_before_switch", "session_before_branch"]) {
-    pi.on(event, () => { active = undefined; });
+    pi.on(event, cancelActive);
   }
 
   pi.on("tool_call", (event, ctx) => {
@@ -94,13 +121,28 @@ export function installLiveVerification(pi, sessionState, parseArgs) {
     const command = String(params.command ?? "");
     const run = active;
     if (!run || run.owner !== ctx.agent.id || ctx.agent.kind !== "main") {
-      if (command !== "live-finish") return;
-      throw new Error("host shell requires an explicitly requested live verification");
+      if (!/^live-(finish|engines|replay)(?:\s|$)/.test(command)) return;
+      throw new Error("host shell requires explicitly requested live testing");
     }
     if (command === "live-finish") {
-      const result = await pi.exec("python3", [run.script, "finish", run.run], { cwd: run.root, signal });
+      const args = run.scoped ? [run.engineScript, "finish", "--input", run.input] : [run.script, "finish", run.run];
+      const result = await pi.exec("python3", args, { cwd: run.root, signal, timeout: 0 });
       if (result.code === 0) active = undefined;
       return toolResult(result);
+    }
+    if (run.scoped) {
+      let args;
+      if (command === "live-engines") {
+        args = ["run", "--input", run.input];
+      } else if (/^live-replay(?:\s|$)/.test(command)) {
+        const argv = parseArgs(command);
+        if (!argv || argv.length !== 2) throw new Error("usage: live-replay helpers/check.py");
+        args = ["replay", "--input", run.input, "--helper", argv[1]];
+      } else {
+        args = ["shell", "--input", run.input, "--cwd", path.resolve(run.workspace, params.cwd ?? "."),
+          "--timeout", String(params.timeout ?? 120), "--command", command];
+      }
+      return toolResult(await pi.exec("python3", [run.engineScript, ...args], {cwd: run.root, signal, timeout: 0}));
     }
     // Give probes the host filesystem and network. Protect the checkout (including active
     // OMP state) and any separately imported evidence; only this run's workspace overlays them.

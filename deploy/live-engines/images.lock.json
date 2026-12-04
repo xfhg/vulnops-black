@@ -1,0 +1,11 @@
+{
+  "schema_version": "2.0",
+  "platform": "linux/amd64",
+  "compose": {"version": "v5.8.1", "url": "https://github.com/docker/compose/releases/download/v5.8.1/docker-compose-linux-x86_64", "sha256": "cf2713394ca63900da5d00e0be12045634cea93a504e1ab2f2ae24eed7f2d359"},
+  "artex": {"version": "0.7.1", "revision": "6479ed70f339057118e32b93df238850eed658b7", "image": "ghcr.io/baarai/artex@sha256:570d94608c3bfd96a48dedf48f54fdad520f67e8b2264983494eb618d98c8afc"},
+  "artex-runner": {"version": "0.7.1", "revision": "6479ed70f339057118e32b93df238850eed658b7", "image": "ghcr.io/baarai/artex-runner@sha256:ab3b71ae2714189804fc08a170ce4a670a13a57a7d855cc8b38dd8742f0ea624"},
+  "artex-worker": {"version": "0.7.1", "revision": "6479ed70f339057118e32b93df238850eed658b7", "image": "ghcr.io/baarai/artex-worker@sha256:a358b05e3dbf22aed0186257cafd5f347053afb7a31eb06c20f4db637fd7f4f8"},
+  "artex-egress-proxy": {"version": "0.7.1", "revision": "6479ed70f339057118e32b93df238850eed658b7", "image": "ghcr.io/baarai/artex-egress-proxy@sha256:f14e01ad28ef1f44e610ae0cf97c0dd9e436cb9327b95177d659176dedfd80c7"},
+  "antifox": {"version": "v2.1.0", "revision": "deef065c4bff34c564e560ab3a7553316e91a5ab", "image": "ghcr.io/antifox-ai/antifox@sha256:a1323340bcef6a43eb66ee2f1728c8c3f2cd993f68f74025b0f6decdee9247d6"},
+  "postgres": {"version": "16.16-alpine", "image": "postgres@sha256:9d9e487c1bd6413c52ccb3c02f46c8e37fa1e1d1a32a84519eb4e68d0ad1da30"}
+}

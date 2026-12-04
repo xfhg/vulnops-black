@@ -1,0 +1,16 @@
+{
+  "provenance": {
+    "repository": "https://github.com/BaaRai/ARTEX",
+    "revision": "6479ed70f339057118e32b93df238850eed658b7",
+    "sources": ["server/server.go", "server/dto.go", "server/task_control.go", "server/findings_groups.go", "server/finding_traffic.go", "db/finding_traffic.go", "db/llm_usage.go"],
+    "kind": "Source-derived REST contract fixture; no real target finding."
+  },
+  "health": {"status": "ok", "version": "0.7.1"},
+  "profiles": {"profiles": [{"id": "3", "name": "VulnOps shared gateway", "format": "openai", "model": "fixture-model", "price_input_per_m": 1.0, "price_output_per_m": 2.0, "price_cache_read_per_m": 0.1, "price_cache_write_per_m": 1.25}]},
+  "task": {"id": "7", "exploration_id": 17, "name": "fixture", "status": "done", "paused": false, "tokens": {"input_tokens": 90, "output_tokens": 10, "cache_read_tokens": 5, "cache_write_tokens": 0}},
+  "findings": [{"id": "741", "finding_id": "19", "task_id": "7", "vulnclass": "fixture-control", "name": "Fixture control observation", "severity": "medium", "status": "confirmed", "report_state": "none", "summary": "The fixture returned its expected marker.", "evidence": "Recorded fixture exchange."}],
+  "detail": {"id": "19", "finding_id": "19", "task_id": "7", "name": "Fixture control observation", "severity": "medium", "report": "The fixture returned its expected marker."},
+  "traffic": {"finding_id": "19", "version": 1, "report_version": 0, "bindings": [{"id": "52", "finding_id": "19", "snapshot_id": "fixture-snapshot", "role": "verification", "snapshot": {"id": "fixture-snapshot", "source_traffic_id": "fixture-exchange", "url": "https://shop.audit.internal/control?fixture=1", "method": "GET", "status": 200, "req_hash": "fixture-request", "resp_hash": "fixture-response"}}]},
+  "outcome": {"task_id": "7", "status": "done", "wall_seconds": 4, "tokens": {"input_tokens": 90, "output_tokens": 10}},
+  "by_model": {"models": [{"model": "fixture-model", "calls": 2, "input_tokens": 90, "output_tokens": 10, "cache_read_tokens": 5, "cache_write_tokens": 0}]}
+}

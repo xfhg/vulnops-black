@@ -1,0 +1,10 @@
+[Unit]
+Description=Recover orphaned VulnOps live-engine work
+After=docker.service vulnops-live-firewall.service
+ConditionPathExists=/etc/vulnops-live/engines.env
+
+[Service]
+Type=oneshot
+ExecCondition=/usr/bin/systemctl -q is-active docker.service
+ExecStart=/usr/bin/python3 /opt/vulnops/scripts/live-engines.py recover --watchdog
+TimeoutStartSec=180

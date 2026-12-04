@@ -11,6 +11,7 @@ VulnOps is an AI-driven Red Team platform that audits application source and ind
 | [Ordinary audit](#ordinary-red-team-audit) | Assess an application or resume unfinished work | `./run.sh` |
 | [Advantage](#advantage-audit) | Investigate further using a completed audit as intelligence | `./advantage.sh` |
 | [Live verification](#live-verification) | Test environment-dependent audit and Advantage findings across the target lab's services | `/verify-live` in OMP. [Setup and examples](WORKFLOWS.md#live-verification-after-publication) |
+| [Live discovery](WORKFLOWS.md#live-discovery) | Discover and independently replay weaknesses in an explicitly scoped lab | `/scan-live` in OMP. [Engine installation](deploy/live-engines/README.md) |
 | [Remediation](#production-remediation) | Generate production patches in a separate execution | `./remediate.sh` |
 | [VulnOps @stake](#vulnops-stake) | Explore completed reports, code references and repair instructions | [Viewer guide](stake/README.md) |
 
@@ -248,6 +249,14 @@ Live verification accepts two kinds of cases after publication.
 - A source-reviewed ordinary ThreatHunter case marked `environment_required` and still undecided by Final Verification.
 
 A decisive result records the responding service’s URL or socket peer. [Report location](WORKFLOWS.md#live-verification-after-publication)
+
+`/verify-live` keeps direct host probes as its default. Select ARTEX, AntiFox, or
+both with `--engine`; use `--scope` to select the explicit host, CIDR, protocol,
+port and exclusion file. `/scan-live` starts discovery with ARTEX by default and
+can run before a source audit. `both` runs ARTEX first, then AntiFox. VulnOps
+replays claimed effects, preserves native engine provenance, and can attach
+AntiFox's English DOCX for accepted AntiFox findings. The next source audit
+reviews discovery leads against current source. [Live-engine workflow](WORKFLOWS.md#live-discovery)
 
 ## Production remediation
 

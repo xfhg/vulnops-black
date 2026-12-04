@@ -65,6 +65,15 @@ default_depth = "balanced"
 # policy_only has no harness-level egress sandbox and requires no Bubblewrap.
 linux_agent_egress = "policy_only" # enforced | policy_only
 
+[harness.live]
+# Explicit /scan-live and /verify-live engine runs only. The shared gateway's
+# actual URL, model, and credential belong in /etc/vulnops-live/engines.env.
+default_engine = "artex" # artex | antifox | both; /verify-live defaults to direct
+scope = "context/live-scope.json"
+timeout_seconds = 1800
+min_free_disk_gib = 8
+poll_seconds = 5
+
 # Optional exact-content review of a requirements-named non-dependency document.
 # Only enable after source inspection; changed bytes are scanned again.
 # Reasons are published with coverage limitations: never include secrets.

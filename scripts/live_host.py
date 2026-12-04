@@ -1,0 +1,434 @@
+"""Own the BlackArch live-engine containers and their scoped network egress."""
+from __future__ import annotations
+
+import hashlib
+from datetime import datetime, timezone
+import ipaddress
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import secrets
+import shutil
+import subprocess
+import time
+from urllib.parse import urlsplit
+from urllib.request import urlopen
+
+from live_api import Artex, AntiFox, APIError, check_gateway
+from live_contract import ROOT, NEVER, atomic_json, checked_json, digest, locks, resolve, safe_text, validate_compiled
+
+STATE = Path("/var/lib/vulnops-live")
+ENV_FILE = Path("/etc/vulnops-live/engines.env")
+NETWORK = "vulnops-live-egress"
+BRIDGE = "vnlive0"
+PROJECT = "vulnops-live"
+PREFIX = "vulnops-artex-task-"
+GATEWAY_KEYS = ("LIVE_LLM_BASE_URL", "LIVE_LLM_MODEL", "LIVE_LLM_API_KEY")
+SECRET_KEYS = ("ARTEX_ADMIN_PASSWORD", "ANTIFOX_ADMIN_PASSWORD", "ARTEX_PG_PASSWORD", "ANTIFOX_PG_PASSWORD", "ARTEX_RUNNER_TOKEN")
+
+
+def command(argv, *, env=None, data=None, check=True, timeout=120):
+    result = subprocess.run(argv, input=data, capture_output=True, text=True, env=env, timeout=timeout)
+    if check and result.returncode:
+        # Commands can handle API credentials. Never include their argv or environment.
+        raise RuntimeError(f"{Path(argv[0]).name} failed ({result.returncode}): " + safe_text(result.stderr, 700))
+    return result
+
+
+def private_json(path, value):
+    """Private deployment configuration is not a published finding artifact."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    temporary = path.with_name("." + path.name + ".tmp")
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "w") as stream:
+        json.dump(value, stream, indent=2, sort_keys=True)
+        stream.write("\n")
+    temporary.chmod(0o600)
+    temporary.replace(path)
+
+
+def read_env(path=ENV_FILE):
+    path = Path(path)
+    if not path.is_file() or path.is_symlink() or path.stat().st_mode & 0o077 or (os.geteuid() == 0 and path.stat().st_uid != 0):
+        raise ValueError(f"{path} must be a private regular file (mode 0600)")
+    values = {}
+    for line in path.read_text().splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        key, sep, value = line.partition("=")
+        if not sep or not re.fullmatch(r"[A-Z][A-Z0-9_]*", key):
+            raise ValueError("invalid live-engine environment file")
+        value = value.strip()
+        values[key] = json.loads(value) if value.startswith('"') else value
+        if not isinstance(values[key], str) or "\n" in values[key] or "\x00" in values[key]:
+            raise ValueError("invalid live-engine environment value")
+    return values
+
+
+def initialize_env(path=ENV_FILE):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if path.parent.is_symlink():
+        raise ValueError("live-engine configuration directory may not be a symlink")
+    path.parent.chmod(0o700)
+    existing = read_env(path) if path.exists() else {}
+    changed = False
+    for key in SECRET_KEYS:
+        if not existing.get(key):
+            existing[key] = secrets.token_urlsafe(36)
+            changed = True
+    for key in GATEWAY_KEYS:
+        if key not in existing:
+            existing[key] = ""
+            changed = True
+    if changed:
+        temp = path.with_suffix(".tmp")
+        fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "w") as stream:
+            stream.write("# Operator-supplied gateway values; JSON-quoted strings are accepted.\n")
+            for key, value in existing.items():
+                stream.write(key + "=" + json.dumps(value) + "\n")
+        os.chmod(temp, 0o600)
+        temp.replace(path)
+    return existing
+
+
+def gateway(values, *, required=True):
+    missing = [key for key in GATEWAY_KEYS if not values.get(key, "").strip()]
+    if missing:
+        if required:
+            raise ValueError("configure " + ", ".join(missing) + " in " + str(ENV_FILE))
+        return None
+    parsed = urlsplit(values["LIVE_LLM_BASE_URL"])
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
+        raise ValueError("LIVE_LLM_BASE_URL must be an HTTP(S) API base without credentials, query, or fragment")
+    if parsed.hostname in {"localhost", "127.0.0.1", "::1"}:
+        raise ValueError("LIVE_LLM_BASE_URL must be reachable from the containers; use the gateway's host address")
+    return {key: values[key] for key in GATEWAY_KEYS}
+
+
+def compose_document(state=STATE, pins=None):
+    pins = pins or locks()
+    state = str(Path(state))
+    logging = {"driver": "local", "options": {"max-size": "20m", "max-file": "3"}}
+    def base(image, profile, memory):
+        return {"image": pins[image]["image"], "platform": "linux/amd64", "profiles": [profile], "restart": "no",
+                "logging": logging, "mem_limit": memory, "pids_limit": 512, "security_opt": ["no-new-privileges:true"]}
+    def database(engine):
+        result = base("postgres", engine, "512m")
+        result.update(environment={"POSTGRES_USER": engine, "POSTGRES_DB": engine, "POSTGRES_PASSWORD": "${" + engine.upper() + "_PG_PASSWORD}"},
+                      volumes=[state + "/" + engine + "/postgres:/var/lib/postgresql/data"], networks=[engine + "-private"],
+                      healthcheck={"test": ["CMD-SHELL", "pg_isready -U " + engine + " -d " + engine], "interval": "5s", "timeout": "3s", "retries": 20})
+        return result
+    common = {"OPENAI_API_KEY": "${LIVE_LLM_API_KEY:-}", "ANTHROPIC_API_KEY": ""}
+    services = {"artex-db": database("artex"), "antifox-db": database("antifox")}
+    runner = base("artex-runner", "artex", "256m")
+    runner.update(networks=["artex-private"], volumes=["/var/run/docker.sock:/var/run/docker.sock",
+        state + "/artex/data/tasks:/app/data/tasks", state + "/artex/data/egress-audit:/app/data/egress-audit"], environment={
+        "ARTEX_RUNNER_TOKEN": "${ARTEX_RUNNER_TOKEN}", "ARTEX_WORKER_IMAGE": pins["artex-worker"]["image"],
+        "ARTEX_EGRESS_PROXY_IMAGE": pins["artex-egress-proxy"]["image"], "ARTEX_WORKSPACE_ROOT": "/app/data/tasks",
+        "ARTEX_HOST_WORKSPACE_ROOT": state + "/artex/data/tasks", "ARTEX_AUDIT_ROOT": "/app/data/egress-audit",
+        "ARTEX_HOST_AUDIT_ROOT": state + "/artex/data/egress-audit", "ARTEX_TASK_NET_PREFIX": PREFIX, "ARTEX_EGRESS_NET": NETWORK},
+        healthcheck={"test": ["CMD-SHELL", "curl -fsS -H \"Authorization: Bearer $$ARTEX_RUNNER_TOKEN\" http://127.0.0.1:8789/v1/health"], "interval": "5s", "timeout": "3s", "retries": 20})
+    services["artex-runner"] = runner
+    app = base("artex", "artex", "2g")
+    app.update(networks={"artex-private": {}, "egress": {"gw_priority": 1}}, extra_hosts=["host.docker.internal:host-gateway"], ports=["127.0.0.1:8787:8787"],
+        depends_on={"artex-db": {"condition": "service_healthy"}, "artex-runner": {"condition": "service_healthy"}},
+        volumes=[state + "/artex/data:/app/data", state + "/artex/keys:/app/keys"], environment={**common,
+        "ARTEX_PG_HOST": "artex-db", "ARTEX_PG_PORT": "5432", "ARTEX_PG_USER": "artex", "ARTEX_PG_PASSWORD": "${ARTEX_PG_PASSWORD}",
+        "ARTEX_PG_DBNAME": "artex", "ARTEX_PG_SSLMODE": "disable", "ARTEX_LLM_PROVIDER": "openai",
+        "ARTEX_LLM_MODEL": "${LIVE_LLM_MODEL:-}", "ARTEX_LLM_BASE_URL": "${LIVE_LLM_BASE_URL:-}",
+        "ARTEX_LLM_PRIVATE_ENDPOINTS": "${LIVE_LLM_PRIVATE_ENDPOINTS:-}", "ARTEX_JWT_KEY_DIR": "/app/keys", "ARTEX_UPDATE_CHECK": "0",
+        "ARTEX_NOISE_PROFILE": "quiet", "ARTEX_SANDBOX": "required", "ARTEX_RUNNER_URL": "http://artex-runner:8789",
+        "ARTEX_RUNNER_TOKEN": "${ARTEX_RUNNER_TOKEN}", "ARTEX_TASK_BUDGET_TOKENS": "200000", "ARTEX_TASK_BUDGET_TURNS": "30",
+        "ARTEX_INTENT_BUDGET_TOKENS": "80000", "ARTEX_INTENT_BUDGET_TURNS": "12"},
+        healthcheck={"test": ["CMD", "curl", "-fsS", "http://127.0.0.1:8787/api/health"], "interval": "5s", "timeout": "3s", "retries": 30})
+    services["artex"] = app
+    app = base("antifox", "antifox", "3g")
+    app.update(cpus=1.5, networks={"antifox-private": {}, "egress": {"gw_priority": 1}}, extra_hosts=["host.docker.internal:host-gateway"], ports=["127.0.0.1:8797:8787"],
+        depends_on={"antifox-db": {"condition": "service_healthy"}}, volumes=[state + "/antifox/data:/app/data"], environment={**common,
+        "ANTIFOX_PG_DSN": "postgres://antifox:${ANTIFOX_PG_PASSWORD}@antifox-db:5432/antifox?sslmode=disable",
+        "ANTIFOX_LLM_PROVIDER": "openai", "ANTIFOX_LLM_MODEL": "${LIVE_LLM_MODEL:-}", "ANTIFOX_LLM_BASE_URL": "${LIVE_LLM_BASE_URL:-}"},
+        healthcheck={"test": ["CMD", "curl", "-fsS", "http://127.0.0.1:8787/api/health"], "interval": "5s", "timeout": "3s", "retries": 30})
+    services["antifox"] = app
+    return {"name": PROJECT, "services": services, "networks": {"artex-private": {"internal": True}, "antifox-private": {"internal": True}, "egress": {"external": True, "name": NETWORK}}}
+
+
+def nft_rules(scope=None, infrastructure=(), protected=(), *, exists=False):
+    if scope is not None:
+        validate_compiled(scope)
+    def rules(rows, verdict):
+        lines = []
+        for row in rows:
+            ports = ", ".join(str(a) if a == b else f"{a}-{b}" for a, b in row["ports"])
+            for version, family in ((4, "ip"), (6, "ip6")):
+                nets = [str(n) for n in map(ipaddress.ip_network, row["networks"]) if n.version == version]
+                if nets:
+                    lines.append(f"    {family} daddr {{ {', '.join(nets)} }} {row['protocol']} dport {{ {ports} }} counter {verdict}")
+        return lines
+    deny = [{"networks": [str(net)], "protocol": p, "ports": [[1, 65535]]} for net in NEVER for p in ("tcp", "udp")]
+    reserved = [{"networks": [str(net)], "protocol": p, "ports": [[1, 65535]]} for net in protected for p in ("tcp", "udp")]
+    outgoing = rules(deny, "drop") + rules(scope["exclusions"] if scope else [], "drop") + rules(infrastructure, "accept") + rules(reserved, "drop") + rules(scope["targets"] if scope else [], "accept") + ["    counter drop"]
+    lines = (["delete table inet vulnops_live"] if exists else []) + ["table inet vulnops_live {", "  chain forward {", "    type filter hook forward priority -10; policy accept;", f'    iifname != "{BRIDGE}" return', *outgoing, "  }", "  chain input {", "    type filter hook input priority -10; policy accept;", f'    iifname != "{BRIDGE}" return', "    ct direction reply ct state established,related accept", *outgoing, "  }", "}"]
+    return "\n".join(lines) + "\n"
+
+
+def close_firewall():
+    """Works before Docker starts, including on host boot."""
+    exists = command(["nft", "list", "table", "inet", "vulnops_live"], check=False).returncode == 0
+    rules = nft_rules(exists=exists)
+    command(["nft", "--check", "-f", "-"], data=rules)
+    command(["nft", "-f", "-"], data=rules)
+
+
+class Host:
+    def __init__(self, state=STATE, env_file=ENV_FILE):
+        self.state, self.env_file = Path(state), Path(env_file)
+        self.pins = locks()
+        self.values = read_env(env_file)
+        self.compose_path = self.state / "compose.json"
+
+    def environment(self):
+        values = {**os.environ, **self.values}
+        if self.values.get("LIVE_LLM_BASE_URL"):
+            p = urlsplit(self.values["LIVE_LLM_BASE_URL"])
+            values["LIVE_LLM_PRIVATE_ENDPOINTS"] = f"{p.hostname}:{p.port or (443 if p.scheme == 'https' else 80)}"
+        return values
+
+    def check_gateway(self):
+        g = gateway(self.values)
+        result = {"checked_at": datetime.now(timezone.utc).isoformat(), **check_gateway(g)}
+        private_json(self.state / "gateway-check.json", {**result, "configuration_sha256": digest(g)})
+        return result
+
+    def compose(self, *args, check=True, timeout=180):
+        return command(["docker", "compose", "--env-file", "/dev/null", "-p", PROJECT, "-f", str(self.compose_path), *args], env=self.environment(), check=check, timeout=timeout)
+
+    def configure_files(self):
+        self.state.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if self.state.is_symlink():
+            raise ValueError("live-engine state directory may not be a symlink")
+        self.state.chmod(0o700)
+        for directory in ("runs", "artex/data/tasks", "artex/data/egress-audit", "artex/keys", "artex/postgres", "antifox/data", "antifox/postgres"):
+            (self.state / directory).mkdir(parents=True, exist_ok=True, mode=0o700)
+        private_json(self.compose_path, compose_document(self.state, self.pins))
+
+    def ensure_network(self):
+        result = command(["docker", "network", "inspect", NETWORK], check=False)
+        if result.returncode:
+            command(["docker", "network", "create", "--driver", "bridge", "--opt", "com.docker.network.bridge.name=" + BRIDGE,
+                     "--opt", "com.docker.network.bridge.enable_icc=false", "--label", "com.vulnops.live=true", NETWORK])
+        else:
+            row = json.loads(result.stdout)[0]
+            if row.get("Labels", {}).get("com.vulnops.live") != "true" or row.get("Options", {}).get("com.docker.network.bridge.name") != BRIDGE:
+                raise ValueError("the live-engine network name belongs to another deployment")
+
+    def protected_networks(self):
+        out = []
+        for name in (NETWORK, PROJECT + "_artex-private", PROJECT + "_antifox-private"):
+            result = command(["docker", "network", "inspect", name], check=False)
+            if result.returncode == 0:
+                out += [ipaddress.ip_network(row["Subnet"], strict=False) for row in json.loads(result.stdout)[0].get("IPAM", {}).get("Config", []) if row.get("Subnet")]
+        return out
+
+    def infrastructure(self, *, gateway_access=True):
+        out = []
+        g = gateway(self.values, required=False) if gateway_access else None
+        if g:
+            p = urlsplit(g["LIVE_LLM_BASE_URL"])
+            if p.hostname == "host.docker.internal":
+                info = json.loads(command(["docker", "network", "inspect", "bridge"]).stdout)[0]
+                addresses = [row["Gateway"] for row in info["IPAM"]["Config"] if row.get("Gateway")]
+            else:
+                addresses = resolve(p.hostname)
+            out.append({"networks": [str(ipaddress.ip_network(x, strict=False)) for x in addresses], "protocol": "tcp", "ports": [[p.port or (443 if p.scheme == "https" else 80)] * 2]})
+        for line in Path("/etc/resolv.conf").read_text().splitlines():
+            words = line.split()
+            if len(words) >= 2 and words[0] == "nameserver":
+                try:
+                    addr = ipaddress.ip_address(words[1])
+                except ValueError:
+                    continue
+                if not addr.is_loopback:
+                    out.extend({"networks": [str(ipaddress.ip_network(str(addr)))], "protocol": p, "ports": [[53, 53]]} for p in ("tcp", "udp"))
+        return out
+
+    def firewall(self, scope=None, *, provider=False, dns=False):
+        exists = command(["nft", "list", "table", "inet", "vulnops_live"], check=False).returncode == 0
+        text = nft_rules(scope, self.infrastructure(gateway_access=provider) if provider or dns else (), self.protected_networks(), exists=exists)
+        command(["nft", "--check", "-f", "-"], data=text)
+        command(["nft", "-f", "-"], data=text)
+
+    def client(self, engine):
+        def setup():
+            text = self.compose("logs", "--no-color", "--tail", "500", "artex").stdout
+            tokens = re.findall(r"Setup token for the /setup page:\s*([0-9a-f]{32})", text)
+            if not tokens:
+                raise APIError("ARTEX did not expose a bootstrap token in its private container log")
+            return tokens[-1]
+        cls, port = (Artex, 8787) if engine == "artex" else (AntiFox, 8797)
+        return cls(f"http://127.0.0.1:{port}", self.values[engine.upper() + "_ADMIN_PASSWORD"], setup_token=setup)
+
+    def is_running(self, engine):
+        return bool(command(["docker", "ps", "-q", "--filter", "label=com.docker.compose.project=" + PROJECT,
+                             "--filter", "label=com.docker.compose.service=" + engine]).stdout.strip())
+
+    def remove_probes(self):
+        ids = command(["docker", "ps", "-aq", "--filter", "label=com.vulnops.live.probe=true"]).stdout.split()
+        if ids:
+            command(["docker", "rm", "-f", *ids], timeout=60)
+        if command(["docker", "ps", "-aq", "--filter", "label=com.vulnops.live.probe=true"]).stdout.strip():
+            raise RuntimeError("live replay containers remain")
+
+    def start(self, engine):
+        self.assert_no_foreign_workers()
+        self.firewall()
+        self.compose("up", "-d", "--wait", "--wait-timeout", "180", engine, timeout=240)
+        client = self.client(engine)
+        health = client.health()
+        if str(health.get("version", "")).lstrip("v") != self.pins[engine]["version"].lstrip("v"):
+            raise RuntimeError(f"{engine} health version differs from the integration lock")
+        client.authenticate()
+        tasks = client.tasks()
+        for task in tasks:
+            client.pause(task["id"])
+        # A pause persists the native state. Restart the application to terminate
+        # any subprocess that outlived its former worker before reopening egress.
+        if tasks or (engine == "artex" and self.worker_inventory()[0]):
+            self.compose("stop", "-t", "20", *([engine, "artex-runner"] if engine == "artex" else [engine]), timeout=90)
+            if engine == "artex":
+                self.remove_workers()
+            self.compose("up", "-d", "--wait", "--wait-timeout", "180", engine, timeout=240)
+            client = self.client(engine)
+            client.authenticate()
+            if any(t.get("status") not in {"done", "completed", "failed", "timeout", "cancelled", "archived", "paused"} and not t.get("paused") for t in client.tasks()):
+                raise RuntimeError(engine + " restored an unpaused task")
+        client.request("PUT", "/api/settings", {"workers": 1, "web_search_enabled": False})
+        return client
+
+    def worker_inventory(self):
+        ids = command(["docker", "ps", "-aq", "--filter", "label=artex.managed_by=artex-runner"]).stdout.split()
+        if not ids:
+            return [], []
+        rows = json.loads(command(["docker", "inspect", *ids]).stdout)
+        own, foreign = [], []
+        prefix = str(self.state / "artex/data/tasks") + "/"
+        for row in rows:
+            networks = row.get("NetworkSettings", {}).get("Networks", {})
+            mounts = row.get("Mounts", [])
+            ours = any(name.startswith(PREFIX) for name in networks) or any(str(m.get("Source", "")).startswith(prefix) for m in mounts)
+            (own if ours else foreign).append(row["Id"])
+        return own, foreign
+
+    def assert_no_foreign_workers(self):
+        _, foreign = self.worker_inventory()
+        if foreign:
+            raise RuntimeError("another ARTEX runner owns containers on this Docker daemon")
+
+    def remove_workers(self):
+        own, _ = self.worker_inventory()
+        if own:
+            command(["docker", "rm", "-f", *own], timeout=60)
+        networks = command(["docker", "network", "ls", "--format", "{{.Name}}"]).stdout.split()
+        for name in networks:
+            if name.startswith(PREFIX):
+                info = json.loads(command(["docker", "network", "inspect", name]).stdout)[0]
+                if info.get("Labels", {}).get("artex.managed_by") == "artex-runner" and not info.get("Containers"):
+                    command(["docker", "network", "rm", name])
+
+    def cleanup(self, engine, client=None, task_id=None):
+        errors = []
+        try:
+            self.firewall()
+        except Exception as exc:
+            errors.append(safe_text(str(exc), 300))
+        if client and task_id:
+            try:
+                client.pause(task_id)
+            except Exception:
+                pass  # Container termination below establishes the cleanup result.
+        names = ["artex", "artex-runner", "artex-db"] if engine == "artex" else ["antifox", "antifox-db"]
+        try:
+            self.compose("stop", "-t", "20", *names, timeout=90)
+        except Exception:
+            pass  # The exact project/service checks below provide a fallback.
+        for name in names:
+            query = ["docker", "ps", "-q", "--filter", "label=com.docker.compose.project=" + PROJECT,
+                     "--filter", "label=com.docker.compose.service=" + name]
+            try:
+                running = command(query).stdout.split()
+                if running:
+                    command(["docker", "rm", "-f", *running], timeout=60)
+                if command(query).stdout.strip():
+                    errors.append(name + " is still running")
+            except Exception as exc:
+                errors.append(safe_text(str(exc), 300))
+        if engine == "artex":
+            try:
+                self.remove_workers()
+                if self.worker_inventory()[0]:
+                    errors.append("ARTEX task containers remain")
+            except Exception as exc:
+                errors.append(safe_text(str(exc), 300))
+        if errors:
+            raise RuntimeError("live-engine cleanup failed: " + "; ".join(errors))
+
+    def disk_check(self, minimum=8):
+        free = shutil.disk_usage(self.state).free
+        if free < minimum * (1 << 30):
+            raise RuntimeError(f"live-engine storage has {free / (1 << 30):.1f} GiB free; {minimum} GiB required")
+        return round(free / (1 << 30), 2)
+
+    def install_units(self):
+        source = ROOT / "deploy/live-engines"
+        for name in ("vulnops-live-firewall.service", "vulnops-live-recover.service", "vulnops-live-recover.timer"):
+            path = Path("/etc/systemd/system") / name
+            path.write_text((source / name).read_text().replace("/opt/vulnops", str(ROOT)))
+            path.chmod(0o644)
+        directory = Path("/etc/systemd/system/docker.service.d")
+        directory.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source / "docker-ordering.conf", directory / "vulnops-live.conf")
+        command(["systemctl", "daemon-reload"])
+        command(["systemctl", "enable", "--now", "vulnops-live-firewall.service"])
+        command(["systemctl", "enable", "--now", "vulnops-live-recover.timer"])
+
+    def install(self, progress=lambda message: None):
+        if platform.system() != "Linux" or platform.machine() not in {"x86_64", "amd64"} or os.geteuid() != 0:
+            raise RuntimeError("live engines require root on Linux AMD64")
+        self.configure_files()
+        pin = self.pins["compose"]
+        current = command(["docker", "compose", "version", "--short"], check=False)
+        if current.returncode or current.stdout.strip().lstrip("v") != pin["version"].lstrip("v"):
+            path = Path("/usr/local/lib/docker/cli-plugins/docker-compose")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with urlopen(pin["url"], timeout=60) as response:
+                data = response.read(64 * 1024 * 1024)
+            if hashlib.sha256(data).hexdigest() != pin["sha256"]:
+                raise RuntimeError("Compose download checksum mismatch")
+            tmp = path.with_suffix(".tmp")
+            tmp.write_bytes(data)
+            tmp.chmod(0o755)
+            tmp.replace(path)
+        if command(["docker", "compose", "version", "--short"]).stdout.strip().lstrip("v") != pin["version"].lstrip("v"):
+            raise RuntimeError("a different Compose plugin takes precedence over the pinned installation")
+        self.install_units()
+        command(["systemctl", "enable", "--now", "docker"], timeout=60)
+        self.ensure_network()
+        self.firewall()
+        self.compose("config", "--quiet")
+        sizes = {}
+        for name, pin in self.pins.items():
+            if not isinstance(pin, dict) or "image" not in pin:
+                continue
+            self.disk_check()
+            progress("Pulling " + name)
+            command(["docker", "pull", "--platform", "linux/amd64", pin["image"]], timeout=1800)
+            image = json.loads(command(["docker", "image", "inspect", pin["image"]]).stdout)[0]
+            sizes[name] = image["Size"]
+            if pin.get("revision") and image.get("Config", {}).get("Labels", {}).get("org.opencontainers.image.revision") != pin["revision"]:
+                raise RuntimeError(name + " image revision differs from lock")
+        return {"free_disk_gib": self.disk_check(), "expanded_image_bytes": sizes,
+                "compose": command(["docker", "compose", "version", "--short"]).stdout.strip()}

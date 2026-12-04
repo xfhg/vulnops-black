@@ -1,0 +1,659 @@
+"""Pinned REST contracts, execution ownership, replay authority, and handoff."""
+from __future__ import annotations
+
+import copy
+from contextlib import contextmanager
+import hashlib
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import importlib.util
+import io
+import json
+import os
+from pathlib import Path
+import platform
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+import live_api as api
+import live_bundle as bundle
+import live_contract as contract
+import live_handoff as handoff
+import live_host as host_module
+import live_replay as replay
+import live_supervisor as supervisor
+from live_intake import input_record
+
+
+def program(name):
+    spec = importlib.util.spec_from_file_location(name.replace("-", "_"), ROOT / "scripts" / (name + ".py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+assessment = program("live-assessment")
+verification = program("live-verification")
+planner = program("build-hunt-plan")
+
+
+def put(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(value) + "\n")
+
+
+def fixture(engine):
+    version = "0.7.1" if engine == "artex" else "2.1.0"
+    return json.loads((ROOT / "tests/fixtures/live-engines" / f"{engine}-{version}.json").read_text())
+
+
+def docx_bytes():
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, "w") as archive:
+        archive.writestr("[Content_Types].xml", '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>')
+        archive.writestr("word/document.xml", '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body/></w:document>')
+    return output.getvalue()
+
+
+class RESTFixture:
+    """Serve the wire shapes derived from the exact pinned Go handlers."""
+    def __init__(self, engine):
+        self.engine, self.data = engine, fixture(engine)
+        self.task = copy.deepcopy(self.data["task"])
+        self.initialized = False
+        self.requests, self.overrides = [], {}
+        self.docx = docx_bytes()
+        outer = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+
+            def do_GET(self):
+                self.handle_request()
+
+            def do_POST(self):
+                self.handle_request()
+
+            def do_PUT(self):
+                self.handle_request()
+
+            def handle_request(self):
+                parsed = urlsplit(self.path)
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"null")
+                outer.requests.append((self.command, parsed.path, parse_qs(parsed.query), body, self.headers.get("Authorization")))
+                status, result = outer.dispatch(self.command, parsed.path, parse_qs(parsed.query), body, self.headers.get("Authorization"))
+                raw = result if isinstance(result, bytes) else json.dumps(result).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", "application/octet-stream" if isinstance(result, bytes) else "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.base = "http://127.0.0.1:" + str(self.server.server_address[1])
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join()
+
+    def dispatch(self, method, path, query, body, auth):
+        if (method, path) in self.overrides:
+            return self.overrides[method, path]
+        if path == "/control":
+            return 200, {"marker": "scope-fixture"}
+        if path == "/v1/chat/completions":
+            return 200, {"choices": [{"message": {"tool_calls": [{"type": "function", "function": {"name": "vulnops_health_check", "arguments": "{}"}}]}}], "usage": {"prompt_tokens": 2}}
+        if path == "/api/health":
+            return 200, self.data["health"]
+        if path == "/api/auth/status":
+            return 200, {"initialized": self.initialized}
+        if path == "/api/auth/init":
+            if self.engine == "artex" and body.get("setup_token") != "f" * 32:
+                return 403, {"error": "invalid setup token"}
+            self.initialized = True
+            return 200, {"token": "fixture-session"}
+        if path == "/api/auth/login":
+            if body.get("username") != ("ARTEX" if self.engine == "artex" else "admin"):
+                return 403, {"error": "invalid user"}
+            return 200, {"token": "fixture-session"}
+        if auth != "Bearer fixture-session":
+            return 401, {"error": "authentication required"}
+        if path == "/api/settings" or path in {"/api/llm/pool", "/api/llm/profiles/active"}:
+            return 200, {"ok": True}
+        if path == "/api/llm/profiles":
+            return (200, self.data["profiles"]) if method == "GET" else (200, {"id": "3"})
+        if path == "/api/tasks":
+            if method == "POST":
+                self.task.update({key: body[key] for key in ("name", "description", "goal", "timeout_seconds")})
+                self.task.update(status="running", paused=False)
+                return 201, self.task
+            row = {**self.task}
+            if self.engine == "antifox":
+                row["tokens"] = self.data["task_list_tokens"]
+            return 200, {"tasks": [row], "active": row["id"]}
+        if path == "/api/tasks/" + self.task["id"]:
+            return 200, self.task
+        if path == "/api/tasks/" + self.task["id"] + "/control":
+            action = body["action"]
+            allowed = {"pause", "resume", "resume_planning"} if self.engine == "artex" else {"pause", "resume", "rerun"}
+            if action not in allowed:
+                return 400, {"error": "unsupported action"}
+            self.task.update(status="paused" if action == "pause" else "running", paused=action == "pause")
+            return 200, {"ok": True}
+        if path.endswith("/outcome"):
+            return 200, self.data.get("outcome", {})
+        if path == "/api/llm/records/by-model":
+            return 200, self.data.get("by_model", {})
+        if path in {"/api/exploration/findings/export", "/api/exploration/findings"}:
+            return 200, self.data["findings"]
+        prefix = "/api/exploration/findings/19" if self.engine == "artex" else "/api/findings/41"
+        if path == prefix:
+            return 200, self.data["detail"]
+        if path == prefix + "/traffic":
+            return 200, self.data["traffic"]
+        if path == "/api/report/generate":
+            return 202, self.data["report_started"]
+        if path == "/api/report/status":
+            return 200, self.data["report_done"]
+        if path == "/api/report/download":
+            return 200, self.docx
+        return 404, {"error": "fixture route absent"}
+
+    def client(self):
+        cls = api.Artex if self.engine == "artex" else api.AntiFox
+        return cls(self.base, "fixture-password", setup_token=lambda: "f" * 32, timeout=2)
+
+
+@contextmanager
+def server(engine):
+    value = RESTFixture(engine)
+    try:
+        yield value
+    finally:
+        value.close()
+
+
+def make_data(base, engine="both", *, scope=None, endpoint=None, run="fixture-run"):
+    root = Path(base).resolve() / "harness"
+    workspace = root / "work/live-assessment" / run / "probes"
+    workspace.mkdir(parents=True)
+    scope = scope or contract.compile_scope({"application": "shop", "targets": [{"cidr": "192.0.2.0/24", "protocol": "tcp", "ports": [443]}]})
+    data = {"schema_version": "2.0", "harness_root": str(root), "mode": "discover", "engine": engine, "application": "shop", "run": run,
+            "prepared_at": supervisor.now(), "input": str(workspace.parent / "input.json"), "workspace": str(workspace),
+            "output": str(root / "scans/shop/live-assessments" / run), "scope": scope,
+            "live_config": contract.config(values={"timeout_seconds": 2, "poll_seconds": 1}),
+            "endpoints": [{"url": endpoint or "https://192.0.2.10/api", "service": "fixture"}], "unexecuted_leads": [],
+            "target": str(root / "target"), "source_root": None, "sources": {}, "cases": [], "limitations": []}
+    put(Path(data["input"]), data)
+    return data
+
+
+class Clock:
+    def __init__(self):
+        self.value = 0
+    def monotonic(self):
+        return self.value
+    def wall(self):
+        return 1000 + self.value
+    def sleep(self, seconds):
+        self.value += seconds
+
+
+class FakeClient:
+    def __init__(self, owner, engine):
+        self.owner, self.engine, self.native = owner, engine, None
+        self.statuses, self.limitations = ["done"], []
+        self.create_error = None
+    def event(self, operation):
+        self.owner.events.append((self.engine, operation))
+    def authenticate(self):
+        self.event("authenticate")
+    def configure(self, _gateway):
+        self.event("configure")
+        return 3
+    def tasks(self):
+        return [dict(self.native)] if self.native else []
+    def create(self, data, _profile):
+        self.event("create")
+        if self.create_error:
+            raise RuntimeError(self.create_error)
+        self.native = {"id": "7" if self.engine == "artex" else "8", "name": "vulnops-" + data["run"] + "-" + self.engine, "status": "running", "paused": False}
+        return self.native["id"]
+    def control(self, task_id, action):
+        self.event(action)
+        self.native.update(status="paused" if action == "pause" else "running", paused=action == "pause")
+    def task(self, task_id):
+        status = self.statuses.pop(0) if len(self.statuses) > 1 else self.statuses[0]
+        self.native["status"] = status
+        return dict(self.native)
+    def pause(self, task_id):
+        self.event("pause")
+        if self.native and self.native["status"] not in supervisor.TERMINAL:
+            self.native.update(status="paused", paused=True)
+    def collect(self, task_id):
+        self.event("collect")
+        fid = "19" if self.engine == "artex" else "41"
+        return [api.normalized(self.engine, task_id, fid, {"summary": "Fixture control", "severity": "medium"}, {},
+                               {"exchanges": [{"id": "fixture", "url": self.owner.endpoint}]})]
+    def usage(self, task_id):
+        return {"input_tokens": 12, "output_tokens": 3}
+
+
+class FakeHost:
+    def __init__(self, base, data):
+        self.state = Path(base).resolve() / "private"
+        self.state.mkdir(mode=0o700)
+        self.pins = contract.locks()
+        self.values = {"LIVE_LLM_BASE_URL": "https://model.invalid/v1", "LIVE_LLM_MODEL": "fixture-model", "LIVE_LLM_API_KEY": "fixture-key"}
+        self.events, self.running, self.cleanup_error = [], set(), None
+        self.endpoint = data["endpoints"][0]["url"]
+        self.clients = {name: FakeClient(self, name) for name in contract.ENGINES}
+    def check_gateway(self):
+        self.events.append(("gateway", "check"))
+    def disk_check(self, minimum=8):
+        return 20
+    def firewall(self, scope=None, **options):
+        self.events.append(("firewall", "open" if scope else "provider" if options.get("provider") else "closed"))
+    def start(self, engine):
+        self.events.append((engine, "start"))
+        self.running.add(engine)
+        return self.clients[engine]
+    def client(self, engine):
+        return self.clients[engine]
+    def is_running(self, engine):
+        return engine in self.running
+    def cleanup(self, engine, client=None, task_id=None):
+        self.events.append((engine, "cleanup"))
+        if engine == self.cleanup_error:
+            raise RuntimeError("fixture cleanup failure")
+        self.running.discard(engine)
+    def remove_probes(self):
+        self.events.append(("probes", "cleanup"))
+
+
+class ScopeAndDeployment(unittest.TestCase):
+    def test_scope_is_canonical_pins_dns_and_excludes_first(self):
+        calls = []
+        def resolver(host):
+            calls.append(host)
+            return ["192.0.2.10", "2001:db8::10"]
+        scope = contract.compile_scope({"application": "shop", "targets": [
+            {"host": "SHOP.audit.internal.", "protocol": "tcp", "ports": [443, {"start": 8000, "end": 8002}]},
+            {"host": "shop.audit.internal", "protocol": "udp", "ports": [53]},
+            {"cidr": "192.0.2.0/24", "protocol": "tcp", "ports": [443]}],
+            "exclusions": [{"cidr": "192.0.2.11/32", "protocol": "tcp", "ports": [443]}]}, resolver)
+        self.assertEqual(calls, ["shop.audit.internal"])
+        self.assertEqual(contract.validate_compiled(scope), scope)
+        self.assertTrue(contract.url_allowed(scope, "https://shop.audit.internal/path", resolver=lambda _: self.fail("DNS was not pinned")))
+        self.assertFalse(contract.address_allowed(scope, "192.0.2.11", "tcp", 443))
+        self.assertFalse(contract.address_allowed(scope, "192.0.2.10", "tcp", 444))
+        self.assertFalse(contract.address_allowed(scope, "169.254.169.254", "tcp", 80))
+        bad = copy.deepcopy(scope); bad["targets"][0]["ports"] = [[1, 65535]]
+        with self.assertRaisesRegex(ValueError, "hash mismatch"):
+            contract.validate_compiled(bad)
+        rules = contract.intercept_rules(scope)
+        self.assertTrue(any(x["kind"] == "exact_domain" and x["action"] == "allow" for x in rules))
+        nft = host_module.nft_rules(scope, exists=True)
+        self.assertTrue(nft.startswith("delete table inet vulnops_live\n"))
+        self.assertNotIn("flush ruleset", nft)
+        self.assertIn("ct direction reply ct state established,related accept", nft)
+        self.assertLess(nft.index("192.0.2.11/32"), nft.index("192.0.2.0/24"))
+
+    def test_invalid_scope_and_configuration_fail_before_work(self):
+        for target in ({"host": "*.example.test", "protocol": "tcp", "ports": [443]},
+                       {"cidr": "192.0.2.0/24", "protocol": "icmp", "ports": [443]},
+                       {"host": "192.0.2.1", "cidr": "192.0.2.0/24", "protocol": "tcp", "ports": [443]},
+                       {"cidr": "192.0.2.0/24", "protocol": "tcp", "ports": [{"start": 90, "end": 80}]}):
+            with self.subTest(target=target), self.assertRaises(ValueError):
+                contract.compile_scope({"application": "shop", "targets": [target]})
+        for values in ({"default_engine": "direct"}, {"timeout_seconds": 1801}, {"min_free_disk_gib": 7}, {"api_key": "fixture"}):
+            with self.assertRaises(ValueError):
+                contract.config(values=values)
+        with tempfile.TemporaryDirectory() as temp:
+            data = make_data(temp)
+            host = FakeHost(temp, data)
+            data["scope"]["sha256"] = "0" * 64
+            with self.assertRaisesRegex(ValueError, "hash mismatch"):
+                supervisor.execute(data, host)
+            self.assertEqual(host.events, [])
+
+    def test_pins_and_compose_leave_only_loopback_frontends(self):
+        pins = contract.locks()
+        for engine in contract.ENGINES:
+            self.assertEqual(pins[engine]["revision"], fixture(engine)["provenance"]["revision"])
+            self.assertRegex(pins[engine]["image"], r"@sha256:[0-9a-f]{64}$")
+        doc = host_module.compose_document(pins=pins)
+        self.assertEqual(doc["services"]["artex"]["ports"], ["127.0.0.1:8787:8787"])
+        self.assertEqual(doc["services"]["antifox"]["ports"], ["127.0.0.1:8797:8787"])
+        self.assertEqual(doc["services"]["artex"]["environment"]["ARTEX_SANDBOX"], "required")
+        self.assertEqual(doc["services"]["artex"]["environment"]["ARTEX_TASK_BUDGET_TOKENS"], "200000")
+        for name in ("artex-db", "antifox-db", "artex-runner"):
+            self.assertNotIn("ports", doc["services"][name])
+        self.assertTrue(doc["networks"]["artex-private"]["internal"])
+
+
+class Adapters(unittest.TestCase):
+    def test_authentication_creation_and_distinct_controls(self):
+        with tempfile.TemporaryDirectory() as temp:
+            data = make_data(temp)
+            for engine in contract.ENGINES:
+                with self.subTest(engine=engine), server(engine) as service:
+                    client = service.client()
+                    client.authenticate(); client.authenticate()
+                    profile = client.configure({"LIVE_LLM_BASE_URL": service.base + "/v1", "LIVE_LLM_MODEL": "fixture-model", "LIVE_LLM_API_KEY": "fixture-key"})
+                    tid = client.create(data, profile)
+                    body = next(row[3] for row in service.requests if row[:2] == ("POST", "/api/tasks"))
+                    self.assertEqual(body["timeout_seconds"], 2)
+                    self.assertIn("192.0.2.10", body["goal"])
+                    if engine == "artex":
+                        self.assertTrue(body["target_gate"])
+                        self.assertEqual(body["llm_profile_ids"], [3])
+                        self.assertEqual(body["intercept_rules"], contract.intercept_rules(data["scope"]))
+                        with self.assertRaises(ValueError): client.control(tid, "rerun")
+                        client.control(tid, "resume_planning")
+                    else:
+                        self.assertEqual(body["egress"], "direct")
+                        self.assertTrue(any(row[:2] == ("POST", "/api/llm/pool") and row[3] == {"enabled": False} for row in service.requests))
+                        with self.assertRaises(ValueError): client.control(tid, "resume_planning")
+                        client.control(tid, "rerun")
+                    client.pause(tid)
+                    before = len([r for r in service.requests if r[1].endswith("/control")])
+                    client.pause(tid)
+                    self.assertEqual(len([r for r in service.requests if r[1].endswith("/control")]), before)
+                    self.assertEqual(client.health()["version"], service.data["health"]["version"])
+
+    def test_pinned_finding_id_mapping_traffic_and_usage(self):
+        for engine, tid, fid in (("artex", "7", "19"), ("antifox", "8", "41")):
+            with self.subTest(engine=engine), server(engine) as service:
+                client = service.client(); client.authenticate()
+                client.configure({"LIVE_LLM_BASE_URL": service.base + "/v1", "LIVE_LLM_MODEL": "fixture-model", "LIVE_LLM_API_KEY": "fixture-key"})
+                rows = client.collect(tid)
+                self.assertEqual([r["id"] for r in rows], [f"{engine}:{tid}:{fid}"])
+                self.assertEqual(rows[0]["urls"], ["https://shop.audit.internal/control"])
+                self.assertTrue(rows[0]["traffic_refs"])
+                contract.checked_publication(rows[0], "live-engine.schema.json", "observation")
+                query = next(r[2] for r in service.requests if r[1] == ("/api/exploration/findings/export" if engine == "artex" else "/api/exploration/findings"))
+                self.assertEqual(query.get("task_id" if engine == "artex" else "task"), [tid])
+                self.assertNotIn("task" if engine == "artex" else "task_id", query)
+                usage = client.usage(tid)
+                self.assertEqual(usage["input_tokens"], 90 if engine == "artex" else 120)
+                if engine == "artex": self.assertGreater(usage["estimated_cost_eur"], 0)
+
+    def test_incomplete_duplicate_and_empty_results(self):
+        for engine in contract.ENGINES:
+            with self.subTest(engine=engine), server(engine) as service:
+                client = service.client(); client.authenticate()
+                tid = service.task["id"]
+                original = copy.deepcopy(service.data["findings"][0])
+                service.data["findings"] += [copy.deepcopy(original), {"id": "bad"}, {**original, "task_id": "999"}]
+                prefix = "/api/exploration/findings/19" if engine == "artex" else "/api/findings/41"
+                service.overrides["GET", prefix] = (503, {"error": "fixture incomplete detail"})
+                service.overrides["GET", prefix + "/traffic"] = (200, None)
+                rows = client.collect(tid)
+                self.assertEqual(len(rows), 1)
+                self.assertGreaterEqual(len(client.limitations), 3)
+                service.data["findings"] = [original, {**original, "summary": "conflicting fixture"}]
+                self.assertEqual(client.collect(tid), [])
+                self.assertTrue(any("conflicting" in text for text in client.limitations))
+                service.data["findings"] = []
+                self.assertEqual(client.collect(tid), [])
+
+    def test_gateway_requires_a_chat_completions_tool_call(self):
+        with server("artex") as service:
+            values = {"LIVE_LLM_BASE_URL": service.base + "/v1", "LIVE_LLM_MODEL": "fixture-model", "LIVE_LLM_API_KEY": "fixture-key"}
+            self.assertTrue(api.check_gateway(values)["tool_calling"])
+            service.overrides["POST", "/v1/chat/completions"] = (200, {"choices": [{"message": {"content": "ok"}}]})
+            with self.assertRaisesRegex(api.APIError, "required Chat Completions tool call"):
+                api.check_gateway(values)
+
+    def test_docx_uses_native_node_ids_and_never_exports_an_empty_set(self):
+        with server("antifox") as service:
+            client = service.client(); client.authenticate()
+            before = len(service.requests)
+            self.assertIsNone(client.export_docx("8", []))
+            self.assertEqual(len(service.requests), before)
+            content = client.export_docx("8", ["41", "12", "41"])
+            bundle.valid_docx(content)
+            request = next(row for row in service.requests if row[1] == "/api/report/generate")
+            self.assertEqual(request[2], {"task": ["8"], "locale": ["en-US"], "format": ["docx"], "finding_ids": ["12,41"]})
+
+
+class Supervisor(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.data = make_data(self.temp.name)
+        self.host = FakeHost(self.temp.name, self.data)
+        self.clock = Clock()
+    def execute(self, **kwargs):
+        return supervisor.execute(self.data, self.host, monotonic=self.clock.monotonic, wall_time=self.clock.wall, sleep=self.clock.sleep, **kwargs)
+    def records(self):
+        return supervisor.private_records(self.data, self.host.state)
+
+    def test_sequence_receipts_and_idempotent_restart(self):
+        self.execute()
+        receipts, rows = self.records()
+        self.assertEqual([r["engine"] for r in receipts], ["artex", "antifox"])
+        self.assertEqual([r["status"] for r in receipts], ["completed", "completed"])
+        self.assertEqual(len(rows), 2)
+        events = self.host.events
+        self.assertLess(events.index(("firewall", "open")), events.index(("artex", "create")))
+        self.assertLess(events.index(("artex", "cleanup")), events.index(("antifox", "start")))
+        starts = sum(operation == "start" for _, operation in events)
+        self.execute()
+        self.assertEqual(sum(operation == "start" for _, operation in events), starts)
+        self.assertEqual(self.records(), (receipts, rows))
+
+    def test_engine_failure_keeps_the_other_engine_usable(self):
+        self.host.clients["artex"].create_error = "fixture task creation failed"
+        self.execute()
+        receipts, rows = self.records()
+        self.assertEqual([r["status"] for r in receipts], ["failed", "completed"])
+        self.assertEqual([r["engine"] for r in rows], ["antifox"])
+
+    def test_cleanup_failure_prevents_the_next_engine(self):
+        self.host.cleanup_error = "artex"
+        self.execute()
+        receipts, rows = self.records()
+        self.assertEqual([r["status"] for r in receipts], ["cleanup_failed", "not_started"])
+        self.assertNotIn(("antifox", "start"), self.host.events)
+        self.assertIsNone(receipts[1]["started_at"])
+        self.assertEqual(len(rows), 1)
+
+    def test_deadline_and_cancel_keep_partial_observations(self):
+        self.host.clients["artex"].statuses = ["running"]
+        self.execute()
+        receipts, rows = self.records()
+        self.assertEqual(receipts[0]["status"], "timeout")
+        self.assertEqual(receipts[0]["deadline_unix"], 1002)
+        self.assertEqual(len(rows), 2)
+        with tempfile.TemporaryDirectory() as temp:
+            data = make_data(temp); host = FakeHost(temp, data); clock = Clock()
+            host.clients["artex"].statuses = ["running"]
+            supervisor.execute(data, host, monotonic=clock.monotonic, wall_time=clock.wall, sleep=clock.sleep, cancelled=lambda: clock.value >= 1)
+            saved, observations = supervisor.private_records(data, host.state)
+            self.assertEqual([r["status"] for r in saved], ["cancelled", "not_started"])
+            self.assertEqual(len(observations), 1)
+            self.assertNotIn(("antifox", "start"), host.events)
+
+    def test_cancel_before_start_still_has_complete_honest_receipts(self):
+        self.execute(cancelled=lambda: True)
+        self.assertEqual([r["status"] for r in self.records()[0]], ["not_started", "not_started"])
+        self.assertFalse(any(operation == "start" for _, operation in self.host.events))
+
+    def test_recorded_deadline_cannot_be_reset_on_resume(self):
+        self.data["engine"] = "artex"; put(Path(self.data["input"]), self.data)
+        client = self.host.clients["artex"]
+        client.native = {"id": "7", "name": "vulnops-" + self.data["run"] + "-artex", "status": "paused", "paused": True}
+        receipt = supervisor.new_receipt(self.data, "artex", self.host.pins, "fixture-model", wall_time=lambda: 990)
+        receipt.update(task_id="7", status="running")
+        supervisor.save_record(self.host.state / "runs" / self.data["run"] / "artex", receipt, [])
+        self.execute()
+        row = self.records()[0][0]
+        self.assertEqual((row["status"], row["deadline_unix"]), ("timeout", 992))
+        self.assertNotIn(("artex", "create"), self.host.events)
+        self.assertNotIn(("artex", "resume"), self.host.events)
+        self.assertNotIn(("firewall", "open"), self.host.events)
+
+    def test_orphan_recovery_recovers_created_but_unrecorded_task_id(self):
+        receipt = supervisor.new_receipt(self.data, "artex", self.host.pins, "fixture-model")
+        supervisor.save_record(self.host.state / "runs" / self.data["run"] / "artex", receipt, [])
+        self.host.clients["artex"].create(self.data, 3)
+        self.host.running.add("artex")
+        with patch.object(supervisor, "ROOT", Path(self.data["harness_root"])):
+            supervisor.recover_orphans(self.host, {"input": self.data["input"]})
+        saved, rows = self.records()
+        self.assertEqual(saved[0]["task_id"], "7")
+        self.assertEqual(saved[0]["status"], "cancelled")
+        self.assertEqual(saved[1]["status"], "not_started")
+        self.assertEqual(len(rows), 1)
+        self.assertIn(("probes", "cleanup"), self.host.events)
+
+    def test_host_lock_refuses_a_second_job_and_cleans_lease(self):
+        lock = Path(self.temp.name) / "host.lock"
+        with supervisor.ownership(self.data, self.host.state, lock):
+            with self.assertRaisesRegex(RuntimeError, "live engine is busy"):
+                with supervisor.ownership(self.data, self.host.state, lock):
+                    self.fail("second job acquired the lock")
+        self.assertFalse((self.host.state / "current-run.json").exists())
+
+    @unittest.skipUnless(platform.system() == "Linux", "requires Linux process identity")
+    def test_cancellation_checks_process_identity_and_waits_for_exit(self):
+        child = subprocess.Popen([sys.executable, "-c", "import signal,time; signal.signal(signal.SIGTERM, signal.SIG_IGN); print('ready',flush=True); time.sleep(60)"], stdout=subprocess.PIPE, text=True)
+        try:
+            self.assertEqual(child.stdout.readline().strip(), "ready")
+            identity = supervisor.process_start(child.pid)
+            self.assertTrue(identity)
+            lease = {"run": self.data["run"], "pid": child.pid, "start_ticks": identity + "-wrong"}
+            put(self.host.state / "current-run.json", lease)
+            supervisor.cancel_run(self.data["run"], self.host.state, wait_seconds=0.1)
+            self.assertIsNone(child.poll(), "a mismatched process identity was signalled")
+            lease["start_ticks"] = identity
+            put(self.host.state / "current-run.json", lease)
+            supervisor.cancel_run(self.data["run"], self.host.state, wait_seconds=0.1)
+            self.assertEqual(child.wait(timeout=2), -9)
+            self.assertFalse(supervisor.owner_alive(lease))
+        finally:
+            if child.poll() is None:
+                child.kill()
+            child.wait()
+            child.stdout.close()
+
+
+class ReplayPublication(unittest.TestCase):
+    def test_scoped_verification_requires_replay_without_engine_findings(self):
+        with tempfile.TemporaryDirectory() as temp:
+            data = make_data(temp, engine="direct"); data["mode"] = "verify"
+            host = FakeHost(temp, data)
+            helper = Path(data["workspace"]) / "helpers/control.py"
+            helper.parent.mkdir(); helper.write_text("print('checked control')\n")
+            row = {"cases": ["CASE-1"], "outcome": "contradicted", "response_urls": [host.endpoint], "scripts": ["helpers/control.py"]}
+            records = {"observations": [], "replays": {}}
+            with self.assertRaisesRegex(ValueError, "independent replay"):
+                bundle.verify_reviews(data, [row], records)
+            def observed_control(_data, _host, _argv, **_kwargs):
+                return 0, json.dumps({"outcome": "contradicted", "response_urls": [host.endpoint], "observation": "The control rejected the request."}).encode()
+            receipt = replay.replay(data, host, "helpers/control.py", runner=observed_control)
+            records["replays"][receipt["id"]] = receipt
+            bundle.verify_reviews(data, [row], records)
+            self.assertEqual(records["case_replays"], [{"cases": ["CASE-1"], "outcome": "contradicted", "replays": [receipt["id"]]}])
+
+    def test_replay_publication_docx_selection_and_source_handoff(self):
+        with tempfile.TemporaryDirectory() as temp, server("antifox") as service:
+            scope = contract.compile_scope({"application": "shop", "targets": [{"host": "127.0.0.1", "protocol": "tcp", "ports": [service.server.server_address[1]]}]})
+            data = make_data(temp, scope=scope, endpoint=service.base + "/control")
+            host = FakeHost(temp, data)
+            for engine in contract.ENGINES:
+                client = host.clients[engine]; tid = client.create(data, 3)
+                receipt = supervisor.new_receipt(data, engine, host.pins, "fixture-model")
+                receipt.update(task_id=tid, status="completed", cleanup="complete", finished_at=supervisor.now())
+                supervisor.save_record(host.state / "runs" / data["run"] / engine, receipt, client.collect(tid))
+            workspace = Path(data["workspace"])
+            helper = workspace / "helpers/control.py"; helper.parent.mkdir()
+            helper.write_text("import json\nfrom urllib.request import urlopen\nurl = " + repr(host.endpoint) + "\nwith urlopen(url, timeout=2) as r:\n    assert json.load(r)['marker'] == 'scope-fixture'\n    effective = r.geturl()\nprint(json.dumps({'outcome':'reproduced','response_urls':[effective],'observation':'The configured fixture marker was returned.'}))\n")
+            def actual_helper(_data, _host, argv, **_kwargs):
+                return replay.bounded_process(argv, env={"PATH": os.environ["PATH"]}, timeout=5)
+            rp = replay.replay(data, host, "helpers/control.py", runner=actual_helper)
+            self.assertEqual(rp["result"]["outcome"], "reproduced")
+            row = {"id": "LF-001", "observations": ["artex:7:19", "antifox:8:41"], "title": "Fixture control", "severity": "medium", "outcome": "reproduced",
+                   "attacker_access": "Fixture client", "crossed_boundary": "Fixture control", "attack_path": "Request the configured marker.",
+                   "impact": "Fixture result", "observation": rp["result"]["observation"], "response_urls": [host.endpoint],
+                   "scripts": ["helpers/control.py"], "replays": [rp["id"]], "source_locations": []}
+            records = bundle.load_records(data, host.state)
+            with self.assertRaisesRegex(ValueError, "independent replay"):
+                bundle.discovery_reviews(data, [{**row, "replays": []}], records)
+            original = helper.read_bytes(); helper.write_text("print('changed')\n")
+            with self.assertRaisesRegex(ValueError, "executed bytes"):
+                bundle.discovery_reviews(data, [row], records)
+            helper.write_bytes(original)
+            put(workspace / "results.json", [row])
+            service.task["name"] = "vulnops-" + data["run"] + "-antifox"
+            native = service.client(); native.authenticate()
+            host.start = lambda engine: native if engine == "antifox" else self.fail("unexpected report engine")
+            result = assessment.finish(Path(data["harness_root"]), data["run"], bundle.load_records(data, host.state), host=host)
+            published = json.loads(result.with_name("results.json").read_text())
+            self.assertEqual(published["attachments"][0]["finding_ids"], ["41"])
+            self.assertEqual(hashlib.sha256((result.parent / published["attachments"][0]["path"]).read_bytes()).hexdigest(), published["attachments"][0]["sha256"])
+            with self.assertRaisesRegex(ValueError, "already exists"):
+                assessment.finish(Path(data["harness_root"]), data["run"], records)
+            self.assertEqual(json.loads(result.with_name("metrics.json").read_text())["pilot_result"], "pending")
+            self.assertEqual((result.parent / rp["helper_artifact"]).read_bytes(), original)
+
+            # The next source audit receives the lead only after current source
+            # review and an actual registered investigation question.
+            with patch.dict(os.environ, {"VULNOPS_CONFIG_PATH": str(ROOT / "config.toml.example")}):
+                from test_sast_contextual_planning import attack_class, mapping, threat_model
+            source = Path(data["harness_root"]) / "target/shop"; source.mkdir(parents=True)
+            (source / "app.py").write_text("def entry(value):\n    return value\n")
+            scan = Path(temp) / "source-audit"
+            context = {"run_id": "source-audit", "repo_id": "shop", "repo_path": str(source), "source_root": str(source), "repositories": [{"path": "."}], "depth": "quick", "scan_base": str(scan)}
+            index = handoff.admit(Path(data["harness_root"]), scan, context)
+            self.assertEqual(len(index["leads"]), 1)
+            threat = threat_model(["app.py"], [mapping("HM-LIVE", "access_control")], [attack_class("access_control", "skill://vulnops-access-control")])
+            with self.assertRaises(ValueError):
+                handoff.reviews(scan, context, threat, index)
+            review = {"lead_id": index["leads"][0]["id"], "disposition": "scheduled", "source_refs": ["app.py:1"],
+                      "question_ids": [threat["investigation_questions"][0]["id"]], "rationale": "Current source contains the assigned fixture entry."}
+            put(scan / handoff.REVIEWS, {"schema_version": "2.0", "run": context["run_id"], "reviews": [review]})
+            plan = planner.initial_plan(ROOT, scan, context, threat)
+            planner.publish_task_packets(scan, plan, json.dumps(plan).encode())
+            self.assertEqual(plan["live_source_lead_reviews"], [review])
+            packet = json.loads(next((scan / "sast/hunt-tasks").glob("*.json")).read_text())
+            self.assertEqual(packet["live_source_leads"][0]["id"], review["lead_id"])
+            handoff.validate_plan_handoff(ROOT, scan, context, plan, threat)
+
+    def test_empty_accepted_antifox_selection_needs_no_gateway_or_report(self):
+        records = {"observations": [{"id": "antifox:8:41", "engine": "antifox", "task_id": "8", "finding_id": "41"}],
+                   "reviews": [{"observation_id": "antifox:8:41", "cases": [], "outcome": "unresolved", "replays": []}], "attachments": [], "limitations": []}
+        self.assertEqual(bundle.accepted_antifox(records), {})
+        self.assertIs(bundle.collect_docx({}, records, object()), records)
+
+    def test_replay_output_and_source_admission_are_fail_closed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            data = make_data(temp, engine="artex"); host = FakeHost(temp, data)
+            helper = Path(data["workspace"]) / "helpers/check.py"; helper.parent.mkdir(); helper.write_text("print('fixture')\n")
+            def bad_result(_data, _host, _argv, **_kwargs):
+                return 0, json.dumps({"outcome": "reproduced", "response_urls": ["https://203.0.113.1/"], "observation": "Outside scope."}).encode()
+            result = replay.replay(data, host, "helpers/check.py", runner=bad_result)
+            self.assertEqual(result["result"]["outcome"], "unresolved")
+            self.assertIn("outside the declared scope", result["limitation"])
+            root = Path(data["harness_root"]); scope_path = root / "context/live-scope.json"
+            put(scope_path, {"application": "shop", "targets": [{"cidr": "192.0.2.0/24", "protocol": "tcp", "ports": [443]}]})
+            with self.assertRaisesRegex(ValueError, "no starting route"):
+                input_record(root, "discover", "artex", scope_path, [{"url": "https://203.0.113.1", "service": "outside"}])
+
+
+if __name__ == "__main__":
+    unittest.main()

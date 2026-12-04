@@ -15,6 +15,7 @@ from evidence_refs import artifact_value, validate_evidence_refs
 from evidence_accounting import classify_refs, summarize, validate_non_promoted
 from exploration_evidence import recon_evidence_quality
 from objective_contract import validate_investigation_document
+from live_handoff import validate_plan_handoff
 from dossier_contract import objective_assessments
 from synthesis_contract import semantic_synthesis
 from gap_dossier import (accepted_candidates, synthesis_selector, validate_unreviewed,
@@ -271,6 +272,8 @@ def main()->int:
         try:validate_sast_evidence_accounting(scan,context.get("model_routing") or {},source_root=target,repositories=context["repositories"])
         except (ValueError,OSError,KeyError,TypeError) as exc:errors.append(str(exc))
         hunt_plan=load(scan/"sast/hunt-plan.json",errors) or {}; threat_doc=load(scan/"sast/threat-model.json",errors) or {}; expected_packets=set();cell_map={str(cell.get("id")):cell for cell in hunt_plan.get("cells",[]) if isinstance(cell,dict)};packet_limit=int((hunt_plan.get("budget") or {}).get("context_packet_bytes",65536))
+        try:validate_plan_handoff(root,scan,context,hunt_plan,threat_doc)
+        except (ValueError,OSError,KeyError,TypeError) as exc:errors.append(str(exc))
         ledger=load(scan/"sast/coverage-ledger.json",errors) or {}
         accepted_tasks={row.get("id"):row for row in ledger.get("tasks",[]) if isinstance(row,dict) and row.get("artifact_valid")}
         for kind,document in (("threat-model",threat_doc),("hunt-plan",hunt_plan)):

@@ -1,0 +1,249 @@
+"""Validate replay authority and stage immutable live-engine sidecars."""
+from __future__ import annotations
+
+from datetime import datetime
+import hashlib
+import io
+import json
+from pathlib import Path
+import re
+import zipfile
+
+from advantage_contract import inside
+from live_contract import atomic_json, checked_json, checked_publication, digest, public_url, safe_text, url_allowed
+from live_host import STATE, gateway
+from live_replay import helper_bytes
+from live_supervisor import private_records
+
+
+def load_records(data, state=STATE):
+    receipts, observations = private_records(data, state)
+    replay_dir = Path(state) / "runs" / data["run"] / "replays"
+    replays, replay_helpers = {}, {}
+    for path in sorted(replay_dir.glob("RP-*.json")):
+        row = checked_publication(checked_json(path), "live-engine.schema.json", "replay")
+        if row["run"] != data["run"] or row["input_sha256"] != digest(data) or row["scope_sha256"] != data["scope"]["sha256"] or path.name != row["id"] + ".json":
+            raise ValueError("replay receipt belongs to a different live run")
+        helper = inside(replay_dir, replay_dir.parent / row["helper_artifact"]).read_bytes()
+        if hashlib.sha256(helper).hexdigest() != row["script_sha256"]:
+            raise ValueError("archived replay helper integrity check failed")
+        replay_helpers[row["helper_artifact"]] = helper
+        replays[row["id"]] = row
+    return {"receipts": receipts, "observations": observations, "replays": replays, "replay_helpers": replay_helpers, "reviews": [], "attachments": [], "limitations": []}
+
+
+def list_of_ids(value, label):
+    if not isinstance(value, list) or not all(isinstance(x, str) and x for x in value) or len(value) != len(set(value)):
+        raise ValueError(label + " must be a list of unique strings")
+    return value
+
+
+def check_replays(data, bundle, ids, outcome, scripts, response_urls):
+    ids = list_of_ids(ids, "replays")
+    scripts = list_of_ids(scripts, "scripts")
+    urls = list_of_ids(response_urls, "response_urls")
+    observed = set()
+    decisive = []
+    for rid in ids:
+        row = bundle["replays"].get(rid)
+        if row is None:
+            raise ValueError("unknown replay receipt: " + rid)
+        if row["script"] not in scripts:
+            raise ValueError("replay helper is not attached to its result")
+        _, content = helper_bytes(data["workspace"], row["script"])
+        if hashlib.sha256(content).hexdigest() != row["script_sha256"]:
+            raise ValueError("replay helper differs from the executed bytes")
+        result = row["result"]
+        if row["exit_code"] == 0 and not row["limitation"] and result["outcome"] == outcome:
+            observed.update(result["response_urls"])
+            decisive.append(rid)
+    if outcome != "unresolved":
+        if not decisive or not urls or not set(urls) <= observed:
+            raise ValueError("a decisive engine finding needs a successful independent replay of every claimed response")
+        if not all(url_allowed(data["scope"], url) for url in urls):
+            raise ValueError("a decisive finding names an out-of-scope response")
+    return decisive
+
+
+def verify_reviews(data, results, bundle):
+    by_id = {row["id"]: row for row in bundle["observations"]}
+    case_results = {case: row for row in results for case in row["cases"]}
+    case_replays = []
+    for row in results:
+        hashes = {name: hashlib.sha256(helper_bytes(data["workspace"], name)[1]).hexdigest() for name in row["scripts"]}
+        ids = [rid for rid, replay in bundle["replays"].items()
+               if hashes.get(replay["script"]) == replay["script_sha256"] and
+               (row["outcome"] == "unresolved" or replay["result"]["outcome"] == row["outcome"])]
+        check_replays(data, bundle, ids, row["outcome"], row["scripts"], row["response_urls"])
+        record = {"cases": row["cases"], "outcome": row["outcome"], "replays": ids}
+        checked_publication(record, "live-engine.schema.json", "case_replay")
+        case_replays.append(record)
+    bundle["case_replays"] = case_replays
+    path = Path(data["workspace"]) / "engine-reviews.json"
+    reviews = checked_json(path) if path.is_file() else []
+    if not isinstance(reviews, list):
+        raise ValueError("engine-reviews.json must be an array")
+    seen = set()
+    for review in reviews:
+        checked_publication(review, "live-engine.schema.json", "review")
+        oid = review["observation_id"]
+        if oid not in by_id or oid in seen:
+            raise ValueError("duplicate or unknown engine observation review")
+        seen.add(oid)
+        cases = list_of_ids(review["cases"], "review cases")
+        if not set(cases) <= set(case_results):
+            raise ValueError("engine review maps to an unknown source case")
+        if review["outcome"] != "unresolved" and not cases:
+            raise ValueError("an accepted verification observation must identify its source case")
+        for case in cases:
+            row = case_results[case]
+            if review["outcome"] != "unresolved" and row["outcome"] != review["outcome"]:
+                raise ValueError("engine review differs from the source case outcome")
+            check_replays(data, bundle, review["replays"], review["outcome"], row["scripts"], row["response_urls"])
+        if not cases and review["replays"]:
+            raise ValueError("unmapped observations cannot claim accepted replays")
+    # Unreviewed engine output remains visible and cannot become proof.
+    reviews.extend({"observation_id": oid, "cases": [], "outcome": "unresolved", "replays": []} for oid in by_id if oid not in seen)
+    bundle["reviews"] = reviews
+    return bundle
+
+
+def discovery_reviews(data, results, bundle):
+    known = {row["id"] for row in bundle["observations"]}
+    seen, finding_ids, reviews = set(), set(), []
+    for row in results:
+        checked_publication(row, "live-engine.schema.json", "discovery")
+        if row["id"] in finding_ids:
+            raise ValueError("duplicate discovery finding ID")
+        finding_ids.add(row["id"])
+        ids = list_of_ids(row["observations"], "observations")
+        if not ids or not set(ids) <= known or seen.intersection(ids):
+            raise ValueError("discovery has duplicate, missing, or unknown engine observations")
+        seen.update(ids)
+        row["response_urls"] = list(dict.fromkeys(public_url(url) for url in row["response_urls"]))
+        check_replays(data, bundle, row["replays"], row["outcome"], row["scripts"], row["response_urls"])
+        for source in row["source_locations"]:
+            p = Path(source.split(":", 1)[0])
+            if p.is_absolute() or ".." in p.parts or not source or "\\" in source:
+                raise ValueError("source-review locations must be relative to the application source root")
+        reviews.extend({"observation_id": oid, "cases": [row["id"]], "outcome": row["outcome"], "replays": row["replays"]} for oid in ids)
+    reviews.extend({"observation_id": oid, "cases": [], "outcome": "unresolved", "replays": []} for oid in sorted(known - seen))
+    bundle["reviews"] = reviews
+    return bundle
+
+
+def accepted_antifox(bundle):
+    observations = {row["id"]: row for row in bundle["observations"]}
+    selected = {}
+    for review in bundle["reviews"]:
+        row = observations[review["observation_id"]]
+        if row["engine"] == "antifox" and review["outcome"] == "reproduced" and review["cases"]:
+            selected.setdefault(row["task_id"], set()).add(row["finding_id"])
+    return {task: sorted(ids, key=int) for task, ids in selected.items()}
+
+
+def valid_docx(content):
+    if len(content) > 32 * 1024 * 1024:
+        raise ValueError("native DOCX exceeds the attachment limit")
+    with zipfile.ZipFile(io.BytesIO(content)) as archive:
+        names = {row.filename for row in archive.infolist()}
+        if not {"[Content_Types].xml", "word/document.xml"} <= names or sum(row.file_size for row in archive.infolist()) > 64 * 1024 * 1024:
+            raise ValueError("AntiFox returned an invalid or oversized DOCX")
+
+
+def collect_docx(data, bundle, host, *, cancelled=lambda: False):
+    for task, ids in accepted_antifox(bundle).items():
+        # Empty IDs mean all findings in AntiFox 2.1.0. No request is made for [] .
+        if not ids:
+            continue
+        key = digest({"task": task, "finding_ids": ids, "locale": "en-US"})[:20]
+        saved = host.state / "runs" / data["run"] / ("antifox-" + key + ".docx")
+        client, attempted = None, False
+        try:
+            if saved.is_file():
+                content = saved.read_bytes()
+            else:
+                g = gateway(host.values)
+                host.check_gateway()
+                attempted = True
+                client = host.start("antifox")
+                selected = client.task(task)
+                if selected.get("name") != "vulnops-" + data["run"] + "-antifox":
+                    raise ValueError("AntiFox DOCX task ownership mismatch")
+                client.configure(g)
+                host.firewall(provider=True)
+                content = client.export_docx(task, ids, cancelled=cancelled)
+                valid_docx(content)
+                temporary = saved.with_suffix(".tmp")
+                temporary.write_bytes(content)
+                temporary.chmod(0o600)
+                temporary.replace(saved)
+            valid_docx(content)
+            attachment = {"path": "attachments/antifox-" + task + ".docx",
+                          "media_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                          "sha256": hashlib.sha256(content).hexdigest(), "engine": "antifox", "task_id": task,
+                          "finding_ids": ids, "locale": "en-US"}
+            checked_publication(attachment, "live-engine.schema.json", "attachment")
+            bundle["attachments"].append((attachment, content))
+        except Exception as exc:
+            bundle["limitations"].append("AntiFox native report unavailable: " + safe_text(str(exc), 500))
+        finally:
+            if attempted:
+                host.cleanup("antifox", client, task)
+    return bundle
+
+
+def metrics(data, bundle, results):
+    usage = {}
+    elapsed = 0.0
+    for receipt in bundle["receipts"]:
+        for key, value in receipt["usage"].items():
+            usage[key] = usage.get(key, 0) + value
+        if receipt["finished_at"] and receipt["started_at"]:
+            elapsed += max(0, (datetime.fromisoformat(receipt["finished_at"]) - datetime.fromisoformat(receipt["started_at"])).total_seconds())
+    accepted = {row.get("id", "|".join(row.get("cases", []))) for row in results if row["outcome"] == "reproduced"}
+    operator = {"operator_minutes": None, "baseline_operator_minutes": None, "material_findings_missed_by_direct": []}
+    path = Path(data["workspace"]) / "operator-metrics.json"
+    if path.is_file():
+        supplied = checked_json(path)
+        if not isinstance(supplied, dict) or set(supplied) - set(operator):
+            raise ValueError("invalid operator-metrics.json")
+        operator.update(supplied)
+        for key in ("operator_minutes", "baseline_operator_minutes"):
+            if operator[key] is not None and (type(operator[key]) not in {int, float} or operator[key] < 0):
+                raise ValueError(key + " must be a nonnegative measured number")
+        missed = list_of_ids(operator["material_findings_missed_by_direct"], "material findings")
+        if not set(missed) <= accepted:
+            raise ValueError("a finding missed by direct testing must be accepted in this run")
+    reduced = operator["baseline_operator_minutes"] and operator["operator_minutes"] is not None and operator["operator_minutes"] <= operator["baseline_operator_minutes"] * 0.75
+    assessed = operator["operator_minutes"] is not None and operator["baseline_operator_minutes"] is not None
+    return {"accepted_findings": len(accepted), "engine_elapsed_seconds": round(elapsed, 2), "model_usage": usage,
+            "duplicate_observations": sum(max(0, len(row.get("observations", [])) - 1) for row in results),
+            "failed_reproductions": sum(row["exit_code"] != 0 or row["result"]["outcome"] != "reproduced" for row in bundle["replays"].values()),
+            **operator, "pilot_result": "success" if reduced or operator["material_findings_missed_by_direct"] else "not_met" if assessed else "pending"}
+
+
+def stage_sidecars(staged, data, bundle, results):
+    for row in bundle["reviews"]:
+        checked_publication(row, "live-engine.schema.json", "review")
+    atomic_json(staged / "scope.json", data["scope"])
+    atomic_json(staged / "engine-runs.json", {"schema_version": "2.0", "run": data["run"], "scope_sha256": data["scope"]["sha256"], "receipts": bundle["receipts"]})
+    atomic_json(staged / "observations.json", bundle["observations"])
+    atomic_json(staged / "engine-reviews.json", bundle["reviews"])
+    if data["mode"] == "verify":
+        atomic_json(staged / "case-replays.json", bundle.get("case_replays", []))
+    for rid, row in bundle["replays"].items():
+        atomic_json(staged / "replays" / (rid + ".json"), row)
+    for relative, content in bundle.get("replay_helpers", {}).items():
+        dest = inside(staged / "replays", staged / relative)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(content)
+    attached = []
+    for row, content in bundle["attachments"]:
+        dest = inside(staged, staged / row["path"])
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(content)
+        attached.append(row)
+    atomic_json(staged / "attachments.json", attached)
+    atomic_json(staged / "metrics.json", metrics(data, bundle, results))
+    return attached
