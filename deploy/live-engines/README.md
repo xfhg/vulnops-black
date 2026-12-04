@@ -7,6 +7,10 @@ table. The six Linux AMD64 images and Compose executable are pinned in
 worker. AntiFox uses one worker in its application container. Engine tasks run
 sequentially and have a 1,800-second deadline by default.
 
+On an EC2 host managed by systemd-networkd, restrict the physical network rule
+to `Driver=ena`. A broad `Type=ether` match also claims Docker's virtual links
+and can detach them from their bridges.
+
 Install from the deployed `/opt/vulnops` checkout:
 
 ```sh

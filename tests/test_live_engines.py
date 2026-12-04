@@ -116,6 +116,8 @@ class RESTFixture:
         if path == "/v1/chat/completions":
             return 200, {"choices": [{"message": {"tool_calls": [{"type": "function", "function": {"name": "vulnops_health_check", "arguments": "{}"}}]}}], "usage": {"prompt_tokens": 2}}
         if path == "/api/health":
+            if self.engine == "artex" and auth != "Bearer fixture-session":
+                return 200, {"ok": True}
             return 200, self.data["health"]
         if path == "/api/auth/status":
             return 200, {"initialized": self.initialized}
@@ -345,6 +347,22 @@ class ScopeAndDeployment(unittest.TestCase):
 
 
 class Adapters(unittest.TestCase):
+    def test_host_authenticates_before_checking_protected_build_identity(self):
+        for engine in contract.ENGINES:
+            with self.subTest(engine=engine), tempfile.TemporaryDirectory() as temp, server(engine) as service:
+                with patch.object(host_module, "read_env", return_value={}):
+                    host = host_module.Host(state=Path(temp), env_file=Path(temp) / "engines.env")
+                with patch.object(host, "compose"), patch.object(host, "firewall"), \
+                     patch.object(host, "assert_no_foreign_workers"), patch.object(host, "remove_workers"), \
+                     patch.object(host, "worker_inventory", return_value=([], [])), \
+                     patch.object(host, "client", side_effect=lambda _: service.client()):
+                    self.assertEqual(host.start(engine).health()["version"], service.data["health"]["version"])
+                    first_health = next(row for row in service.requests if row[1] == "/api/health")
+                    self.assertEqual(first_health[4], "Bearer fixture-session")
+                    service.data["health"]["version"] = "unexpected-build"
+                    with self.assertRaisesRegex(RuntimeError, "health version differs"):
+                        host.start(engine)
+
     def test_authentication_creation_and_distinct_controls(self):
         with tempfile.TemporaryDirectory() as temp:
             data = make_data(temp)

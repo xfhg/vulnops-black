@@ -288,10 +288,11 @@ class Host:
         self.firewall()
         self.compose("up", "-d", "--wait", "--wait-timeout", "180", engine, timeout=240)
         client = self.client(engine)
+        # ARTEX exposes its build identity only to an authenticated session.
+        client.authenticate()
         health = client.health()
         if str(health.get("version", "")).lstrip("v") != self.pins[engine]["version"].lstrip("v"):
             raise RuntimeError(f"{engine} health version differs from the integration lock")
-        client.authenticate()
         tasks = client.tasks()
         for task in tasks:
             client.pause(task["id"])

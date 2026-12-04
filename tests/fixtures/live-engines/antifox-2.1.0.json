@@ -5,7 +5,7 @@
     "sources": ["server/server.go", "server/dto.go", "server/manager.go", "server/findings_enrich.go", "server/finding_traffic.go", "server/report.go"],
     "kind": "Source-derived REST contract fixture; no real target finding."
   },
-  "health": {"status": "ok", "version": "2.1.0"},
+  "health": {"ok": true, "version": "2.1.0"},
   "profiles": {"profiles": [{"id": "3", "name": "VulnOps shared gateway", "format": "openai", "model": "fixture-model"}]},
   "task": {"id": "8", "exploration_id": 18, "name": "fixture", "status": "done", "paused": false, "created_at": 1796342400, "timeout_seconds": 1800, "egress": "direct"},
   "task_list_tokens": {"input_tokens": 120, "output_tokens": 15, "cache_read_tokens": 10, "cache_write_tokens": 0},
