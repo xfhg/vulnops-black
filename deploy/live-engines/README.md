@@ -97,6 +97,20 @@ source-backed hunt question before giving it source-finding authority.
 The real gateway and four authorized lab cases are a separate qualification.
 Record authenticated access control, a service-to-service path, a deployment
 configuration issue, and a correctly enforced control. Compare accepted results
-and actual operator minutes with direct testing. A 25% reduction in operator
-time, or one material confirmed finding missed by direct testing, meets the
-pilot criterion. Missing measurements remain `pending`.
+and actual operator minutes with direct testing. Before publishing a run, write
+the measured inputs to `operator-metrics.json` in its returned replay workspace:
+
+```json
+{
+  "operator_minutes": null,
+  "baseline_operator_minutes": null,
+  "material_findings_missed_by_direct": []
+}
+```
+
+Replace the null values with actual minutes. The optional finding IDs must refer
+to independently reproduced results in that run. The publisher combines these
+inputs with engine time, model usage, duplicates and failed reproductions in
+`metrics.json`. A 25% reduction in operator time, or one material confirmed
+finding missed by direct testing, meets the pilot criterion. Missing
+measurements remain `pending`.
