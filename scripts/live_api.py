@@ -1,0 +1,364 @@
+"""REST adapters for the qualified ARTEX and AntiFox releases."""
+from __future__ import annotations
+
+import json
+import re
+import time
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode, urlsplit
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+
+from live_contract import DEFAULT_ARTIFACT_LIMIT, digest, intercept_rules, public_url, safe_text
+
+
+class APIError(RuntimeError):
+    pass
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def check_gateway(gateway):
+    body = {"model": gateway["LIVE_LLM_MODEL"], "messages": [{"role": "user", "content": "Call the supplied health-check function."}],
+            "tools": [{"type": "function", "function": {"name": "vulnops_health_check", "description": "A transport capability check.",
+                      "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}}],
+            "tool_choice": {"type": "function", "function": {"name": "vulnops_health_check"}}, "max_tokens": 64, "stream": False}
+    request = Request(gateway["LIVE_LLM_BASE_URL"].rstrip("/") + "/chat/completions", data=json.dumps(body).encode(),
+                      headers={"Authorization": "Bearer " + gateway["LIVE_LLM_API_KEY"], "Content-Type": "application/json"})
+    try:
+        with build_opener(ProxyHandler({}), NoRedirect()).open(request, timeout=60) as response:
+            result = json.loads(response.read(128 * 1024))
+    except HTTPError as exc:
+        code = exc.code
+        exc.close()
+        raise APIError("gateway Chat Completions check returned HTTP " + str(code)) from None
+    except (URLError, ValueError, TimeoutError) as exc:
+        raise APIError("gateway Chat Completions check failed: " + safe_text(str(exc), 300)) from None
+    calls = (result.get("choices") or [{}])[0].get("message", {}).get("tool_calls", [])
+    if not any(row.get("type") == "function" and row.get("function", {}).get("name") == "vulnops_health_check" for row in calls):
+        raise APIError("gateway did not return the required Chat Completions tool call")
+    return {"model": gateway["LIVE_LLM_MODEL"], "chat_completions": True, "tool_calling": True,
+            "usage": {k: v for k, v in result.get("usage", {}).items() if type(v) in {int, float}}}
+
+
+def identifier(value):
+    value = str(value)
+    if not re.fullmatch(r"[1-9][0-9]*", value):
+        raise ValueError("engine returned an invalid numeric identity")
+    return value
+
+
+def object_response(value, label):
+    if not isinstance(value, dict):
+        raise APIError("invalid " + label + " response")
+    return value
+
+
+class Client:
+    def __init__(self, base_url, password, setup_token=None, timeout=20):
+        self.base = base_url.rstrip("/")
+        self.password = password
+        self.setup_token = setup_token
+        self.timeout = timeout
+        self.token = None
+        self.limitations = []
+        self.active_model = None
+        self.price_rates = {}
+        self.http = build_opener(ProxyHandler({}), NoRedirect())
+
+    def request(self, method, route, body=None, *, binary=False, limit=DEFAULT_ARTIFACT_LIMIT):
+        if not route.startswith("/api/"):
+            raise ValueError("invalid engine API route")
+        headers = {"Accept": "application/json"}
+        if self.token:
+            headers["Authorization"] = "Bearer " + self.token
+        data = None if body is None else json.dumps(body, separators=(",", ":")).encode()
+        if data is not None:
+            headers["Content-Type"] = "application/json"
+        try:
+            with self.http.open(Request(self.base + route, data=data, headers=headers, method=method), timeout=self.timeout) as response:
+                raw = response.read(limit + 1)
+        except HTTPError as exc:
+            code = exc.code
+            try:
+                message = safe_text(exc.read(1024).decode(errors="replace"), 500)
+            finally:
+                exc.close()
+            raise APIError(f"{self.engine} {method} {route.split('?')[0]} returned HTTP {code}: " + message) from None
+        except (URLError, TimeoutError, OSError) as exc:
+            raise APIError(f"{self.engine} API unavailable: {safe_text(str(exc), 300)}") from None
+        if len(raw) > limit:
+            raise APIError(f"{self.engine} API response exceeds {limit} bytes")
+        if binary:
+            return raw
+        try:
+            return json.loads(raw) if raw else {}
+        except (ValueError, UnicodeDecodeError):
+            raise APIError(f"{self.engine} returned invalid JSON") from None
+
+    def authenticate(self):
+        status = object_response(self.request("GET", "/api/auth/status"), "engine authentication status")
+        if not isinstance(status.get("initialized"), bool):
+            raise APIError("invalid engine authentication status")
+        if status["initialized"]:
+            reply = self.request("POST", "/api/auth/login", {"username": self.username, "password": self.password})
+        else:
+            body = {"password": self.password}
+            if self.engine == "artex":
+                if self.setup_token is None:
+                    raise APIError("ARTEX setup token is unavailable")
+                body["setup_token"] = self.setup_token()
+            reply = self.request("POST", "/api/auth/init", body)
+        token = object_response(reply, "engine authentication").get("token")
+        if not isinstance(token, str) or not token:
+            raise APIError("engine did not issue an authentication token")
+        self.token = token
+
+    def health(self):
+        return object_response(self.request("GET", "/api/health"), "engine health")
+
+    def tasks(self):
+        result = self.request("GET", "/api/tasks")
+        rows = result.get("tasks") if isinstance(result, dict) else result
+        if not isinstance(rows, list):
+            raise APIError("invalid engine task listing")
+        for row in rows:
+            identifier(object_response(row, "engine task").get("id"))
+        return rows
+
+    def task(self, task_id):
+        result = object_response(self.request("GET", "/api/tasks/" + identifier(task_id)), "engine task")
+        if identifier(result.get("id")) != identifier(task_id):
+            raise APIError("engine returned a different task identity")
+        return result
+
+    def control(self, task_id, action):
+        if action not in self.actions:
+            raise ValueError(f"unsupported {self.engine} task control: {action}")
+        return self.request("POST", "/api/tasks/" + identifier(task_id) + "/control", {"action": action})
+
+    def pause(self, task_id):
+        terminal = {"done", "completed", "failed", "timeout", "cancelled", "archived"}
+        def stopped(task):
+            return task.get("status") in terminal | {"paused"} or task.get("paused") is True
+        if stopped(self.task(task_id)):
+            return
+        try:
+            self.control(task_id, "pause")
+        except APIError:
+            if not stopped(self.task(task_id)):
+                raise
+
+    def configure(self, gateway):
+        settings = {"workers": 1, "web_search_enabled": False, "traffic_capture": True}
+        if self.engine == "artex":
+            settings.update(task_concurrency_enabled=True, task_concurrency_limit=1, llm_pool_enabled=False)
+        else:
+            settings["global_proxy"] = ""
+        self.request("PUT", "/api/settings", settings)
+        if self.engine == "antifox":
+            self.request("POST", "/api/llm/pool", {"enabled": False})
+        profiles = object_response(self.request("GET", "/api/llm/profiles"), "LLM profiles").get("profiles", [])
+        if not isinstance(profiles, list) or not all(isinstance(p, dict) for p in profiles):
+            raise APIError("invalid LLM profile listing")
+        name = "VulnOps shared gateway"
+        existing = [p for p in profiles if p.get("name") == name]
+        if len(existing) > 1:
+            raise APIError("duplicate VulnOps LLM profiles")
+        profile = {"name": name, "format": "openai", "model": gateway["LIVE_LLM_MODEL"],
+                   "base_url": gateway["LIVE_LLM_BASE_URL"], "api_key": gateway["LIVE_LLM_API_KEY"]}
+        if existing:
+            profile["id"] = int(identifier(existing[0]["id"]))
+            prices = {k: v for k, v in existing[0].items() if k.startswith("price_") and type(v) in {int, float}}
+            if existing[0].get("model") == gateway["LIVE_LLM_MODEL"]:
+                self.price_rates = prices
+            elif self.engine == "artex":
+                profile.update({k: 0 for k in prices})
+        result = self.request("POST", "/api/llm/profiles", profile)
+        profile_id = int(identifier(result["id"]))
+        self.request("POST", "/api/llm/profiles/active", {"id": profile_id})
+        self.active_model = gateway["LIVE_LLM_MODEL"]
+        return profile_id
+
+    def create(self, data, profile_id):
+        result = self.request("POST", "/api/tasks", self.create_body(data, profile_id))
+        return identifier(result["id"])
+
+    def create_body(self, data, profile_id):
+        scope = data["scope"]
+        starts = data["endpoints"]
+        goal = "Assess only the explicitly authorized live scope. "
+        if data["mode"] == "verify":
+            goal += "Investigate these existing cases and their missing proof: " + json.dumps(data["cases"], ensure_ascii=False)
+        else:
+            goal += "Find and demonstrate material exploitable weaknesses."
+        goal += "\nStarting routes: " + json.dumps(starts) + "\nAuthorized scope: " + json.dumps(scope, sort_keys=True)
+        return {"name": "vulnops-" + data["run"] + "-" + self.engine, "description": data["application"] + " live " + data["mode"],
+                "goal": goal, "llm_profile_id": profile_id, "timeout_seconds": data["live_config"]["timeout_seconds"]}
+
+    def usage(self, task_id):
+        task = self.task(task_id)
+        return task.get("tokens", {})
+
+    def optional(self, route, fallback):
+        try:
+            result = self.request("GET", route)
+            if not isinstance(result, type(fallback)):
+                raise APIError("invalid optional " + self.engine + " response: " + route.split("?")[0])
+            return result
+        except APIError as exc:
+            self.limitations.append(safe_text(str(exc), 400))
+            return fallback
+
+    def collect_rows(self, task_id, rows, id_field, detail_prefix):
+        if not isinstance(rows, list):
+            raise APIError("invalid " + self.engine + " findings response")
+        out = []
+        deadline = time.monotonic() + 120
+        for index, row in enumerate(rows):
+            if time.monotonic() >= deadline:
+                self.limitations.append(f"Collection deadline reached after {index} of {len(rows)} finding records.")
+                break
+            try:
+                object_response(row, self.engine + " finding")
+                if str(row.get("task_id", task_id)) != str(task_id):
+                    self.limitations.append("Excluded a finding returned for a different task.")
+                    continue
+                fid = identifier(row.get(id_field) or row.get("id"))
+                detail = self.optional(detail_prefix + fid, row)
+                traffic = self.optional(detail_prefix + fid + "/traffic", {})
+                out.append(normalized(self.engine, task_id, fid, row, detail, traffic))
+            except (APIError, ValueError, TypeError, KeyError) as exc:
+                self.limitations.append("Finding record " + str(index + 1) + " was not usable: " + safe_text(str(exc), 300))
+        return deduplicate(out, self.limitations)
+
+
+def normalized(engine, task_id, finding_id, row, detail, traffic):
+    repro = detail.get("reproduction") or {}
+    if not isinstance(repro, dict):
+        repro = {}
+    native_finding = detail.get("finding") if isinstance(detail.get("finding"), dict) else detail
+    native_steps = repro.get("steps") if isinstance(repro.get("steps"), list) else []
+    prerequisites = repro.get("prerequisites") if isinstance(repro.get("prerequisites"), list) else []
+    steps = []
+    for step in native_steps:
+        if not isinstance(step, dict):
+            continue
+        steps.append({key: safe_text(step.get(key, ""), 5000) for key in ("request", "response", "expected", "proves", "exchange_id")})
+    urls, evidence = [], []
+    bindings = traffic.get("bindings", traffic.get("exchanges", traffic.get("traffic", []))) if isinstance(traffic, dict) else traffic
+    for entry in bindings if isinstance(bindings, list) else []:
+        if not isinstance(entry, dict):
+            continue
+        snap = entry.get("snapshot") or entry
+        if not isinstance(snap, dict):
+            continue
+        raw_url = snap.get("url") or snap.get("request_url")
+        try:
+            if raw_url:
+                urls.append(public_url(raw_url))
+        except ValueError:
+            pass
+        evidence.append({"id": safe_text(entry.get("id", snap.get("id", snap.get("exchange_id", ""))), 160),
+                         "role": safe_text(entry.get("role", "supporting"), 60),
+                         "sha256": digest(entry)})
+    for raw_url in [row.get("enr_target"), repro.get("entry_point")]:
+        try:
+            if raw_url:
+                urls.append(public_url(raw_url))
+        except ValueError:
+            pass
+    claim = row.get("summary") or row.get("name") or row.get("vulnclass") or "Engine finding"
+    return {"id": f"{engine}:{identifier(task_id)}:{identifier(finding_id)}", "engine": engine,
+            "task_id": str(task_id), "finding_id": str(finding_id), "title": safe_text(row.get("enr_name") or row.get("name") or claim, 500),
+            "claim": safe_text(claim), "severity": row.get("severity") if row.get("severity") in {"critical", "high", "medium", "low", "info"} else "info",
+            "urls": list(dict.fromkeys(urls)), "reproduction": {"entry_point": safe_text(repro.get("entry_point", ""), 2000),
+                "prerequisites": [safe_text(x, 2000) for x in prerequisites], "steps": steps},
+            "engine_observation": safe_text(native_finding.get("report") or native_finding.get("evidence") or row.get("evidence") or row.get("verification_note") or ""),
+            "traffic_refs": evidence, "source_record_sha256": digest(row)}
+
+
+class Artex(Client):
+    engine, username = "artex", "ARTEX"
+    actions = {"pause", "resume", "resume_planning"}
+
+    def create_body(self, data, profile_id):
+        body = super().create_body(data, profile_id)
+        body.update(llm_profile_ids=[profile_id], target_gate=True, intercept_rules=intercept_rules(data["scope"]),
+                    coverage_enabled=True, seed_first_intent=False, plan_quiet_mode=True, llm_rotate=False)
+        return body
+
+    def collect(self, task_id):
+        rows = self.request("GET", "/api/exploration/findings/export?" + urlencode({"format": "json", "scope": "filtered", "task_id": identifier(task_id)}))
+        return self.collect_rows(task_id, rows, "finding_id", "/api/exploration/findings/")
+
+    def usage(self, task_id):
+        result = self.request("GET", f"/api/tasks/{identifier(task_id)}/outcome")
+        usage = {k: v for k, v in result.get("tokens", {}).items() if type(v) in {int, float}}
+        usage.update({k: v for k, v in result.items() if type(v) in {int, float} and any(word in k for word in ("token", "cost", "duration", "elapsed", "wall_seconds"))})
+        meter = self.optional("/api/llm/records/by-model?" + urlencode({"task": identifier(task_id)}), {}).get("models", [])
+        if meter:
+            for key in ("calls", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens"):
+                usage[key] = sum(row.get(key, 0) for row in meter if type(row.get(key, 0)) in {int, float})
+            if any(self.price_rates.values()) and all(row.get("model") == self.active_model for row in meter):
+                fresh = max(0, usage["input_tokens"] - usage["cache_read_tokens"] - usage["cache_write_tokens"])
+                usage["estimated_cost_eur"] = sum(count * self.price_rates.get(price, 0) / 1e6 for count, price in (
+                    (fresh, "price_input_per_m"), (usage["output_tokens"], "price_output_per_m"),
+                    (usage["cache_read_tokens"], "price_cache_read_per_m"), (usage["cache_write_tokens"], "price_cache_write_per_m")))
+        return usage
+
+
+class AntiFox(Client):
+    engine, username = "antifox", "admin"
+    actions = {"pause", "resume", "rerun"}
+
+    def create_body(self, data, profile_id):
+        body = super().create_body(data, profile_id)
+        body["egress"] = "direct"  # The host firewall owns the destination allowlist.
+        return body
+
+    def collect(self, task_id):
+        rows = self.request("GET", "/api/exploration/findings?" + urlencode({"task": identifier(task_id)}))
+        return self.collect_rows(task_id, rows, "node_id", "/api/findings/")
+
+    def usage(self, task_id):
+        # 2.1.0's detail route serializes Manager.Task, which has no token
+        # totals. The task listing joins the metered whole-task totals.
+        rows = [row for row in self.tasks() if str(row["id"]) == identifier(task_id)]
+        if len(rows) != 1 or not isinstance(rows[0].get("tokens"), dict):
+            raise APIError("AntiFox task token totals are unavailable")
+        return {key: value for key, value in rows[0]["tokens"].items() if type(value) in {int, float}}
+
+    def export_docx(self, task_id, finding_ids, cancelled=lambda: False, timeout=300):
+        ids = sorted({identifier(x) for x in finding_ids}, key=int)
+        if not ids:
+            return None
+        query = urlencode({"task": identifier(task_id), "locale": "en-US", "format": "docx", "finding_ids": ",".join(ids)})
+        self.request("POST", "/api/report/generate?" + query)
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline and not cancelled():
+            status = self.request("GET", "/api/report/status?" + urlencode({"task": task_id}))
+            if status.get("status") == "done":
+                return self.request("GET", "/api/report/download?" + urlencode({"task": task_id}), binary=True, limit=32 * 1024 * 1024)
+            if status.get("status") == "failed":
+                raise APIError("AntiFox DOCX generation failed: " + safe_text(status.get("error", ""), 500))
+            time.sleep(1)
+        raise APIError("AntiFox DOCX generation timed out or was cancelled")
+
+
+def deduplicate(rows, limitations=None):
+    out, conflicts = {}, set()
+    for row in rows:
+        if row["id"] in conflicts:
+            continue
+        if row["id"] in out and out[row["id"]] != row:
+            if limitations is None:
+                raise APIError("engine returned conflicting records for one finding")
+            limitations.append("Excluded conflicting engine records for " + row["id"] + ".")
+            conflicts.add(row["id"])
+            del out[row["id"]]
+            continue
+        out[row["id"]] = row
+    return list(out.values())

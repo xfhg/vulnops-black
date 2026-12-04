@@ -1,0 +1,12 @@
+[Unit]
+Description=Close VulnOps live-engine egress before Docker starts
+After=local-fs.target
+Before=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/vulnops/scripts/live-engines.py firewall-closed
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

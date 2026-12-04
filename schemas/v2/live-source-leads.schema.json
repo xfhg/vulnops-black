@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Historical live leads admitted to a source audit",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema_version", "run", "application", "leads"],
+  "properties": {
+    "schema_version": {"const": "2.0"}, "run": {"type": "string"}, "application": {"type": "string"},
+    "leads": {"type": "array", "items": {"$ref": "live-engine.schema.json#/$defs/source_lead"}}
+  },
+  "$defs": {
+    "review": {"type": "object", "additionalProperties": false, "required": ["lead_id", "disposition", "source_refs", "question_ids", "rationale"],
+      "properties": {
+        "lead_id": {"type": "string"}, "disposition": {"enum": ["scheduled", "not_applicable", "source_unavailable"]},
+        "source_refs": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
+        "question_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^Q-[A-F0-9]{12}$"}},
+        "rationale": {"type": "string", "minLength": 1}
+      }},
+    "reviews": {"type": "object", "additionalProperties": false, "required": ["schema_version", "run", "reviews"],
+      "properties": {"schema_version": {"const": "2.0"}, "run": {"type": "string"}, "reviews": {"type": "array", "items": {"$ref": "#/$defs/review"}}}}
+  }
+}

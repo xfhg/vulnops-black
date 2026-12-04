@@ -47,11 +47,21 @@ Inputs:
 - `paths.security_surfaces_json`
 - `paths.sca_advisories`
 - `paths.secrets_redacted_candidates`
+- `paths.sast_live_source_leads` when present
 - `config/attack-taxonomy-v2.json`
 
 Write:
 - `paths.sast_threat_model_md`
 - `paths.sast_threat_model`
+
+When admitted live leads are present, also write
+`paths.sast_live_source_lead_reviews` using the `reviews` definition in
+`schemas/v2/live-source-leads.schema.json`. Give every lead one disposition.
+Read current source before scheduling it. A scheduled lead needs current source
+references and registered, source-backed question IDs with hunt mappings.
+`not_applicable` needs the source that establishes that conclusion;
+`source_unavailable` preserves the missing fact and next step. Engine output and
+the prior runtime result are investigation context, never source proof.
 
 Threat model JSON must match `schemas/v2/threat-model.schema.json`. Treat
 `repo_path` as the common application source root and use `repositories` to

@@ -18,6 +18,7 @@ import shlex
 from model_routing import resolve_routing
 from harness_contract import resolved_recon_timeout, resolved_gap_exploration_budget
 from advantage_config import resolve_budget
+from live_contract import config as live_config
 
 try:
     import tomllib  # Python 3.11+ stdlib
@@ -76,6 +77,7 @@ def main() -> None:
         ("OMP_ADVANTAGE_MODEL_SELECTOR", groups["advantage_lead"]),
         ("VULNOPS_ADVANTAGE_BUDGETS", json.dumps(advantage_budgets, sort_keys=True)),
         ("VULNOPS_GAP_EXPLORATION_BUDGETS", json.dumps(gap_budgets, sort_keys=True)),
+        ("VULNOPS_LIVE_CONFIG", json.dumps(live_config(values=harness.get("live", {})), sort_keys=True)),
         ("VULNOPS_REPRODUCTION_MODE", str(reproduction.get("mode", "off") or "off")),
         ("VULNOPS_LINUX_AGENT_EGRESS", str(network.get("linux_agent_egress", "enforced") or "enforced")),
         ("VULNOPS_REPRODUCTION_SANDBOX", str(reproduction.get("sandbox", "auto") or "auto")),

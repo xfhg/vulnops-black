@@ -21,12 +21,12 @@ import uuid
 
 CAPTURE = re.compile(r"(?:audit|advantage|remediation)-\d{8}T\d{6}Z-([1-9]\d{0,9})-\d{1,12}", re.ASCII)
 SESSION = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
-PHASES = set("remediation baseline planning investigation handoff recon tool-collection sast campaign-planning intrusion gap-exploration synthesis final-verification report".split())
+PHASES = set("remediation baseline planning investigation handoff recon tool-collection sast campaign-planning intrusion gap-exploration synthesis final-verification report artex antifox replay".split())
 TASKS = set("Recon ToolCollection ThreatHunter SASTLead CampaignPlanning Intrusion GapExploration Synthesis FinalVerification Report".split())
-STATUS = set("initialized incomplete complete pending running ok degraded failed skipped shallow completed cancelled".split())
+STATUS = set("initialized incomplete complete pending running ok degraded failed skipped shallow completed cancelled timeout cleanup_failed".split())
 NUMBERS = set("seq time missed turn input output cacheRead cacheWrite totalTokens attempt exit_code".split())
 ENUMS = {
-    "workflow": {"audit", "advantage", "remediation"}, "phase": PHASES, "task": TASKS,
+    "workflow": {"audit", "advantage", "remediation", "live"}, "phase": PHASES, "task": TASKS,
     "role": {"controller", "worker", "harness"}, "status": STATUS, "task_status": STATUS,
     "stop": {"stop", "length", "toolUse", "error", "aborted"},
     "tool": set("read write edit bash grep glob lsp task wait yield todo ast_grep other".split()),
