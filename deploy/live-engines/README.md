@@ -38,6 +38,12 @@ or existing `context/live-scope.json`. Legacy permissions replace the derived
 allowlist. Exclusions from the target file still apply. A missing explicit
 scope fails closed.
 
+ARTEX also asks to pin each destination for its task. VulnOps can confirm
+a standalone network request for an exact declared TCP endpoint only when
+all resolved addresses match the approved scope. It leaves redirects, tool
+permissions, changed addresses, previous denials and revoked pins to the
+operator. ARTEX keeps its target gate enabled.
+
 Use `/scan-live --engine decepticon` for discovery. Without source, specify
 `application` in the same file or give the first service a valid application ID.
 `both` still runs ARTEX and then AntiFox. Each job has a 1,800-second deadline.

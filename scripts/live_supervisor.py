@@ -300,6 +300,9 @@ def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
             atomic_json(receipt_path, receipt)
             if receipt["status"] == "running":
                 transition("live", data["run"], phase=engine, status="running")
+            # ARTEX creates its fingerprint request asynchronously and gives
+            # it four seconds. The usual five-second poll would miss that GET.
+            fingerprint_until = monotonic() + 4 if engine == "artex" else 0
             while receipt["status"] == "running":
                 if cancelled():
                     receipt["status"] = "cancelled"
@@ -307,6 +310,8 @@ def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
                 if monotonic() >= deadline:
                     receipt["status"] = "timeout"
                     break
+                if engine == "artex":
+                    client.pin_declared_targets(receipt["task_id"], data)
                 task = client.task(receipt["task_id"])
                 status = task.get("status")
                 if status in TERMINAL:
@@ -318,7 +323,8 @@ def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
                     receipt["status"] = "failed"
                     receipt["limitations"].append("Engine paused; any pending native permission remains unapproved.")
                     break
-                sleep(min(data["live_config"]["poll_seconds"], max(0, deadline - monotonic())))
+                delay = 1 if monotonic() < fingerprint_until else data["live_config"]["poll_seconds"]
+                sleep(min(delay, max(0, deadline - monotonic())))
             host.firewall()
             if receipt["task_id"]:
                 client.pause(receipt["task_id"])

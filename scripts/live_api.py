@@ -1,6 +1,7 @@
 """REST adapters for the qualified ARTEX and AntiFox releases."""
 from __future__ import annotations
 
+import ipaddress
 import json
 import re
 import time
@@ -8,7 +9,8 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
-from live_contract import DEFAULT_ARTIFACT_LIMIT, digest, intercept_rules, public_url, safe_text
+from live_contract import (DEFAULT_ARTIFACT_LIMIT, address_allowed, digest, host_name, intercept_rules,
+                           public_url, resolve, safe_text, transport, url_allowed)
 
 
 class APIError(RuntimeError):
@@ -285,6 +287,63 @@ def normalized(engine, task_id, finding_id, row, detail, traffic):
 class Artex(Client):
     engine, username = "artex", "ARTEX"
     actions = {"pause", "resume", "resume_planning"}
+
+    @staticmethod
+    def declared_target(data, target):
+        # A pin belongs to one named starting endpoint. Never turn a network
+        # range, a redirect or an additional DNS answer into a new permission.
+        if (target.get("outcome") != "requested" or target.get("reason") != "no_pin" or target.get("redirect_from")
+                or target.get("pin_id") or type(target.get("port")) is not int):
+            return False
+        ips = target.get("resolved_ips")
+        if not isinstance(ips, list) or not ips or not all(isinstance(ip, str) for ip in ips):
+            return False
+        scope = data["scope"]
+        for endpoint in data["endpoints"]:
+            url = urlsplit(endpoint["url"])
+            name = host_name(url.hostname)
+            protocol, port = transport(url)
+            if protocol != "tcp" or (name, port) != (target.get("host"), target["port"]):
+                continue
+            if not url_allowed(scope, endpoint["url"]):
+                continue
+            addresses = {str(ipaddress.ip_network(net).network_address) for row in scope["targets"]
+                         if row.get("host") == name for net in row["networks"]}
+            # A legacy CIDR can authorize a literal endpoint. Resolve legacy
+            # DNS names separately instead of trusting the engine's resolution.
+            if not addresses:
+                addresses = set(resolve(name))
+            return all(ip in addresses and address_allowed(scope, ip, protocol, port) for ip in ips)
+        return False
+
+    def pin_declared_targets(self, task_id, data):
+        # ARTEX 0.7.1 has a second host:port check after the sandbox allowlist.
+        # Only a standalone target request can use the operator's declaration.
+        def for_task(row):
+            return (row.get("task_id") == task_id and row.get("status") == "pending"
+                    and row.get("decision_source") == "target" and row.get("rule_id") is None
+                    and row.get("conversation_id") is None)
+
+        pending = self.request("GET", "/api/intercept/pending")["pending"]
+        for row in pending:
+            if not for_task(row):
+                continue
+            key = identifier(row["id"])
+            detail = self.request("GET", "/api/intercept/history/" + key)
+            if not for_task(detail) or identifier(detail["id"]) != key:
+                continue
+            audit = detail.get("audit") or {}
+            targets = audit.get("targets") or []
+            if audit.get("merged_ask") or len(targets) != 1 or not self.declared_target(data, targets[0]):
+                continue
+            # A previous denial or revocation always requires a new operator decision.
+            pins = self.request("GET", "/api/tasks/" + identifier(task_id) + "/target-pins")["pins"]
+            if any(pin["host"] == targets[0]["host"] and pin["port"] in (0, targets[0]["port"]) for pin in pins or []):
+                continue
+            history = self.request("GET", "/api/intercept/task/" + task_id)["items"]
+            if any(r["decision_source"] == "target" and r["status"] == "denied" for r in history):
+                continue
+            self.request("POST", "/api/intercept/pending/" + key + "/decide", {"decision": "allowed"})
 
     def create_body(self, data, profile_id):
         body = super().create_body(data, profile_id)

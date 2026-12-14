@@ -219,6 +219,8 @@ class FakeClient:
         self.owner, self.engine, self.native = owner, engine, None
         self.statuses, self.limitations = ["done"], []
         self.create_error = None
+    def pin_declared_targets(self, task_id, data):
+        self.asserted_scope = data["scope"]
     def event(self, operation):
         self.owner.events.append((self.engine, operation))
     def authenticate(self):
@@ -485,6 +487,61 @@ class AuditGateway(unittest.TestCase):
 
 
 class Adapters(unittest.TestCase):
+    def test_artex_scoped_target_request(self):
+        with tempfile.TemporaryDirectory() as temp, server("artex") as service:
+            data = make_data(temp, engine="artex")
+            client = service.client()
+            client.authenticate()
+            pending = {"id": 31, "task_id": "7", "status": "pending", "decision_source": "target",
+                       "tool_name": "target_fingerprint", "rule_id": None, "conversation_id": None}
+            target = {"host": "192.0.2.10", "port": 443, "resolved_ips": ["192.0.2.10"],
+                      "reason": "no_pin", "outcome": "requested"}
+            audit = {"targets": [target]}
+            detail = {**pending, "audit": audit}
+            respond = service.overrides
+            respond["GET", "/api/intercept/pending"] = 200, {"pending": [pending]}
+            respond["GET", "/api/intercept/history/31"] = 200, detail
+            respond["GET", "/api/tasks/7/target-pins"] = 200, {"pins": []}
+            respond["GET", "/api/intercept/task/7"] = 200, {"items": [pending]}
+            route = "/api/intercept/pending/31/decide"
+            respond["POST", route] = 200, {"ok": True}
+            def check():
+                service.requests.clear()
+                client.pin_declared_targets("7", data)
+                return [(p, body) for method, p, _, body, _ in service.requests if method == "POST"]
+            self.assertEqual(check(), [(route, {"decision": "allowed"})])
+            for obj, key, value in [
+                (pending, "task_id", "8"), (detail, "task_id", "8"), (detail, "id", 32),
+                (detail, "rule_id", 9), (detail, "conversation_id", 9), (detail, "status", "denied"),
+                (detail, "decision_source", "model"), (audit, "merged_ask", True),
+                (audit, "targets", [target, target]), (target, "pin_id", 8),
+                (target, "reason", "new_ip"), (target, "reason", "revoked"),
+                (target, "host", "192.0.2.11"), (target, "port", 8443),
+                (target, "redirect_from", "other:80"), (target, "resolved_ips", []),
+                (target, "resolved_ips", ["192.0.2.10", "192.0.2.11"]),
+            ]:
+                with self.subTest(key=key, value=value), patch.dict(obj, {key: value}):
+                    self.assertEqual(check(), [])
+            respond["GET", "/api/tasks/7/target-pins"] = 200, {"pins": [dict(target, status="revoked")]}
+            self.assertEqual(check(), [])
+            respond["GET", "/api/tasks/7/target-pins"] = 200, {"pins": []}
+            respond["GET", "/api/intercept/task/7"] = 200, {"items": [dict(pending, status="denied")]}
+            self.assertEqual(check(), [])
+
+    def test_artex_declared_name_uses_intake_ips_and_exclusions(self):
+        scope = {"application": "lab", "targets": [
+            {"host": "a.example", "protocol": "tcp", "ports": [443]},
+            {"host": "b.example", "protocol": "tcp", "ports": [443]}]}
+        def compile_data():
+            return {"scope": contract.compile_scope(scope, resolver=lambda h: ["192.0.2.10" if h == "a.example" else "192.0.2.11"]),
+                    "endpoints": [{"url": "https://a.example/check"}]}
+        target = {"host": "a.example", "port": 443, "resolved_ips": ["192.0.2.10"], "reason": "no_pin",
+                  "outcome": "requested"}
+        self.assertTrue(api.Artex.declared_target(compile_data(), target))
+        self.assertFalse(api.Artex.declared_target(compile_data(), dict(target, resolved_ips=["192.0.2.11"])))
+        scope["exclusions"] = [{"cidr": "192.0.2.10/32", "protocol": "tcp", "ports": [443]}]
+        self.assertFalse(api.Artex.declared_target(compile_data(), target))
+
     def test_host_authenticates_before_checking_protected_build_identity(self):
         for engine in contract.PAIR:
             with self.subTest(engine=engine), tempfile.TemporaryDirectory() as temp, server(engine) as service:
@@ -595,6 +652,16 @@ class Supervisor(unittest.TestCase):
         self.clock = Clock()
     def execute(self, **kwargs):
         return supervisor.execute(self.data, self.host, monotonic=self.clock.monotonic, wall_time=self.clock.wall, sleep=self.clock.sleep, **kwargs)
+    def test_artex_polls_during_four_second_fingerprint_window(self):
+        self.data["engine"] = "artex"
+        self.data["live_config"].update(timeout_seconds=30, poll_seconds=5)
+        client = self.host.clients["artex"]
+        client.statuses = ["running", "running", "done"]
+        with patch.object(client, "pin_declared_targets") as pin:
+            self.execute()
+        self.assertEqual(pin.call_count, 3)
+        self.assertLess(self.clock.value, 4)
+
     def test_decepticon_native_ids_cleanup_and_replay_boundary(self):
         self.data["engine"] = "decepticon"
         adapter = self.host.clients["decepticon"] = dc.Decepticon(self.host)
