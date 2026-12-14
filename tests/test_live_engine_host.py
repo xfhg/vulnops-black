@@ -48,9 +48,8 @@ class LiveEngineHost(unittest.TestCase):
         threads = [threading.Thread(target=server.serve_forever, daemon=True) for server in listeners]
         for thread in threads:
             thread.start()
-        base = ROOT / "work/live-verification"
-        base.mkdir(parents=True, exist_ok=True)
-        working = Path(tempfile.mkdtemp(prefix="scope-transport-", dir=base))
+        # A root-run test must not create the operator's verification directory.
+        working = Path(tempfile.mkdtemp(prefix="scope-transport-", dir=ROOT / "work"))
         workspace = working / "probes"
         workspace.mkdir()
         for directory in (working, workspace):

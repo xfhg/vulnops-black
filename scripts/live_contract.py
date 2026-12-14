@@ -183,7 +183,8 @@ def validate_compiled(scope):
 
 def address_allowed(scope, address, protocol, port):
     address = ipaddress.ip_address(address)
-    if any(address.version == net.version and address in net for net in NEVER):
+    # A mapped IPv6 literal would use the IPv4 path and bypass IPv4 exclusions.
+    if getattr(address, "ipv4_mapped", None) or any(address.version == net.version and address in net for net in NEVER):
         return False
     def matches(row):
         return row["protocol"] == protocol and any(a <= port <= b for a, b in row["ports"]) and any(
@@ -205,25 +206,30 @@ def transport(p):
     return protocol, p.port or {"http": 80, "https": 443, "ws": 80, "wss": 443}.get(p.scheme.lower())
 
 
-def url_allowed(scope, raw, resolver=resolve):
+def allowed_addresses(scope, raw, resolver=resolve):
+    """Return the approved pins so clients never resolve a checked name again."""
     p = urlsplit(public_url(raw))
     protocol, port = transport(p)
     if port is None:
-        return False
+        return []
     host = host_name(p.hostname)
     for row in scope["exclusions"]:
         if row.get("host") == host and row["protocol"] == protocol and any(a <= port <= b for a, b in row["ports"]):
-            return False
+            return []
     known = [str(ipaddress.ip_network(n).network_address) for row in scope["targets"] if row.get("host") == host for n in row["networks"]]
     # Do not silently authorize another hostname that happens to share a target IP.
     if not any((row.get("host") == host or "cidr" in row) and row["protocol"] == protocol and
                any(a <= port <= b for a, b in row["ports"]) for row in scope["targets"]):
-        return False
+        return []
     try:
         addresses = known or resolver(host)
     except (OSError, ValueError):
-        return False
-    return bool(addresses) and all(address_allowed(scope, address, protocol, port) for address in addresses)
+        return []
+    return addresses if all(address_allowed(scope, address, protocol, port) for address in addresses) else []
+
+
+def url_allowed(scope, raw, resolver=resolve):
+    return bool(allowed_addresses(scope, raw, resolver))
 
 
 def intercept_rules(scope):

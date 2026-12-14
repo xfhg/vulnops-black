@@ -17,13 +17,26 @@ requests count against the same account's usage limits.
 }
 ```
 
-**2.** After the audit, select one engine in OMP.
+**2.** After the audit, run `/verify-live` in OMP. It verifies findings directly.
+If you only need HTTP reachability, use `/verify-live --check` instead. This
+standalone command needs no completed audit. It makes one unauthenticated GET
+per eligible URL in file order, with a three-second socket timeout and an
+eight-second overall budget. It uses pinned addresses, verifies HTTPS identity,
+ignores proxies and stops at redirects. It reports status and elapsed time,
+skips non-HTTP routes and never publishes response content or finding verdicts.
+It starts no model turn, gateway or container. Use `--check --scope file` to
+select a legacy scope. Do not combine `--check` with engine or case selection.
+
+**3.** If direct probes leave a question open, select an engine and the case
+ID shown in the report.
 
 ```text
-/verify-live --engine decepticon
+/verify-live --engine decepticon --case audit:F-001
 ```
 
-Use `artex` or `antifox` instead to select another engine. The session finds
+Use `artex` or `antifox` to select another engine. Case IDs begin with
+`audit:`, `advantage:` or `sast:`. The selection must match an eligible case.
+Without `--case`, an explicit engine receives all eligible cases. The session finds
 the completed audit and linked Advantage report. It checks the gateway,
 starts the selected stack, collects results, stops the stack, independently
 replays decisive observations and publishes the linked report. With zero

@@ -44,8 +44,24 @@ export function installLiveVerification(pi, sessionState, parseArgs) {
     active = undefined;
   };
   pi.registerCommand("verify-live", {
-    description: "Verify environment-dependent findings. Options: --engine direct|artex|antifox|decepticon|both, --scope file; optional audit and Advantage directories.",
-    handler: async (args) => pi.sendUserMessage(("verify-live " + args).trim()),
+    description: "Verify findings directly. Use --check for HTTP status only, --case ID to focus on one finding, or --engine artex|antifox|decepticon|both for investigation.",
+    handler: async (args, ctx) => {
+      // Handle a reachability check here. Sending a user message starts inference.
+      if (!args.includes("--check")) return pi.sendUserMessage(("verify-live " + args).trim());
+      const argv = parseArgs(args);
+      if (!argv || argv[0] !== "--check" || !(argv.length === 1 ||
+          (argv.length === 3 && argv[1] === "--scope" && argv[2] && !argv[2].startsWith("--")))) {
+        return ctx.ui.notify("Use /verify-live --check [--scope file] alone.", "error");
+      }
+      if (process.platform !== "linux" || ctx.agent.kind !== "main" || active || sessionState(ctx).busy) {
+        return ctx.ui.notify("Run endpoint checks from an idle main session on the Linux auditor.", "error");
+      }
+      const root = path.resolve(process.env.VULNOPSV3_ROOT ?? ctx.cwd);
+      const result = await pi.exec("python3", [path.join(root, "scripts/live_check.py"), ...argv.slice(1)],
+        {cwd: root, timeout: 10000});
+      const message = result.killed ? "Endpoint check timed out." : [result.stdout, result.stderr].join("\n").trim();
+      ctx.ui.notify(message, result.code === 0 && !result.killed ? "info" : "warning");
+    },
   });
   pi.registerCommand("scan-live", {
     description: "Discover live weaknesses with ARTEX (default), AntiFox, Decepticon, or both. Options: --engine artex|antifox|decepticon|both, --scope file.",
@@ -77,11 +93,11 @@ export function installLiveVerification(pi, sessionState, parseArgs) {
         const equal = raw.indexOf("=");
         const flag = equal < 0 ? raw : raw.slice(0, equal);
         const value = equal < 0 ? parsed[++i] : raw.slice(equal + 1);
-        if (!["--engine", "--scope"].includes(flag) || seen.has(flag) || !value || value.startsWith("--")) throw new Error("invalid or duplicate " + flag);
+        if (!(["--engine", "--scope"].includes(flag) || (!discovery && flag === "--case")) || seen.has(flag) || !value || value.startsWith("--")) throw new Error("invalid or duplicate " + flag);
         if (flag === "--engine" && !(discovery ? ["artex", "antifox", "decepticon", "both"] : ["direct", "artex", "antifox", "decepticon", "both"]).includes(value)) throw new Error("invalid live engine");
         seen.add(flag); options.push(flag, value);
       }
-      if (positions.length > (discovery ? 0 : 2)) throw new Error(discovery ? "usage: /scan-live [--engine artex|antifox|decepticon|both] [--scope file]" : "usage: /verify-live [audit-directory [advantage-directory]] [--engine direct|artex|antifox|decepticon|both] [--scope file]");
+      if (positions.length > (discovery ? 0 : 2)) throw new Error(discovery ? "usage: /scan-live [--engine artex|antifox|decepticon|both] [--scope file]" : "usage: /verify-live [audit-directory [advantage-directory]] [--case ID] [--engine direct|artex|antifox|decepticon|both] [--scope file]");
       if (!discovery && !positions.length && baseline) positions.push(baseline);
       const script = path.join(root, discovery ? "scripts/live-assessment.py" : "scripts/live-verification.py");
       const prepared = await pi.exec("python3", [script, "prepare", ...positions, ...options], { cwd: root });

@@ -1097,8 +1097,13 @@ Never apply, commit, push, or open a pull request automatically.
 
 ### 8.2 Post-audit live red-team verification
 
+For HTTP reachability alone use `/verify-live --check [--scope <file>]`.
+The command runs directly outside the model turn. It follows no redirects,
+starts no engine and cannot resolve a security finding. Never escalate a
+failed health check to an autonomous investigation automatically.
+
 In a prepared Linux OMP session, use `/verify-live [audit-directory [advantage-directory]]
-[--engine direct|artex|antifox|decepticon|both] [--scope <file>]`
+[--engine direct|artex|antifox|decepticon|both] [--case <id>] [--scope <file>]`
 or ask `verify the environment-dependent findings`. The session hook selects the
 associated completed ordinary audit or the newest completed ordinary audit for
 the current application. It includes the newest linked non-actions Advantage
@@ -1127,7 +1132,9 @@ Read the original evidence and prepare results in `work/live-verification/<run>/
 The `live-finish` command publishes `results.json`, `report.md` and any linked
 helpers under `scans/<application>/live-verifications/<run>/`.
 
-`direct` remains the default. For engine-backed verification, and for discovery
+`direct` remains the default. Reserve named engines for an explicit investigation.
+Use `--case audit:F-001` with the requested case ID to limit work to a single
+eligible finding. For engine-backed verification, and for discovery
 with `/scan-live [--engine artex|antifox|decepticon|both] [--scope <file>]`, follow
 `.omp/main/vulnops-live-engines.md`. Discovery defaults to ARTEX and does not
 require a completed source audit. Use the prepared immutable input; never widen

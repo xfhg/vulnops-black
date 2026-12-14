@@ -251,10 +251,14 @@ Live verification accepts two kinds of cases after publication.
 A decisive result records the responding service’s URL or socket peer. [Report location](WORKFLOWS.md#live-verification-after-publication)
 
 On a prepared host, list authorized remote endpoints in `context/target.json`.
-All three engines use the existing audit model and OMP sign-in. After the audit,
-enter **`/verify-live --engine decepticon`** in OMP. Substitute `artex` or
-`antifox` to select another engine. VulnOps selects the completed audit and
-linked Advantage investigation, starts the engine, collects evidence and stops it.
+Use **`/verify-live --check`** in OMP for a quick HTTP status check with no
+model calls or engine startup. After the audit, run **`/verify-live`** for
+direct verification. VulnOps selects the completed audit and linked Advantage
+investigation.
+
+If a finding needs deeper investigation, use
+`/verify-live --engine decepticon --case audit:F-001` with its actual case ID.
+ARTEX, AntiFox and Decepticon share the existing audit model and OMP sign-in.
 [Target configuration](deploy/live-engines/README.md)
 
 `/verify-live` defaults to direct host probes. `/scan-live` defaults to ARTEX and

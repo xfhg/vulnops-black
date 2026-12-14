@@ -150,7 +150,7 @@ def advantage_cases(publication):
     return cases
 
 
-def prepare(root, audit_path=None, advantage_path=None, *, engine="direct", scope_path=None):
+def prepare(root, audit_path=None, advantage_path=None, *, engine="direct", scope_path=None, case_id=None):
     selected_engines(engine)
     session = os.environ.get("VULNOPS_LAUNCHER_SESSION_ID")
     pointer = Path(os.environ.get("VULNOPS_AUDIT_CONTEXT", root / ".harness/audit-context.json"))
@@ -179,6 +179,11 @@ def prepare(root, audit_path=None, advantage_path=None, *, engine="direct", scop
         sources["advantage"] = followup["scan_base"]
     if len(cases) != len({c["id"] for c in cases}):
         raise ValueError("duplicate live case in audited inputs")
+    if case_id is not None:
+        cases = [item for item in cases if item["id"] == case_id]
+        if not cases:
+            raise ValueError("requested case is not eligible in the selected audit and investigation")
+        limitations.append("This verification covers only the requested case.")
     if engine != "direct" or scope_path:
         data = input_record(root, "verify", engine, scope_path, declared, target=target, application=app, sources=sources, cases=cases,
                             source_root=inventory["source_root"], limitations=limitations)
@@ -331,11 +336,13 @@ if __name__ == "__main__":
     start.add_argument("advantage", type=Path, nargs="?")
     start.add_argument("--engine", choices=("direct", "artex", "antifox", "decepticon", "both"), default="direct")
     start.add_argument("--scope", type=Path)
+    start.add_argument("--case", dest="case_id")
     sub.add_parser("finish").add_argument("run")
     options = parser.parse_args()
     try:
         if options.action == "prepare":
-            print(json.dumps(prepare(ROOT, options.audit, options.advantage, engine=options.engine, scope_path=options.scope)))
+            print(json.dumps(prepare(ROOT, options.audit, options.advantage, engine=options.engine,
+                                     scope_path=options.scope, case_id=options.case_id)))
         else:
             print(finish(ROOT, options.run))
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:

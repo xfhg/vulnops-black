@@ -230,6 +230,16 @@ test -z "$VULNOPS_LIVE_HOST_CARGO_HOME"
                 self.assertEqual(data["engine"], engine)
                 self.assertFalse((self.root / "context/live-scope.json").exists())
 
+    def test_investigation_only_admits_selected_eligible_case(self):
+        for engine in ("direct", "artex", "antifox", "decepticon", "both"):
+            with self.subTest(engine=engine), patch.dict(os.environ, {"VULNOPS_APPLICATION_NAME": ""}):
+                prepared = live.prepare(self.root, engine=engine, case_id="advantage:AF-001")
+                data = json.loads(Path(prepared["input"]).read_text())
+                self.assertEqual([case["id"] for case in data["cases"]], ["advantage:AF-001"])
+                self.assertIn("only the requested case", data["limitations"][-1])
+                with self.assertRaisesRegex(ValueError, "not eligible"):
+                    live.prepare(self.root, engine=engine, case_id="sast:closed")
+
     def test_empty_and_ordinary_only(self):
         bundle(self.audit, "audit")
         put(self.audit / live.SAST, [])

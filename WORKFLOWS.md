@@ -70,12 +70,19 @@ directory under `target/`. This example maps an API route and a TCP service.
 }
 ```
 
-Enter `/verify-live` in OMP or start with
+For reachability alone, enter `/verify-live --check` in OMP. It sends one
+GET to each in-scope HTTP(S) URL and reports status and time in file order.
+It skips other protocols, follows no redirects and starts no model turn,
+engine or audit. A status check never closes a finding.
+
+For findings, enter `/verify-live` in OMP or start with
 `./run_local.sh "verify the environment-dependent findings"`. To select specific
 completed reports, use `/verify-live "audit directory" "Advantage directory"`.
-The default engine is `direct`. After [installing the live engines](deploy/live-engines/README.md),
-enter `/verify-live --engine decepticon`, `/verify-live --engine artex` or
-`/verify-live --engine antifox`. The session finds the completed audit and
+Direct verification is the default. For a finding that needs more investigation,
+use `/verify-live --engine artex --case audit:F-001` with the selected case ID.
+The [live engines](deploy/live-engines/README.md) also support `antifox`,
+`decepticon` and `both`. Omitting `--case` selects all eligible cases.
+The session finds the completed audit and
 linked Advantage investigation. All three engines use the audit lead's model
 and OMP login. Only `context/target.json` needs live configuration. The gateway
 check and cleanup run automatically.
