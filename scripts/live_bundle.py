@@ -11,7 +11,7 @@ import zipfile
 
 from advantage_contract import inside
 from live_contract import atomic_json, checked_json, checked_publication, digest, public_url, safe_text, url_allowed
-from live_host import STATE, gateway
+from live_host import STATE
 from live_replay import helper_bytes
 from live_supervisor import private_records
 
@@ -163,16 +163,16 @@ def collect_docx(data, bundle, host, *, cancelled=lambda: False):
             if saved.is_file():
                 content = saved.read_bytes()
             else:
-                g = gateway(host.values)
-                host.check_gateway()
-                attempted = True
-                client = host.start("antifox")
-                selected = client.task(task)
-                if selected.get("name") != "vulnops-" + data["run"] + "-antifox":
-                    raise ValueError("AntiFox DOCX task ownership mismatch")
-                client.configure(g)
-                host.firewall(provider=True)
-                content = client.export_docx(task, ids, cancelled=cancelled)
+                with host.model_access() as g:
+                    host.check_gateway()
+                    attempted = True
+                    client = host.start("antifox")
+                    selected = client.task(task)
+                    if selected.get("name") != "vulnops-" + data["run"] + "-antifox":
+                        raise ValueError("AntiFox DOCX task ownership mismatch")
+                    client.configure(g)
+                    host.firewall(provider=True)
+                    content = client.export_docx(task, ids, cancelled=cancelled)
                 valid_docx(content)
                 temporary = saved.with_suffix(".tmp")
                 temporary.write_bytes(content)

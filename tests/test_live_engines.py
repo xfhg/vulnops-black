@@ -4,7 +4,7 @@ from __future__ import annotations
 import copy
 from contextlib import contextmanager
 import hashlib
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 import importlib.util
 import io
 import json
@@ -255,6 +255,8 @@ class FakeClient:
 
 
 class FakeHost:
+    model_access = host_module.Host.model_access
+
     def __init__(self, base, data):
         self.state = Path(base).resolve() / "private"
         self.state.mkdir(mode=0o700)
@@ -396,6 +398,90 @@ class ScopeAndDeployment(unittest.TestCase):
         for name in ("artex-db", "antifox-db", "artex-runner"):
             self.assertNotIn("ports", doc["services"][name])
         self.assertTrue(doc["networks"]["artex-private"]["internal"])
+        self.assertEqual(doc["services"]["antifox"]["environment"]["NPM_CONFIG_OFFLINE"], "true")
+
+
+class AuditGateway(unittest.TestCase):
+    def test_operator_login_default_and_cleanup_on_failure(self):
+        values = {k: "" for k in host_module.GATEWAY_KEYS}
+        temporary = dict(zip(host_module.GATEWAY_KEYS, ("http://192.0.2.1:4141/v1", "audit/model", "ephemeral")))
+        network = [{"IPAM": {"Config": [{"Gateway": "192.0.2.1"}]}}]
+        with patch.object(host_module, "read_env", return_value=values):
+            host = host_module.Host()
+        with patch.object(host, "ensure_network"), patch.object(host_module, "command") as command, \
+                patch.object(host_module, "audit_gateway") as login:
+            command.return_value.stdout = json.dumps(network)
+            login.return_value.__enter__.return_value = temporary
+            with self.assertRaisesRegex(RuntimeError, "cancel"):
+                with host.model_access() as g:
+                    self.assertEqual(host_module.gateway(host.values), temporary)
+                    self.assertEqual(g, temporary)
+                    raise RuntimeError("cancel")
+            login.assert_called_once_with(ROOT, "192.0.2.1")
+            login.return_value.__exit__.assert_called_once()
+            self.assertIs(host.values, values)
+            self.assertFalse(any(host.values.values()))
+
+    def test_override_is_explicit_and_partial_override_fails_closed(self):
+        with patch.object(host_module, "read_env", return_value={"LIVE_LLM_MODEL": "custom"}):
+            host = host_module.Host()
+        with patch.object(host_module, "audit_gateway") as login:
+            with self.assertRaisesRegex(ValueError, "LIVE_LLM_BASE_URL"):
+                with host.model_access():
+                    self.fail("partial settings were accepted")
+            host.values.update(LIVE_LLM_BASE_URL="https://gateway.invalid/v1", LIVE_LLM_API_KEY="test")
+            with host.model_access() as g:
+                self.assertEqual(g["LIVE_LLM_MODEL"], "custom")
+            login.assert_not_called()
+
+    def test_empty_verification_never_opens_model_access(self):
+        with tempfile.TemporaryDirectory() as temp:
+            data = make_data(temp, engine="decepticon")
+            data["mode"] = "verify"
+            host = FakeHost(temp, data)
+            with patch.object(host, "model_access") as access, self.assertRaisesRegex(ValueError, "no eligible"):
+                supervisor.execute(data, host)
+            access.assert_not_called()
+            self.assertFalse(host.events)
+
+    def test_local_chat_accepts_only_the_pinned_model_and_token(self):
+        from http.client import HTTPConnection
+        import live_gateway
+
+        class OMP:
+            def __init__(self):
+                self.stdin = io.StringIO()
+                self.stdout = io.StringIO()
+            def response(self, status, body):
+                self.stdout = io.StringIO(json.dumps({"id": 1, "status": status, "body": body}) + "\n")
+
+        with HTTPServer(("127.0.0.1", 0), live_gateway.Chat) as server:
+            server.omp = OMP()
+            server.bearer, server.model, server.effort = b"Bearer test", "audit/model", "high"
+            def request(path=live_gateway.CHAT, token="test", model=server.model, **extra):
+                conn = HTTPConnection(*server.server_address, timeout=3)
+                conn.request("POST", path, json.dumps({"model": model, "messages": [], **extra}),
+                             {"Authorization": "Bearer " + token})
+                server.handle_request()
+                response = conn.getresponse()
+                result = response.status, response.read()
+                conn.close()
+                return result
+            self.assertEqual(request(token="wrong")[0], 401)
+            self.assertEqual(request(path="/v1/credential")[0], 404)
+            self.assertEqual(request(model="other/model")[0], 403)
+            self.assertEqual(server.omp.stdin.getvalue(), "")
+            server.omp.response(200, {"choices": []})
+            status, body = request(reasoning_effort="low", headers={"api-key": "private"}, tools=[])
+            self.assertEqual((status, json.loads(body)), (200, {"choices": []}))
+            sent = json.loads(server.omp.stdin.getvalue())
+            self.assertEqual(sent["body"], {"model": server.model, "messages": [], "reasoning_effort": "high", "tools": []})
+            server.omp.response(200, "data: [DONE]\n\n")
+            self.assertEqual(request(stream=True), (200, b"data: [DONE]\n\n"))
+            server.omp.response(401, {"error": "sensitive provider text"})
+            status, body = request()
+            self.assertEqual(status, 502)
+            self.assertNotIn(b"sensitive", body)
 
 
 class Adapters(unittest.TestCase):
@@ -521,6 +607,9 @@ class Supervisor(unittest.TestCase):
                 return []
             if op == "start":
                 self.assertEqual(args["targets"], [self.host.endpoint])
+                self.assertEqual(args["name"], dc.roe(self.data)["engagement_name"])
+                self.assertIn(args["name"], args["instruction"])
+                self.assertIn("Omit engagement_name when calling commit_opplan", args["instruction"])
                 return {"id": run_id, "thread_id": thread_id}
             self.assertEqual(args, {"id": run_id, "thread_id": thread_id})
             if op == "collect":

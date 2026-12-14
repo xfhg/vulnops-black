@@ -34,7 +34,7 @@ spawn only their declared workers with bounded concurrency.
    Every explicit Advantage invocation instead investigates fresh current source.
 3. Keep durable audit artifacts under `scans/`, linked remediation bundles under
    `remediations/`, and runtime state under `.harness/` or `work/`. Explicit
-   ARTEX and AntiFox runs keep their native persistent state under
+   ARTEX, AntiFox and Decepticon runs keep their native persistent state under
    `/var/lib/vulnops-live/` (Section 8.2).
 4. Keep ordinary and Advantage audits offline except for the configured LLM
    endpoint. Explicit live verification and discovery use the operator's controlled
@@ -1139,8 +1139,10 @@ The privileged supervisor owns native task creation, the host-wide lock,
 deadline, polling, collection, cancellation and cleanup. It closes target egress
 before starting a stack and enforces the common scope through its own nftables
 table. `both` runs ARTEX then AntiFox, one worker each. Do not start a later engine
-after failed cleanup. Use only the shared gateway configured in the private
-`/etc/vulnops-live/engines.env`. [Host deployment](deploy/live-engines/README.md)
+after failed cleanup. The supervisor uses the audit lead's model, reasoning
+effort and OMP sign-in by default. Only `context/target.json` needs live
+configuration. Never request, read or copy the operator's provider credentials.
+[Host deployment](deploy/live-engines/README.md)
 
 Independently execute a VulnOps replay before accepting a claimed effect. Preserve
 the existing `reproduced`, `contradicted`, and `unresolved` verification contract.

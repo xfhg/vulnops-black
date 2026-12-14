@@ -13,7 +13,7 @@ import sys
 import time
 
 from live_contract import ENGINES, ROOT, atomic_json, checked_json, config, safe_text, selected_engines
-from live_host import STATE, Host, close_firewall, command, gateway, initialize_env
+from live_host import STATE, GATEWAY_KEYS, Host, close_firewall, command, gateway, initialize_env
 from live_supervisor import cancel_run, execute, now, owner_alive, ownership, prepared, recover_orphans
 
 
@@ -48,6 +48,7 @@ def doctor(host):
                 images[name]["revision_matches"] = not pin.get("revision") or pin["revision"] == revision
     return {"platform": platform.system() + "/" + platform.machine(), "compose": command(["docker", "compose", "version", "--short"]).stdout.strip(),
             "gateway_configured": gateway(host.values, required=False) is not None, "images": images,
+            "model_source": "external" if any(host.values.get(k) for k in GATEWAY_KEYS) else "audit",
             "free_disk_gib": host.disk_check(), "firewall_present": command(["nft", "list", "table", "inet", "vulnops_live"], check=False).returncode == 0,
             "running": {name: host.is_running(name) for name in ENGINES}}
 
@@ -74,8 +75,7 @@ def main(argv=None):
     if platform.system() != "Linux" or platform.machine() not in {"x86_64", "amd64"}:
         parser.exit(1, "[live-engines] Linux AMD64 is required\n")
     if os.geteuid() != 0:
-        # The existing BlackArch operator account has passwordless sudo. Keep
-        # credentials in the root-owned file; only the logger's session ID crosses.
+        # Only the logging session ID crosses sudo. OMP runs as the audit operator.
         os.execvp("sudo", ["sudo", "-n", "--preserve-env=VULNOPS_LOG_SESSION", "--", sys.executable, str(Path(__file__).resolve()), *sys.argv[1:]])
     stopped = False
     def stop(_signal, _frame):
@@ -97,7 +97,8 @@ def main(argv=None):
         elif args.action == "doctor":
             result = doctor(host)
         elif args.action == "gateway-check":
-            result = host.check_gateway()
+            with ownership(maintenance("gateway-check"), lease_seconds=180), host.model_access():
+                result = host.check_gateway()
         elif args.action == "bootstrap":
             result = []
             with ownership(maintenance("bootstrap"), recover=lambda old: recover_orphans(host, old), lease_seconds=1200):

@@ -1,6 +1,7 @@
 """Own the BlackArch live-engine containers and their scoped network egress."""
 from __future__ import annotations
 
+from contextlib import contextmanager
 import hashlib
 from datetime import datetime, timezone
 import ipaddress
@@ -16,6 +17,7 @@ import time
 from urllib.parse import urlsplit
 from urllib.request import urlopen
 
+from live_gateway import audit_gateway
 from live_api import Artex, AntiFox, APIError, check_gateway
 import live_decepticon as dc
 from live_contract import ROOT, NEVER, atomic_json, checked_json, digest, locks, resolve, safe_text, validate_compiled
@@ -89,7 +91,7 @@ def initialize_env(path=ENV_FILE):
         temp = path.with_suffix(".tmp")
         fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
         with os.fdopen(fd, "w") as stream:
-            stream.write("# Operator-supplied gateway values; JSON-quoted strings are accepted.\n")
+            stream.write("# Internal service credentials. Leave LIVE_LLM_* empty to use audit sign-in.\n")
             for key, value in existing.items():
                 stream.write(key + "=" + json.dumps(value) + "\n")
         os.chmod(temp, 0o600)
@@ -151,6 +153,8 @@ def compose_document(state=STATE, pins=None, data=None):
     app = base("antifox", "antifox", "3g")
     app.update(cpus=1.5, networks={"antifox-private": {}, "egress": {"gw_priority": 1}}, extra_hosts=["host.docker.internal:host-gateway"], ports=["127.0.0.1:8797:8787"],
         depends_on={"antifox-db": {"condition": "service_healthy"}}, volumes=[state + "/antifox/data:/app/data"], environment={**common,
+        # Seeded MCP tools use npx. Never wait for a registry outside the target scope.
+        "NPM_CONFIG_OFFLINE": "true", "NPM_CONFIG_UPDATE_NOTIFIER": "false",
         "ANTIFOX_PG_DSN": "postgres://antifox:${ANTIFOX_PG_PASSWORD}@antifox-db:5432/antifox?sslmode=disable",
         "ANTIFOX_LLM_PROVIDER": "openai", "ANTIFOX_LLM_MODEL": "${LIVE_LLM_MODEL:-}", "ANTIFOX_LLM_BASE_URL": "${LIVE_LLM_BASE_URL:-}"},
         healthcheck={"test": ["CMD", "curl", "-fsS", "http://127.0.0.1:8787/api/health"], "interval": "5s", "timeout": "3s", "retries": 30})
@@ -210,6 +214,26 @@ class Host:
             p = urlsplit(self.values["LIVE_LLM_BASE_URL"])
             values["LIVE_LLM_PRIVATE_ENDPOINTS"] = f"{p.hostname}:{p.port or (443 if p.scheme == 'https' else 80)}"
         return values
+
+    @contextmanager
+    def model_access(self):
+        # A partial explicit override must never silently use the operator's quota.
+        if any(self.values.get(key, "").strip() for key in GATEWAY_KEYS):
+            yield gateway(self.values)
+            return
+        self.ensure_network()
+        network = json.loads(command(["docker", "network", "inspect", NETWORK]).stdout)[0]
+        address = next((row["Gateway"] for row in network["IPAM"]["Config"] if row.get("Gateway")
+                        and ipaddress.ip_address(row["Gateway"]).version == 4), None)
+        if not address:
+            raise RuntimeError("live bridge has no IPv4 gateway")
+        previous = self.values
+        with audit_gateway(ROOT, address) as local:
+            self.values = {**previous, **local}
+            try:
+                yield local
+            finally:
+                self.values = previous
 
     def check_gateway(self):
         g = gateway(self.values)

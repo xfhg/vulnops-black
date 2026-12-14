@@ -12,7 +12,7 @@ import time
 
 from advantage_contract import component, inside
 from live_contract import ENGINES, ROOT, atomic_json, checked_json, checked_publication, config, digest, locks, safe_text, selected_engines, url_allowed, validate_compiled
-from live_host import STATE, Host, gateway
+from live_host import STATE
 from workflow_log import transition
 
 TERMINAL = {"done", "completed", "failed", "timeout", "cancelled", "archived"}
@@ -226,8 +226,14 @@ def execute(data, host, *, cancelled=lambda: False, monotonic=time.monotonic, wa
         raise ValueError("direct verification does not start an external engine")
     validate_compiled(data["scope"])
     config(values=data["live_config"])
-    g = gateway(host.values)
-    host.check_gateway()
+    if data["mode"] == "verify" and not data.get("cases"):
+        raise ValueError("no eligible cases for live verification")
+    with host.model_access() as g:
+        host.check_gateway()
+        return run_engines(data, host, g, cancelled, monotonic, wall_time, sleep)
+
+
+def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
     pins = locks()
     receipts, observations, stop_reason = [], [], None
     for engine in selected_engines(data["engine"]):

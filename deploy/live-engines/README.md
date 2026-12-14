@@ -2,20 +2,11 @@
 
 ## After an audit
 
-On a prepared host, configure the shared gateway once and list the authorized
-remote services for this application. These are the only two live-testing inputs.
+On a prepared host, sign in once for audits. ARTEX, AntiFox and Decepticon
+reuse that OMP login, the `audit_lead` model and its reasoning effort. Their
+requests count against the same account's usage limits.
 
-**1.** Edit the three gateway values in `/etc/vulnops-live/engines.env` (root, mode
-0600). Keep the generated service credentials. The model must support Chat
-Completions with function tools. Never commit credentials or paste them in OMP.
-
-```dotenv
-LIVE_LLM_BASE_URL=https://gateway.example.com/v1
-LIVE_LLM_MODEL=your-model
-LIVE_LLM_API_KEY=your-key
-```
-
-**2.** Set `context/target.json` in the application checkout.
+**1.** Put the approved destinations in `context/target.json`.
 
 ```json
 {
@@ -26,7 +17,7 @@ LIVE_LLM_API_KEY=your-key
 }
 ```
 
-**3.** In OMP, select one engine.
+**2.** After the audit, select one engine in OMP.
 
 ```text
 /verify-live --engine decepticon
@@ -50,6 +41,28 @@ scope fails closed.
 Use `/scan-live --engine decepticon` for discovery. Without source, specify
 `application` in the same file or give the first service a valid application ID.
 `both` still runs ARTEX and then AntiFox. Each job has a 1,800-second deadline.
+
+## Audit authentication
+
+The supervisor starts a temporary gateway as the audit operator. It checks the
+exact model in OMP's catalog and makes a small tool call before starting an
+engine. Containers get a temporary bearer restricted to that model. OMP keeps
+the provider login and handles refresh. The supervisor closes the gateway on
+completion, failure or cancellation. AntiFox opens a new one only when a
+report needs generation. Direct verification and empty audits skip it.
+
+For a new host, use the normal audit sign-in procedure before live work. If the
+check fails, verify that the operator can use the configured model and that it
+supports function tools. Run `python3 scripts/live-engines.py gateway-check`
+as that operator to test it without starting an engine. This consumes model quota.
+
+### Optional external gateway
+
+The installer generates internal secrets in the root-owned, mode-0600
+`/etc/vulnops-live/engines.env`. Leave `LIVE_LLM_*` empty for audit sign-in.
+An administrator can override it by setting all three of `LIVE_LLM_BASE_URL`,
+`LIVE_LLM_MODEL` and `LIVE_LLM_API_KEY` in that file. Partial overrides stop the
+run. An external gateway must support Chat Completions and function calls.
 
 ## Host preparation
 
@@ -100,7 +113,7 @@ metrics, and source-review leads. A subsequent source audit snapshots these
 leads before ThreatModel. It must review current source and bind a lead to a
 source-backed hunt question before giving it source-finding authority.
 
-The real gateway and four authorized lab cases are a separate qualification.
+The four authorized remote lab cases require separate qualification.
 Record authenticated access control, a service-to-service path, a deployment
 configuration issue, and a correctly enforced control. Compare accepted results
 and actual operator minutes with direct testing. Before publishing a run, write

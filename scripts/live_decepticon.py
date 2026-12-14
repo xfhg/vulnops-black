@@ -156,7 +156,12 @@ class Decepticon:
         intent = "Discover weaknesses on the authorized test endpoints."
         if data["mode"] == "verify":
             intent = "Verify only these audit cases and their missing proof: " + json.dumps(data["cases"])
-        task = self.call("start", name=engagement(data), targets=[e["url"] for e in data["endpoints"]],
+        name = engagement(data)
+        # v2.2.2 writes commit_opplan's optional name into the active session.
+        # A descriptive title there would break the launcher's binding on the next step.
+        intent += (f" The launcher fixed engagement_name to {name}. Keep it unchanged. "
+                   "Omit engagement_name when calling commit_opplan. Use objective titles for descriptions.")
+        task = self.call("start", name=name, targets=[e["url"] for e in data["endpoints"]],
                          instruction=intent + " Respect plan/roe.json and these exact destinations and ports: "
                          + json.dumps(data["scope"]) + " Write each finding to /workspace/findings/FIND-<number>.md.")
         self.thread_id = native_id(task["thread_id"])

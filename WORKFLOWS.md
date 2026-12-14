@@ -76,7 +76,9 @@ completed reports, use `/verify-live "audit directory" "Advantage directory"`.
 The default engine is `direct`. After [installing the live engines](deploy/live-engines/README.md),
 enter `/verify-live --engine decepticon`, `/verify-live --engine artex` or
 `/verify-live --engine antifox`. The session finds the completed audit and
-linked Advantage investigation. The gateway check and cleanup run automatically.
+linked Advantage investigation. All three engines use the audit lead's model
+and OMP login. Only `context/target.json` needs live configuration. The gateway
+check and cleanup run automatically.
 Only the direct mode described below can follow arbitrary lab routes.
 Eligible cases are ordinary and linked non-actions Advantage findings marked
 `needs_environment`, plus source-reviewed ordinary SAST cases marked
@@ -104,7 +106,7 @@ One host supervisor owns all three adapters, their private stores,
 task deadlines, cancellation, and cleanup. `both` runs ARTEX and then AntiFox.
 The supervisor closes target egress before startup, recovers stale work, and
 installs the selected destination and port rules in its own nftables table.
-The shared model gateway is configured only in `/etc/vulnops-live/engines.env`.
+The temporary gateway runs as the audit operator and closes when engine work ends.
 See the [installation and operator procedure](deploy/live-engines/README.md).
 
 Engine findings require an independently executed VulnOps replay before they

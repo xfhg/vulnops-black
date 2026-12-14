@@ -80,8 +80,16 @@ each observation to the responding service.
 Explicit engine runs use a compiled LiveScope and the separate `inet vulnops_live`
 nftables table. ARTEX retains its runner sandbox. AntiFox executes in its
 own container. Decepticon uses its native engagement client in LangGraph.
-Only its sandbox has target access. Only its LiteLLM proxy gets the upstream
-gateway key. Each engagement has separate storage and a read-only scope.
+Only its sandbox has target access. Its LiteLLM proxy connects to the gateway.
+Each engagement has separate storage and a read-only scope.
+
+The default gateway starts as the non-root audit operator and uses
+`omp auth-gateway stdio` with the audit home. The host exposes one authenticated
+Chat Completions route on the live bridge. The model and reasoning effort come
+from `llm.routing.audit_lead`. Each invocation gets a random port and bearer token.
+Closing the supervisor pipe ends access. Provider credentials stay in OMP.
+A complete external gateway override retains the previous deployment behavior.
+
 All three keep native data in private persistent stores. One
 host-wide lock, persisted deadlines and verified cleanup serialize all engine
 and replay work. Native confirmations are candidates until VulnOps executes a

@@ -250,12 +250,12 @@ Live verification accepts two kinds of cases after publication.
 
 A decisive result records the responding service’s URL or socket peer. [Report location](WORKFLOWS.md#live-verification-after-publication)
 
-On a prepared host, set the shared gateway once in `/etc/vulnops-live/engines.env`
-and list authorized remote endpoints in `context/target.json`. After the audit,
+On a prepared host, list authorized remote endpoints in `context/target.json`.
+All three engines use the existing audit model and OMP sign-in. After the audit,
 enter **`/verify-live --engine decepticon`** in OMP. Substitute `artex` or
 `antifox` to select another engine. VulnOps selects the completed audit and
 linked Advantage investigation, starts the engine, collects evidence and stops it.
-[Two-file setup](deploy/live-engines/README.md)
+[Target configuration](deploy/live-engines/README.md)
 
 `/verify-live` defaults to direct host probes. `/scan-live` defaults to ARTEX and
 can run before a source audit. `both` runs ARTEX first, then AntiFox. VulnOps
