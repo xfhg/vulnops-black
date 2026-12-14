@@ -28,6 +28,7 @@ import live_bundle as bundle
 import live_contract as contract
 import live_handoff as handoff
 import live_host as host_module
+import live_decepticon as dc
 import live_replay as replay
 import live_supervisor as supervisor
 from live_intake import input_record
@@ -268,6 +269,8 @@ class FakeHost:
         return 20
     def firewall(self, scope=None, **options):
         self.events.append(("firewall", "open" if scope else "provider" if options.get("provider") else "closed"))
+    def prepare_decepticon(self, data):
+        self.events.append(("decepticon", "prepare"))
     def start(self, engine):
         self.events.append((engine, "start"))
         self.running.add(engine)
@@ -313,6 +316,55 @@ class ScopeAndDeployment(unittest.TestCase):
         self.assertIn("ct direction reply ct state established,related accept", nft)
         self.assertLess(nft.index("192.0.2.11/32"), nft.index("192.0.2.0/24"))
 
+    def test_one_file_discovery_pins_names_ports_and_preserves_legacy_exclusions(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            routes = [{"url": "https://192.0.2.10/api", "service": "shop"},
+                      {"url": "udp://192.0.2.11:6550", "service": "events"}]
+            target = {"endpoints": routes, "exclusions": [{"host": "192.0.2.11", "protocol": "udp", "ports": [6550]}]}
+            put(root / "context/target.json", target)
+            run = assessment.prepare(root, "decepticon")
+            data = json.loads(Path(run["input"]).read_text())
+            self.assertEqual(data["application"], "shop")
+            self.assertEqual(data["endpoints"], routes[:1])
+            self.assertEqual(data["unexecuted_leads"], routes[1:])
+            scope = data["scope"]
+            self.assertTrue(contract.url_allowed(scope, "https://192.0.2.10/next"))
+            self.assertFalse(contract.url_allowed(scope, "http://192.0.2.10/"))
+            self.assertFalse(contract.url_allowed(scope, "https://alias.example/", lambda _: ["192.0.2.10"]))
+            self.assertFalse(contract.address_allowed(scope, "192.0.2.11", "udp", 6550))
+            with self.assertRaises(ValueError):
+                contract.load_scope(root, "explicit-missing.json", target=target)
+            put(root / "context/live-scope.json", {"application": "shop", "targets": [
+                {"cidr": "192.0.2.0/24", "protocol": "tcp", "ports": [443]}],
+                "exclusions": [{"host": "192.0.2.10", "protocol": "tcp", "ports": [443]}]})
+            with self.assertRaisesRegex(ValueError, "no starting route"):
+                assessment.prepare(root, "decepticon")
+
+    def test_decepticon_uses_separate_proxy_and_read_only_roe(self):
+        with tempfile.TemporaryDirectory() as temp:
+            data = make_data(temp, engine="decepticon")
+            doc = host_module.compose_document(temp, data=data)
+            self.assertEqual(contract.selected_engines("both"), ["artex", "antifox"])
+            self.assertEqual(contract.selected_engines("decepticon"), ["decepticon"])
+            self.assertEqual(dc.roe(data)["machine_enforcement"]["in_scope"], ["192.0.2.0/24"])
+            for name in dc.SERVICES:
+                service = doc["services"][name]
+                self.assertNotIn("ports", service)
+                self.assertNotIn("docker.sock", str(service))
+                self.assertEqual(service["pull_policy"], "never")
+                self.assertRegex(service["image"], r"@sha256:[a-f0-9]{64}$")
+                self.assertEqual("LIVE_LLM_API_KEY" in str(service), name == "decepticon-litellm")
+                if name in {"decepticon", "decepticon-sandbox"}:
+                    self.assertIn(":/workspace/plan/roe.json:ro", str(service))
+            gateway = [{"networks": ["198.51.100.10/32"], "protocol": "tcp", "ports": [[443, 443]]}]
+            rules = host_module.nft_rules(data["scope"], gateway, decepticon=True)
+            proxy, rest = rules.split("chain forward")
+            self.assertIn("198.51.100.10/32", proxy)
+            self.assertNotIn("198.51.100.10/32", rest)
+            self.assertIn("192.0.2.0/24", rest)
+            self.assertNotIn("192.0.2.0/24", proxy)
+
     def test_invalid_scope_and_configuration_fail_before_work(self):
         for target in ({"host": "*.example.test", "protocol": "tcp", "ports": [443]},
                        {"cidr": "192.0.2.0/24", "protocol": "icmp", "ports": [443]},
@@ -333,7 +385,7 @@ class ScopeAndDeployment(unittest.TestCase):
 
     def test_pins_and_compose_leave_only_loopback_frontends(self):
         pins = contract.locks()
-        for engine in contract.ENGINES:
+        for engine in contract.PAIR:
             self.assertEqual(pins[engine]["revision"], fixture(engine)["provenance"]["revision"])
             self.assertRegex(pins[engine]["image"], r"@sha256:[0-9a-f]{64}$")
         doc = host_module.compose_document(pins=pins)
@@ -348,7 +400,7 @@ class ScopeAndDeployment(unittest.TestCase):
 
 class Adapters(unittest.TestCase):
     def test_host_authenticates_before_checking_protected_build_identity(self):
-        for engine in contract.ENGINES:
+        for engine in contract.PAIR:
             with self.subTest(engine=engine), tempfile.TemporaryDirectory() as temp, server(engine) as service:
                 with patch.object(host_module, "read_env", return_value={}):
                     host = host_module.Host(state=Path(temp), env_file=Path(temp) / "engines.env")
@@ -366,7 +418,7 @@ class Adapters(unittest.TestCase):
     def test_authentication_creation_and_distinct_controls(self):
         with tempfile.TemporaryDirectory() as temp:
             data = make_data(temp)
-            for engine in contract.ENGINES:
+            for engine in contract.PAIR:
                 with self.subTest(engine=engine), server(engine) as service:
                     client = service.client()
                     client.authenticate(); client.authenticate()
@@ -410,7 +462,7 @@ class Adapters(unittest.TestCase):
                 if engine == "artex": self.assertGreater(usage["estimated_cost_eur"], 0)
 
     def test_incomplete_duplicate_and_empty_results(self):
-        for engine in contract.ENGINES:
+        for engine in contract.PAIR:
             with self.subTest(engine=engine), server(engine) as service:
                 client = service.client(); client.authenticate()
                 tid = service.task["id"]
@@ -457,6 +509,39 @@ class Supervisor(unittest.TestCase):
         self.clock = Clock()
     def execute(self, **kwargs):
         return supervisor.execute(self.data, self.host, monotonic=self.clock.monotonic, wall_time=self.clock.wall, sleep=self.clock.sleep, **kwargs)
+    def test_decepticon_native_ids_cleanup_and_replay_boundary(self):
+        self.data["engine"] = "decepticon"
+        adapter = self.host.clients["decepticon"] = dc.Decepticon(self.host)
+        run_id = "f36359a4-12ad-470a-b929-768de1377847"
+        thread_id = "3199a747-f654-449d-b003-677cd299aaf2"
+        calls = []
+        def native(op, **args):
+            calls.append(op)
+            if op == "tasks":
+                return []
+            if op == "start":
+                self.assertEqual(args["targets"], [self.host.endpoint])
+                return {"id": run_id, "thread_id": thread_id}
+            self.assertEqual(args, {"id": run_id, "thread_id": thread_id})
+            if op == "collect":
+                return {"usage": {"input_tokens": 50}, "limitations": [], "findings": [
+                    {"name": "Peer access", "summary": "Check the fixture", "severity": "medium",
+                     "enr_target": self.host.endpoint + "?private=hidden"}]}
+            return {"status": "completed"}
+        adapter.call = native
+        self.execute()
+        receipts, rows = self.records()
+        self.assertEqual(receipts[0]["thread_id"], thread_id)
+        self.assertEqual(receipts[0]["task_id"], run_id)
+        self.assertEqual(receipts[0]["usage"]["input_tokens"], 50)
+        self.assertEqual(receipts[0]["cleanup"], "complete")
+        self.assertNotIn("private=hidden", json.dumps(rows))
+        self.assertEqual(rows[0]["id"], "decepticon:" + run_id + ":" + rows[0]["finding_id"])
+        self.assertEqual(bundle.load_records(self.data, self.host.state)["replays"], {})
+        self.execute()
+        self.assertEqual(calls, ["tasks", "start", "status", "cancel", "collect"])
+        self.assertEqual(self.host.running, set())
+
     def records(self):
         return supervisor.private_records(self.data, self.host.state)
 
@@ -593,7 +678,7 @@ class ReplayPublication(unittest.TestCase):
             scope = contract.compile_scope({"application": "shop", "targets": [{"host": "127.0.0.1", "protocol": "tcp", "ports": [service.server.server_address[1]]}]})
             data = make_data(temp, scope=scope, endpoint=service.base + "/control")
             host = FakeHost(temp, data)
-            for engine in contract.ENGINES:
+            for engine in contract.PAIR:
                 client = host.clients[engine]; tid = client.create(data, 3)
                 receipt = supervisor.new_receipt(data, engine, host.pins, "fixture-model")
                 receipt.update(task_id=tid, status="completed", cleanup="complete", finished_at=supervisor.now())

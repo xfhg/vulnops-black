@@ -12,7 +12,7 @@ import signal
 import sys
 import time
 
-from live_contract import ROOT, atomic_json, checked_json, config, safe_text, selected_engines
+from live_contract import ENGINES, ROOT, atomic_json, checked_json, config, safe_text, selected_engines
 from live_host import STATE, Host, close_firewall, command, gateway, initialize_env
 from live_supervisor import cancel_run, execute, now, owner_alive, ownership, prepared, recover_orphans
 
@@ -39,19 +39,26 @@ def doctor(host):
         else:
             row = json.loads(result.stdout)[0]
             revision = row.get("Config", {}).get("Labels", {}).get("org.opencontainers.image.revision")
-            images[name] = {"installed": True, "expanded_bytes": row["Size"], "revision_matches": not pin.get("revision") or pin["revision"] == revision}
+            images[name] = {"installed": True, "expanded_bytes": row["Size"],
+                            "platform_matches": (row["Os"], row["Architecture"]) == ("linux", "amd64")}
+            if name.startswith("decepticon"):
+                # The release images can inherit the base image's revision label.
+                images[name]["digest_matches"] = any(ref.endswith("@" + pin["image"].split("@")[1]) for ref in row["RepoDigests"])
+            else:
+                images[name]["revision_matches"] = not pin.get("revision") or pin["revision"] == revision
     return {"platform": platform.system() + "/" + platform.machine(), "compose": command(["docker", "compose", "version", "--short"]).stdout.strip(),
             "gateway_configured": gateway(host.values, required=False) is not None, "images": images,
             "free_disk_gib": host.disk_check(), "firewall_present": command(["nft", "list", "table", "inet", "vulnops_live"], check=False).returncode == 0,
-            "running": {name: host.is_running(name) for name in ("artex", "antifox")}}
+            "running": {name: host.is_running(name) for name in ENGINES}}
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
-    for action in ("install", "doctor", "firewall-closed", "gateway-check"):
+    sub.add_parser("install").add_argument("--offline", action="store_true")
+    for action in ("doctor", "firewall-closed", "gateway-check"):
         sub.add_parser(action)
-    sub.add_parser("bootstrap").add_argument("--engine", choices=("artex", "antifox", "both"), default="both")
+    sub.add_parser("bootstrap").add_argument("--engine", choices=(*ENGINES, "both"), default="both")
     for action in ("run", "finish", "shell", "replay"):
         p = sub.add_parser(action)
         p.add_argument("--input", type=Path, required=True)
@@ -86,7 +93,7 @@ def main(argv=None):
         host = Host()
         if args.action == "install":
             with ownership(maintenance("install"), lease_seconds=18000):
-                result = host.install(lambda value: print("[live-engines] " + value, file=sys.stderr, flush=True))
+                result = host.install(lambda value: print("[live-engines] " + value, file=sys.stderr, flush=True), offline=args.offline)
         elif args.action == "doctor":
             result = doctor(host)
         elif args.action == "gateway-check":
@@ -98,6 +105,8 @@ def main(argv=None):
                     client = None
                     try:
                         host.disk_check()
+                        if engine == "decepticon":
+                            host.prepare_decepticon()
                         client = host.start(engine)
                         row = {"engine": engine, "checked_at": now(), "version": client.health().get("version"),
                                "revision": host.pins[engine]["revision"], "authenticated": True, "stored_task_count": len(client.tasks())}

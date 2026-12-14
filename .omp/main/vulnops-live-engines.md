@@ -7,7 +7,7 @@ destinations and ports. Its writable directory is this run's probe workspace.
 Use the native editor for files there. Treat out-of-scope assets as unexecuted
 leads. Do not edit the prepared input or obtain a wider scope on your own.
 
-For `artex`, `antifox`, or `both`, first run the literal Bash command
+For `artex`, `antifox`, `decepticon`, or `both`, first run the literal Bash command
 `live-engines` with `timeout: 0`. The deterministic supervisor owns engine
 authentication, task creation, deadlines, collection and cleanup. Read
 `observations.json` and `engine-runs.json` from the workspace. Native engine

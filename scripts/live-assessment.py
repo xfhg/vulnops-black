@@ -15,14 +15,15 @@ from urllib.parse import quote
 from advantage_contract import component, inside
 from live_bundle import collect_docx, discovery_reviews, stage_sidecars
 from live_contract import ROOT, atomic_json, checked_json, checked_publication, digest, public_url, safe_text, url_allowed
-from live_intake import declared_endpoints, input_record, inventory, prepared_reply
+from live_intake import target_config, input_record, inventory, prepared_reply
 from live_replay import helper_bytes
 from report_bundle import publication_identity
 from workflow_log import log_publication
 
 
 def prepare(root, engine=None, scope_path=None):
-    declared = declared_endpoints(root, require_source=False)
+    target = target_config(root, require_source=False)
+    declared = target["endpoints"]
     source = inventory(root, optional=True)
     sources, limitations = {}, []
     if source:
@@ -37,7 +38,7 @@ def prepare(root, engine=None, scope_path=None):
                 continue
     else:
         limitations.append("No source inventory is attached. Source-backed findings require a later source audit.")
-    data = input_record(root, "discover", engine, scope_path, declared,
+    data = input_record(root, "discover", engine, scope_path, declared, target=target,
                         application=source["application_id"] if source else None, sources=sources,
                         source_root=source["source_root"] if source else None, limitations=limitations)
     return prepared_reply(data)
@@ -132,7 +133,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
     p = sub.add_parser("prepare")
-    p.add_argument("--engine", choices=("artex", "antifox", "both"))
+    p.add_argument("--engine", choices=("artex", "antifox", "decepticon", "both"))
     p.add_argument("--scope", type=Path)
     args = parser.parse_args()
     try:

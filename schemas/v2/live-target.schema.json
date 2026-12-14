@@ -5,6 +5,8 @@
   "additionalProperties": false,
   "required": ["endpoints"],
   "properties": {
+    "application": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$"},
+    "exclusions": {"type": "array", "maxItems": 256, "items": {"type": "object"}},
     "endpoints": {
       "type": "array",
       "minItems": 1,

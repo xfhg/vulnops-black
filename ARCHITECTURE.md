@@ -67,7 +67,7 @@ configuration, identity and deployment relationships.
 | `remediations/` | Published patch bundles and receipts. |
 | Configured LLM service | Receives required prompt/source context; local scanners do not make model analysis local. |
 | Host workflow collector | Receives lifecycle metadata through a nonblocking local FIFO. The service owns its spool, AWS credentials and S3 retries. [Host setup](offline.md#workflow-logging) |
-| `/var/lib/vulnops-live/` | Private native ARTEX/AntiFox task, traffic and transcript storage, plus supervisor receipts. The engine APIs are loopback-only. |
+| `/var/lib/vulnops-live/` | Private native ARTEX, AntiFox and Decepticon task, traffic and transcript storage, plus supervisor receipts. The engine APIs are loopback-only. |
 | Target execution | Disabled by default; available only through explicitly enabled, functional safe containment. |
 
 Ordinary and Advantage investigation stay offline except for the configured LLM endpoint.
@@ -78,8 +78,11 @@ imported reports read-only. The probe can use the invoking account's host tools
 and follow the finding across lab services. The linked follow-up attributes
 each observation to the responding service.
 Explicit engine runs use a compiled LiveScope and the separate `inet vulnops_live`
-nftables table. ARTEX retains its required runner sandbox; AntiFox executes in
-its own container. Both keep native data in private persistent stores. One
+nftables table. ARTEX retains its runner sandbox. AntiFox executes in its
+own container. Decepticon uses its native engagement client in LangGraph.
+Only its sandbox has target access. Only its LiteLLM proxy gets the upstream
+gateway key. Each engagement has separate storage and a read-only scope.
+All three keep native data in private persistent stores. One
 host-wide lock, persisted deadlines and verified cleanup serialize all engine
 and replay work. Native confirmations are candidates until VulnOps executes a
 separate replay. The publisher preserves the existing three verification

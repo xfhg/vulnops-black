@@ -17,7 +17,8 @@ from dossier_contract import validate_publication_schema
 from remediation_common import atomic_json
 
 ROOT = Path(__file__).resolve().parents[1]
-ENGINES = ("artex", "antifox")
+PAIR = ("artex", "antifox")
+ENGINES = (*PAIR, "decepticon")
 DEFAULTS = {"default_engine": "artex", "scope": "context/live-scope.json", "timeout_seconds": 1800,
             "min_free_disk_gib": 8, "poll_seconds": 5}
 NEVER = tuple(ipaddress.ip_network(x) for x in ("169.254.169.254/32", "fd00:ec2::254/128"))
@@ -50,7 +51,7 @@ def config(root=ROOT, values=None):
         raise ValueError("unknown harness.live option")
     out = {**DEFAULTS, **values}
     if out["default_engine"] not in (*ENGINES, "both"):
-        raise ValueError("harness.live.default_engine must be artex, antifox, or both")
+        raise ValueError("harness.live.default_engine must be artex, antifox, decepticon, or both")
     for key, low, high in (("timeout_seconds", 1, 1800), ("min_free_disk_gib", 8, 1024), ("poll_seconds", 1, 60)):
         if type(out[key]) is not int or not low <= out[key] <= high:
             raise ValueError(f"harness.live.{key} must be {low}..{high}")
@@ -61,12 +62,12 @@ def config(root=ROOT, values=None):
 
 def selected_engines(value):
     if value == "both":
-        return list(ENGINES)
+        return list(PAIR)
     if value in ENGINES:
         return [value]
     if value == "direct":
         return []
-    raise ValueError("engine must be direct, artex, antifox, or both")
+    raise ValueError("engine must be direct, artex, antifox, decepticon, or both")
 
 
 def host_name(raw):
@@ -121,11 +122,34 @@ def compile_scope(value, resolver=resolve):
     return out
 
 
-def load_scope(root=ROOT, path=None):
+def load_scope(root=ROOT, path=None, *, target=None, application=None):
+    """Keep legacy scopes authoritative. Derive a narrow allowlist for new setups."""
     raw = Path(path or config(root)["scope"])
     if not raw.is_absolute():
         raw = Path(root) / raw
-    return compile_scope(checked_json(raw.resolve(strict=True)))
+    target = target or {}
+    name = target.get("application")
+    if application and name and name != application:
+        raise ValueError("context/target.json application differs from the selected audit")
+    if path or raw != Path(root) / DEFAULTS["scope"] or raw.exists() or raw.is_symlink() or not target:
+        value = checked_json(raw)
+        if name and value.get("application") != name:
+            raise ValueError("target and legacy scope applications differ")
+        if "exclusions" in target:
+            value.setdefault("exclusions", []).extend(target["exclusions"])
+        return compile_scope(value)
+    routes = target["endpoints"]
+    allow = []
+    for endpoint in routes:
+        p = urlsplit(endpoint["url"])
+        protocol, port = transport(p)
+        if not port:
+            raise ValueError("supply a port for " + p.scheme + " in context/target.json")
+        entry = {"host": host_name(p.hostname), "protocol": protocol, "ports": [port]}
+        if entry not in allow:
+            allow.append(entry)
+    return compile_scope({"application": application or name or routes[0].get("service"),
+                          "targets": allow, "exclusions": target.get("exclusions", [])})
 
 
 def scope_endpoints(scope, endpoints):
@@ -176,10 +200,14 @@ def public_url(raw):
     return urlunsplit((p.scheme.lower(), p.netloc, p.path, "", ""))
 
 
+def transport(p):
+    protocol = "udp" if p.scheme.lower() == "udp" else "tcp"
+    return protocol, p.port or {"http": 80, "https": 443, "ws": 80, "wss": 443}.get(p.scheme.lower())
+
+
 def url_allowed(scope, raw, resolver=resolve):
     p = urlsplit(public_url(raw))
-    protocol = "udp" if p.scheme.lower() == "udp" else "tcp"
-    port = p.port or {"http": 80, "https": 443, "ws": 80, "wss": 443}.get(p.scheme.lower())
+    protocol, port = transport(p)
     if port is None:
         return False
     host = host_name(p.hostname)
@@ -187,6 +215,10 @@ def url_allowed(scope, raw, resolver=resolve):
         if row.get("host") == host and row["protocol"] == protocol and any(a <= port <= b for a, b in row["ports"]):
             return False
     known = [str(ipaddress.ip_network(n).network_address) for row in scope["targets"] if row.get("host") == host for n in row["networks"]]
+    # Do not silently authorize another hostname that happens to share a target IP.
+    if not any((row.get("host") == host or "cidr" in row) and row["protocol"] == protocol and
+               any(a <= port <= b for a, b in row["ports"]) for row in scope["targets"]):
+        return False
     try:
         addresses = known or resolver(host)
     except (OSError, ValueError):

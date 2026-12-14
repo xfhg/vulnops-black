@@ -271,7 +271,9 @@ def normalized(engine, task_id, finding_id, row, detail, traffic):
         except ValueError:
             pass
     claim = row.get("summary") or row.get("name") or row.get("vulnclass") or "Engine finding"
-    return {"id": f"{engine}:{identifier(task_id)}:{identifier(finding_id)}", "engine": engine,
+    if engine != "decepticon":
+        task_id, finding_id = identifier(task_id), identifier(finding_id)
+    return {"id": f"{engine}:{task_id}:{finding_id}", "engine": engine,
             "task_id": str(task_id), "finding_id": str(finding_id), "title": safe_text(row.get("enr_name") or row.get("name") or claim, 500),
             "claim": safe_text(claim), "severity": row.get("severity") if row.get("severity") in {"critical", "high", "medium", "low", "info"} else "info",
             "urls": list(dict.fromkeys(urls)), "reproduction": {"entry_point": safe_text(repro.get("entry_point", ""), 2000),

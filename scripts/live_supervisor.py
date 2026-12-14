@@ -11,7 +11,7 @@ import signal
 import time
 
 from advantage_contract import component, inside
-from live_contract import ROOT, atomic_json, checked_json, checked_publication, config, digest, locks, safe_text, selected_engines, url_allowed, validate_compiled
+from live_contract import ENGINES, ROOT, atomic_json, checked_json, checked_publication, config, digest, locks, safe_text, selected_engines, url_allowed, validate_compiled
 from live_host import STATE, Host, gateway
 from workflow_log import transition
 
@@ -149,7 +149,7 @@ def recover_orphans(host, previous=None):
         except (OSError, ValueError, KeyError):
             pass
     errors = []
-    for engine in ("artex", "antifox"):
+    for engine in ENGINES:
         client, task_id, receipt, rows, native_status = None, None, None, [], None
         directory = host.state / "runs" / data["run"] / engine if data else None
         if directory and (directory / "receipt.json").is_file():
@@ -169,6 +169,8 @@ def recover_orphans(host, previous=None):
                         raise ValueError("multiple native tasks claim the interrupted run")
                     if matches:
                         task_id = receipt["task_id"] = str(matches[0]["id"])
+                if engine == "decepticon" and receipt and task_id and client.thread_id:
+                    receipt["thread_id"] = client.thread_id
                 for task in tasks:
                     if str(task.get("id")) == task_id:
                         native_status = task.get("status")
@@ -261,6 +263,8 @@ def execute(data, host, *, cancelled=lambda: False, monotonic=time.monotonic, wa
         client, rows = None, saved
         try:
             host.disk_check(data["live_config"]["min_free_disk_gib"])
+            if engine == "decepticon":
+                host.prepare_decepticon(data)
             client = host.start(engine)
             profile_id = client.configure(g)
             expected_name = "vulnops-" + data["run"] + "-" + engine
@@ -273,6 +277,8 @@ def execute(data, host, *, cancelled=lambda: False, monotonic=time.monotonic, wa
             expired = monotonic() >= deadline
             if tasks:
                 receipt["task_id"] = str(tasks[0]["id"])
+                if engine == "decepticon" and receipt.get("thread_id", client.thread_id) != client.thread_id:
+                    raise ValueError("stored Decepticon thread changed")
             if cancelled() or expired:
                 receipt["status"] = "cancelled" if cancelled() else "timeout"
             else:
@@ -283,6 +289,8 @@ def execute(data, host, *, cancelled=lambda: False, monotonic=time.monotonic, wa
                 else:
                     receipt["task_id"] = client.create(data, profile_id)
                 receipt["status"] = "running"
+            if engine == "decepticon" and receipt["task_id"]:
+                receipt["thread_id"] = client.thread_id
             atomic_json(receipt_path, receipt)
             if receipt["status"] == "running":
                 transition("live", data["run"], phase=engine, status="running")

@@ -1,70 +1,76 @@
 # BlackArch live engines
 
-`scripts/live-engines.py` owns the two on-demand Compose profiles, their native
-databases and traffic stores, the host lock, and the `inet vulnops_live` firewall
-table. The six Linux AMD64 images and Compose executable are pinned in
-[`images.lock.json`](images.lock.json). ARTEX uses its required sandbox and one
-worker. AntiFox uses one worker in its application container. Engine tasks run
-sequentially and have a 1,800-second deadline by default.
+## After an audit
 
-On an EC2 host managed by systemd-networkd, restrict the physical network rule
-to `Driver=ena`. A broad `Type=ether` match also claims Docker's virtual links
-and can detach them from their bridges.
+On a prepared host, configure the shared gateway once and list the authorized
+remote services for this application. These are the only two live-testing inputs.
 
-Install from the deployed `/opt/vulnops` checkout:
+**1.** Edit the three gateway values in `/etc/vulnops-live/engines.env` (root, mode
+0600). Keep the generated service credentials. The model must support Chat
+Completions with function tools. Never commit credentials or paste them in OMP.
+
+```dotenv
+LIVE_LLM_BASE_URL=https://gateway.example.com/v1
+LIVE_LLM_MODEL=your-model
+LIVE_LLM_API_KEY=your-key
+```
+
+**2.** Set `context/target.json` in the application checkout.
+
+```json
+{
+  "endpoints": [
+    {"service": "frontend", "url": "https://app.lab.example"},
+    {"service": "api", "url": "https://api.lab.example"}
+  ]
+}
+```
+
+**3.** In OMP, select one engine.
+
+```text
+/verify-live --engine decepticon
+```
+
+Use `artex` or `antifox` instead to select another engine. The session finds
+the completed audit and linked Advantage report. It checks the gateway,
+starts the selected stack, collects results, stops the stack, independently
+replays decisive observations and publishes the linked report. With zero
+eligible cases it publishes immediately and starts nothing.
+
+Engine permissions cover the listed hosts and TCP/UDP ports. Paths are starting
+routes. HTTPS and WSS default to 443, HTTP and WS to 80. Supply a port for
+other schemes. List callback destinations explicitly. DNS results are pinned
+at intake. Optional `exclusions` use the existing `live-scope.schema.json`
+rules. An explicit `--scope` takes precedence over a configured legacy path
+or existing `context/live-scope.json`. Legacy permissions replace the derived
+allowlist. Exclusions from the target file still apply. A missing explicit
+scope fails closed.
+
+Use `/scan-live --engine decepticon` for discovery. Without source, specify
+`application` in the same file or give the first service a valid application ID.
+`both` still runs ARTEX and then AntiFox. Each job has a 1,800-second deadline.
+
+## Host preparation
+
+The [image lock](images.lock.json) pins twelve Linux AMD64 images and Compose.
+The [Decepticon release](https://github.com/BitterSecurity/Decepticon/releases/tag/v2.2.2)
+supplies four images. Its PostgreSQL and Neo4j dependencies have separate pins.
+The supervisor checks the pinned digest and platform, then checks the installed
+LangGraph package version. It uses the native client inside the container.
+No Decepticon service publishes a host port. No Decepticon container mounts the
+Docker socket. A separate proxy network keeps gateway credentials out of the
+target sandbox. The read-only engagement rules and host firewall enforce scope.
+
+On EC2, restrict systemd-networkd's physical network match to `Driver=ena`
+to avoid claiming Docker bridges. On a new connected host, run the following
+once. On a preloaded image, use `install --offline` during provisioning.
 
 ```sh
 sudo python3 /opt/vulnops/scripts/live-engines.py install
 sudo python3 /opt/vulnops/scripts/live-engines.py bootstrap --engine both
+sudo python3 /opt/vulnops/scripts/live-engines.py bootstrap --engine decepticon
 sudo python3 /opt/vulnops/scripts/live-engines.py doctor
-```
-
-The installer creates `/etc/vulnops-live/engines.env` with mode 0600 and generated
-engine, runner and database passwords. Set these three gateway values in that
-file. JSON-quoted strings or single-line unquoted values are accepted. Do not
-put them in `config.toml`, source control, or an OMP prompt.
-
-```dotenv
-LIVE_LLM_BASE_URL=""
-LIVE_LLM_MODEL=""
-LIVE_LLM_API_KEY=""
-```
-
-The base URL must be reachable from the containers and must expose
-`<base>/chat/completions`. The selected model must support function tool calls.
-After the operator supplies the actual values, run:
-
-```sh
-sudo python3 /opt/vulnops/scripts/live-engines.py gateway-check
-```
-
-Put starting routes in `context/target.json` and explicit destination permissions
-in `context/live-scope.json`. For example:
-
-```json
-{
-  "schema_version": "2.0",
-  "application": "shop",
-  "targets": [
-    {"host":"shop.audit.internal","protocol":"tcp","ports":[443]},
-    {"cidr":"10.40.12.0/28","protocol":"tcp","ports":[5432,{"start":8000,"end":8080}]}
-  ],
-  "exclusions": [{"host":"admin.audit.internal","protocol":"tcp","ports":[443]}]
-}
-```
-
-Use the actual application ID and authorized addresses. Hosts are exact names;
-wildcards and implicit parent domains are not accepted. DNS addresses are frozen
-in the prepared input. Exclusions take precedence. Discovered destinations
-outside this scope remain unexecuted leads. The application ID must match the
-source inventory when source is present.
-
-In OMP:
-
-```text
-/verify-live --engine direct
-/verify-live --engine both --scope /opt/vulnops/context/live-scope.json
-/scan-live --engine artex --scope /opt/vulnops/context/live-scope.json
 ```
 
 `/verify-live` keeps `direct` as its default. `/scan-live` defaults to ARTEX and

@@ -18,7 +18,7 @@ from artifact_policy import DEFAULT_ARTIFACT_LIMIT, publication_content_error
 from dossier_contract import dossier_hash, validate_publication_schema
 from remediation_common import atomic_json
 from report_bundle import artifact_value, document, publication_identity, read_publication
-from live_intake import declared_endpoints, input_record, prepared_reply
+from live_intake import target_config, declared_endpoints, input_record, prepared_reply
 from live_contract import selected_engines
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -156,7 +156,8 @@ def prepare(root, audit_path=None, advantage_path=None, *, engine="direct", scop
     pointer = Path(os.environ.get("VULNOPS_AUDIT_CONTEXT", root / ".harness/audit-context.json"))
     if session and pointer.is_file() and document(pointer.parent, pointer.name).get("launcher_session_id") == session:
         raise ValueError("finish or close this session's ordinary audit before live verification")
-    declared = endpoints(root)
+    target = target_config(root)
+    declared = target["endpoints"]
     args = [sys.executable, str(ROOT / "scripts/target-inventory.py"), str(root / "target")]
     if os.environ.get("VULNOPS_APPLICATION_NAME"):
         args += ["--application-name", os.environ["VULNOPS_APPLICATION_NAME"]]
@@ -179,7 +180,7 @@ def prepare(root, audit_path=None, advantage_path=None, *, engine="direct", scop
     if len(cases) != len({c["id"] for c in cases}):
         raise ValueError("duplicate live case in audited inputs")
     if engine != "direct" or scope_path:
-        data = input_record(root, "verify", engine, scope_path, declared, application=app, sources=sources, cases=cases,
+        data = input_record(root, "verify", engine, scope_path, declared, target=target, application=app, sources=sources, cases=cases,
                             source_root=inventory["source_root"], limitations=limitations)
         if not cases:
             atomic_json(Path(data["workspace"]) / "results.json", [])
@@ -328,7 +329,7 @@ if __name__ == "__main__":
     start = sub.add_parser("prepare")
     start.add_argument("audit", type=Path, nargs="?")
     start.add_argument("advantage", type=Path, nargs="?")
-    start.add_argument("--engine", choices=("direct", "artex", "antifox", "both"), default="direct")
+    start.add_argument("--engine", choices=("direct", "artex", "antifox", "decepticon", "both"), default="direct")
     start.add_argument("--scope", type=Path)
     sub.add_parser("finish").add_argument("run")
     options = parser.parse_args()

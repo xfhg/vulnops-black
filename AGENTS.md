@@ -1098,7 +1098,7 @@ Never apply, commit, push, or open a pull request automatically.
 ### 8.2 Post-audit live red-team verification
 
 In a prepared Linux OMP session, use `/verify-live [audit-directory [advantage-directory]]
-[--engine direct|artex|antifox|both] [--scope <file>]`
+[--engine direct|artex|antifox|decepticon|both] [--scope <file>]`
 or ask `verify the environment-dependent findings`. The session hook selects the
 associated completed ordinary audit or the newest completed ordinary audit for
 the current application. It includes the newest linked non-actions Advantage
@@ -1128,12 +1128,12 @@ The `live-finish` command publishes `results.json`, `report.md` and any linked
 helpers under `scans/<application>/live-verifications/<run>/`.
 
 `direct` remains the default. For engine-backed verification, and for discovery
-with `/scan-live [--engine artex|antifox|both] [--scope <file>]`, follow
+with `/scan-live [--engine artex|antifox|decepticon|both] [--scope <file>]`, follow
 `.omp/main/vulnops-live-engines.md`. Discovery defaults to ARTEX and does not
 require a completed source audit. Use the prepared immutable input; never widen
-its scope. The operator's LiveScope declares exact hosts or CIDRs, protocols,
-ports and exclusions. Its default path is `context/live-scope.json`. Starting
-routes come from `context/target.json`; out-of-scope discoveries remain unexecuted.
+its scope. Derive LiveScope from `context/target.json` endpoints and optional exclusions.
+Keep explicit `--scope` and existing legacy `context/live-scope.json` permissions.
+Leave out-of-scope discoveries unexecuted. Select Decepticon explicitly.
 
 The privileged supervisor owns native task creation, the host-wide lock,
 deadline, polling, collection, cancellation and cleanup. It closes target egress

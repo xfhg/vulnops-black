@@ -39,7 +39,7 @@ class LiveVerification(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.root = Path(temp.name)
+        self.root = Path(temp.name).resolve()
         self.repo = self.root / "target/shop"
         self.repo.mkdir(parents=True)
         subprocess.run(["git", "init", "-q", self.repo], check=True)
@@ -218,6 +218,18 @@ test -z "$VULNOPS_LIVE_HOST_CARGO_HOME"
                 put(pending / name, {"run_id": pending.name, "status": "incomplete"})
         self.assertEqual(self.prepare()["sources"], [str(self.audit), str(self.adv)])
 
+    def test_engine_intake_uses_completed_audit_with_one_target_file(self):
+        for engine in ("artex", "antifox", "decepticon"):
+            with self.subTest(engine=engine), patch.dict(os.environ, {"VULNOPS_APPLICATION_NAME": ""}):
+                prepared = live.prepare(self.root, engine=engine)
+                data = json.loads(Path(prepared["input"]).read_text())
+                self.assertEqual(prepared["sources"], [str(self.audit), str(self.adv)])
+                self.assertEqual(prepared["case_count"], 3)
+                self.assertEqual(data["scope"]["targets"], [
+                    {"host": "127.0.0.1", "protocol": "tcp", "networks": ["127.0.0.1/32"], "ports": [[8080, 8080]]}])
+                self.assertEqual(data["engine"], engine)
+                self.assertFalse((self.root / "context/live-scope.json").exists())
+
     def test_empty_and_ordinary_only(self):
         bundle(self.audit, "audit")
         put(self.audit / live.SAST, [])
@@ -226,6 +238,12 @@ test -z "$VULNOPS_LIVE_HOST_CARGO_HOME"
         run = self.prepare()
         self.assertEqual(run["sources"], [str(self.audit)])
         self.assertEqual(run["case_count"], 0)
+        for engine in ("artex", "antifox", "decepticon"):
+            with patch.dict(os.environ, {"VULNOPS_APPLICATION_NAME": ""}):
+                empty = live.prepare(self.root, engine=engine)
+            self.assertEqual(empty["case_count"], 0)
+            self.assertTrue((Path(empty["output"]) / "report.md").is_file())
+            self.assertFalse((Path(empty["workspace"]) / "engine-runs.json").exists())
         self.assertIn("No environment-dependent", (Path(run["output"]) / "report.md").read_text())
         with self.assertRaisesRegex(ValueError, "linked"):
             live.prepare(self.root, self.audit, self.adv)

@@ -62,7 +62,7 @@ def scoped_process(data, host, argv, *, cwd=None, timeout=120, cancelled=lambda:
     attempted = False
     try:
         attempted = True
-        command(["docker", "create", "--name", name, "--network", NETWORK, "--label", "com.vulnops.live.probe=true",
+        command(["docker", "create", "--pull=never", "--name", name, "--network", NETWORK, "--label", "com.vulnops.live.probe=true",
                  "--label", "com.vulnops.live.run=" + data["run"], "--read-only", "--cap-drop", "ALL",
                  "--security-opt", "no-new-privileges:true", "--pids-limit", "16", "--memory", "64m", "--cpus", "0.25",
                  "--entrypoint", "/usr/bin/sleep", host.pins["artex-worker"]["image"], "infinity"])

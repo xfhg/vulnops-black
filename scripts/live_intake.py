@@ -24,7 +24,7 @@ def assert_idle(root):
         raise ValueError("finish or close this session's ordinary audit before live testing")
 
 
-def declared_endpoints(root, *, require_source=True):
+def target_config(root, *, require_source=True):
     target = (root / "target").resolve(strict=require_source)
     value = document(root, "context/target.json")
     validate_publication_schema(value, "live-target.schema.json")
@@ -38,7 +38,11 @@ def declared_endpoints(root, *, require_source=True):
             location = (target / repo).resolve()
             if repo.is_absolute() or ".." in repo.parts or not location.is_relative_to(target) or not location.is_dir():
                 raise ValueError(f"context/target.json endpoints[{i}].repo must be an existing directory within target/")
-    return value["endpoints"]
+    return value
+
+
+def declared_endpoints(root, *, require_source=True):
+    return target_config(root, require_source=require_source)["endpoints"]
 
 
 def inventory(root, *, optional=False):
@@ -53,14 +57,14 @@ def inventory(root, *, optional=False):
     return json.loads(result.stdout)
 
 
-def input_record(root, mode, engine, scope_path, declared, *, application=None, sources=None, cases=None, source_root=None, limitations=None):
+def input_record(root, mode, engine, scope_path, declared, *, target=None, application=None, sources=None, cases=None, source_root=None, limitations=None):
     root = Path(root).resolve()
     assert_idle(root)
     settings = config(root)
     engine = engine or settings["default_engine"]
     if not selected_engines(engine) and mode != "verify":
-        raise ValueError("discovery requires artex, antifox, or both")
-    scope = load_scope(root, scope_path)
+        raise ValueError("discovery requires artex, antifox, decepticon, or both")
+    scope = load_scope(root, scope_path, target=target, application=application)
     if application is not None and application != scope["application"]:
         raise ValueError("LiveScope.application differs from the selected source application: " + application)
     app = component(application or scope["application"])

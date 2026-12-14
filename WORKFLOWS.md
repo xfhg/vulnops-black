@@ -74,8 +74,10 @@ Enter `/verify-live` in OMP or start with
 `./run_local.sh "verify the environment-dependent findings"`. To select specific
 completed reports, use `/verify-live "audit directory" "Advantage directory"`.
 The default engine is `direct`. After [installing the live engines](deploy/live-engines/README.md),
-use `--engine artex|antifox|both` and `--scope <file>` to run a scoped external
-assessment. The default scope file is `context/live-scope.json`.
+enter `/verify-live --engine decepticon`, `/verify-live --engine artex` or
+`/verify-live --engine antifox`. The session finds the completed audit and
+linked Advantage investigation. The gateway check and cleanup run automatically.
+Only the direct mode described below can follow arbitrary lab routes.
 Eligible cases are ordinary and linked non-actions Advantage findings marked
 `needs_environment`, plus source-reviewed ordinary SAST cases marked
 `environment_required` that Final Verification has not already decided.
@@ -91,13 +93,14 @@ original publications.
 
 ## Live discovery
 
-Use `/scan-live --engine artex|antifox|both --scope <file>` in a prepared Linux
-OMP session. ARTEX is the default. The `LiveScope` file declares the application,
-permitted hosts or CIDRs, TCP/UDP ports, and exclusions. Existing
-`context/target.json` endpoints supply starting routes. Assets outside the
-declared scope remain unexecuted leads. A completed source audit is optional.
+Use `/scan-live --engine decepticon` in a prepared Linux OMP session. ARTEX is
+the default. A completed audit is optional. For discovery without source,
+set `application` in `context/target.json` or use the first service as its ID.
+Engine runs derive the network scope from the listed hosts, protocols and
+ports. Discovered destinations outside this scope remain unexecuted leads.
+Explicit `--scope` and existing legacy scope files still work.
 
-One host supervisor owns both REST adapters, their native persistent stores,
+One host supervisor owns all three adapters, their private stores,
 task deadlines, cancellation, and cleanup. `both` runs ARTEX and then AntiFox.
 The supervisor closes target egress before startup, recovers stale work, and
 installs the selected destination and port rules in its own nftables table.

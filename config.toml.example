@@ -68,8 +68,8 @@ linux_agent_egress = "policy_only" # enforced | policy_only
 [harness.live]
 # Explicit /scan-live and /verify-live engine runs only. The shared gateway's
 # actual URL, model, and credential belong in /etc/vulnops-live/engines.env.
-default_engine = "artex" # artex | antifox | both; /verify-live defaults to direct
-scope = "context/live-scope.json"
+default_engine = "artex" # artex | antifox | decepticon | both; /verify-live defaults to direct
+# scope = "context/live-scope.json" # Optional legacy permissions. Defaults to context/target.json.
 timeout_seconds = 1800
 min_free_disk_gib = 8
 poll_seconds = 5
