@@ -100,7 +100,7 @@ def coverage_ledger(data, results, bundle, state=None):
     if any(name.startswith("helpers/guided/") for finding in results for name in finding["scripts"]):
         raise ValueError("guided evidence cannot receive blind finding credit")
     findings = {r["id"]: r for r in results}
-    assigned, used = set(), set()
+    used = set()
     counts = dict.fromkeys((*DECISIONS, *REMAINDER), 0)
     scores = {"blind": 0, "guided": 0}
     for row in rows:
@@ -125,10 +125,9 @@ def coverage_ledger(data, results, bundle, state=None):
         used.add(rid)
         if "finding" in row:
             finding = findings.get(row["finding"])
-            if (not finding or finding["id"] in assigned or finding["outcome"] != DECISIONS[status]
+            if (not finding or finding["outcome"] != DECISIONS[status]
                     or rid not in finding["replays"] or row["url"] not in finding["response_urls"]):
                 raise ValueError("scenario differs from its blind finding")
-            assigned.add(finding["id"])
             row["pass"] = "blind"
         else:
             if not frozen:

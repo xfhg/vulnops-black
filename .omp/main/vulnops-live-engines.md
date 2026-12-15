@@ -87,7 +87,9 @@ reliable inventory, write `[]` and report incomplete coverage.
 ]
 ```
 
-Reference a reproduced blind finding and its matching receipt only once.
+Use a separate matching receipt for each effect. A single native finding can
+cover multiple operations only when each operation has its own replay in the
+blind finding. Never reuse a receipt across scenarios.
 For each remaining authorized scenario, run a separate
 `live-replay helpers/guided/<id>.py`. The first guided replay freezes the
 blind results, finding links and scenario definitions. Only status, reason and

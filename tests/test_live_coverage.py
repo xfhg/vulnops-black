@@ -103,6 +103,21 @@ class Coverage(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "blind finding credit"):
             self.ledger([row], [dict(finding, scripts=["helpers/guided/peer.py"])])
 
+    def test_one_native_finding_can_cover_two_independently_replayed_operations(self):
+        helper = "helpers/blind.py"
+        (self.work / helper).write_text("# two related operations\n")
+        urls = [self.url, self.url + "/other"]
+        rows = []
+        for i, url in enumerate(urls):
+            proof = {"outcome": "reproduced", "response_urls": [url], "observation": "peer read"}
+            rid = replay(self.data, self.host, helper, runner=lambda *_a, **_kw: (0, json.dumps(proof).encode()))["id"]
+            rows.append(dict(self.row, id=f"op-{i}", url=url, status="demonstrated", finding="LF-1", replay=rid))
+        finding = dict(id="LF-1", outcome="reproduced", response_urls=urls, scripts=[helper],
+                       replays=[row["replay"] for row in rows])
+        self.assertEqual(self.ledger(rows, [finding])["demonstrated"]["blind"], 2)
+        with self.assertRaises(ValueError):
+            self.ledger([rows[0], dict(rows[0], id="duplicate")], [finding])
+
     def test_no_scope_or_case_substitution(self):
         row = dict(self.row, url=self.url + "/other")
         self.ledger([row])
