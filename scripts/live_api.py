@@ -366,9 +366,15 @@ class Artex(Client):
 
     def create_body(self, data, profile_id):
         body = super().create_body(data, profile_id)
+        if data["mode"] == "verify":
+            body["goal"] = ("Deliver a written verification report for the requested cases. Use the native"
+                            " Write tool with a relative filename in the assigned worker directory."
+                            " Read it back there and record its location. Include evidence and limitations"
+                            " for each outcome, including negative and inconclusive results."
+                            " Only claim a vulnerability with the required proof.\n" + body["goal"])
         # The controller's task path is absent from the required worker sandbox.
-        body["goal"] += ("\nWorker shell commands run under /workspace. Use paths relative to the worker's"
-                         " current directory. /app/data/tasks exists only on the controller."
+        body["goal"] += ("\nWorker shell commands run under /workspace. Use relative paths from the current"
+                         " directory and python3 for Python. /app/data/tasks exists only on the controller."
                          " For HTTP checks use full literal URLs with the declared port so the target"
                          " gate can match the exact destination. Never request every port.")
         body.update(llm_profile_ids=[profile_id], target_gate=True, intercept_rules=intercept_rules(data["scope"]),

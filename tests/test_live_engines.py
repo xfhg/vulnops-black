@@ -716,6 +716,18 @@ class Adapters(unittest.TestCase):
         self.assertEqual(len(result), len(rows))
         self.assertTrue(all(row["claim"].endswith(" end") for row in result))
 
+    def test_artex_verification_requests_a_report_even_for_a_negative_result(self):
+        with tempfile.TemporaryDirectory() as temp:
+            data = make_data(temp, "artex")
+            client = api.Artex("http://fixture.invalid", "test")
+            self.assertNotIn("Deliver a verification report", client.create_body(data, 3)["goal"])
+            data.update(mode="verify", cases=[{"id": "audit:F-1", "claim": "Anonymous access"}])
+            body = client.create_body(data, 3)
+            for value in ("audit:F-1", "negative and inconclusive", "assigned worker directory", "python3"):
+                self.assertIn(value, body["goal"])
+            self.assertTrue(body["target_gate"])
+            self.assertEqual(body["intercept_rules"], contract.intercept_rules(data["scope"]))
+
     def test_authentication_creation_and_distinct_controls(self):
         with tempfile.TemporaryDirectory() as temp:
             data = make_data(temp)

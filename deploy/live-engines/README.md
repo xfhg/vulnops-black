@@ -71,6 +71,13 @@ The audit gateway matches concurrent responses by request ID. Native engine
 and provider limits still apply. Long runs can consume substantial model
 quota and host resources. Cancel the run if needed.
 
+ARTEX verification asks for an evidence report even when the claim is
+contradicted or unresolved. Worker shell commands use the sandbox's
+`/workspace` mount and `python3`. A native request for operator input can
+keep the task open. Check the ARTEX task for a paused worker or a request
+for review. A saved report does not establish a finding. VulnOps still
+requires independent replay.
+
 A zero `deadline_unix` in a receipt means the supervisor has no deadline.
 Existing receipts retain their original deadlines. On upgrade, VulnOps
 restores the pinned ARTEX and AntiFox worker default on stores that still
