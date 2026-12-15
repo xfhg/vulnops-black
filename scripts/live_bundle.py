@@ -1,6 +1,7 @@
 """Validate replay authority and stage immutable live-engine sidecars."""
 from __future__ import annotations
 
+from contextlib import contextmanager
 from datetime import datetime
 import hashlib
 import io
@@ -8,12 +9,22 @@ import json
 from pathlib import Path
 import re
 import zipfile
+from tempfile import TemporaryDirectory
 
 from advantage_contract import inside
-from live_contract import atomic_json, checked_json, checked_publication, digest, public_url, safe_text, url_allowed
+from live_contract import atomic_json, checked_json, checked_publication, digest, operator_files, public_url, safe_text, url_allowed
 from live_host import STATE
 from live_replay import helper_bytes
 from live_supervisor import private_records
+
+
+@contextmanager
+def publication_directory(root, out):
+    with operator_files(root):
+        inside(root, out).parent.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=out.parent) as staging:
+            yield Path(staging)
+            Path(staging).rename(out)
 
 
 def load_records(data, state=STATE):
@@ -69,12 +80,27 @@ def verify_reviews(data, results, bundle):
     by_id = {row["id"]: row for row in bundle["observations"]}
     case_results = {case: row for row in results for case in row["cases"]}
     case_replays = []
+    assigned = {}
+    used = set()
     for row in results:
-        hashes = {name: hashlib.sha256(helper_bytes(data["workspace"], name)[1]).hexdigest() for name in row["scripts"]}
-        ids = [rid for rid, replay in bundle["replays"].items()
-               if hashes.get(replay["script"]) == replay["script_sha256"] and
-               (row["outcome"] == "unresolved" or replay["result"]["outcome"] == row["outcome"])]
-        check_replays(data, bundle, ids, row["outcome"], row["scripts"], row["response_urls"])
+        urls = set(row["response_urls"])
+        ids = row.get("replays")
+        if ids is None:
+            # Legacy single-use helpers can be matched without operator bookkeeping.
+            ids = [rid for rid, replay in bundle["replays"].items()
+                   if replay["script"] in row["scripts"] and replay["result"]["outcome"] == row["outcome"]
+                   and urls.intersection(replay["result"]["response_urls"])]
+            if len(ids) > 1:
+                raise ValueError("ambiguous case evidence: specify the exact replay IDs")
+        decisive = check_replays(data, bundle, ids, row["outcome"], row["scripts"], row["response_urls"])
+        if used.intersection(ids):
+            raise ValueError("a replay cannot prove separate results, group cases sharing the same effect")
+        if row["outcome"] != "unresolved" and (decisive != ids or any(
+                not urls.intersection(bundle["replays"][rid]["result"]["response_urls"]) for rid in ids)):
+            raise ValueError("unrelated replay for this case")
+        used.update(ids)
+        for case in row["cases"]:
+            assigned[case] = set(ids)
         record = {"cases": row["cases"], "outcome": row["outcome"], "replays": ids}
         checked_publication(record, "live-engine.schema.json", "case_replay")
         case_replays.append(record)
@@ -99,6 +125,8 @@ def verify_reviews(data, results, bundle):
             row = case_results[case]
             if review["outcome"] != "unresolved" and row["outcome"] != review["outcome"]:
                 raise ValueError("engine review differs from the source case outcome")
+            if not set(review["replays"]) <= assigned[case]:
+                raise ValueError("engine review cites another case's replay")
             check_replays(data, bundle, review["replays"], review["outcome"], row["scripts"], row["response_urls"])
         if not cases and review["replays"]:
             raise ValueError("unmapped observations cannot claim accepted replays")
@@ -179,12 +207,8 @@ def collect_docx(data, bundle, host, *, cancelled=lambda: False):
                 temporary.chmod(0o600)
                 temporary.replace(saved)
             valid_docx(content)
-            attachment = {"path": "attachments/antifox-" + task + ".docx",
-                          "media_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                          "sha256": hashlib.sha256(content).hexdigest(), "engine": "antifox", "task_id": task,
-                          "finding_ids": ids, "locale": "en-US"}
-            checked_publication(attachment, "live-engine.schema.json", "attachment")
-            bundle["attachments"].append((attachment, content))
+            # ZIP structure checks cannot sanitize native content, metadata or embeds.
+            bundle["limitations"].append("AntiFox DOCX retained in private engine storage. Only sanitized evidence is published.")
         except Exception as exc:
             bundle["limitations"].append("AntiFox native report unavailable: " + safe_text(str(exc), 500))
         finally:
@@ -201,7 +225,15 @@ def metrics(data, bundle, results):
             usage[key] = usage.get(key, 0) + value
         if receipt["finished_at"] and receipt["started_at"]:
             elapsed += max(0, (datetime.fromisoformat(receipt["finished_at"]) - datetime.fromisoformat(receipt["started_at"])).total_seconds())
-    accepted = {row.get("id", "|".join(row.get("cases", []))) for row in results if row["outcome"] == "reproduced"}
+    accepted = [row for row in results if row["outcome"] == "reproduced"]
+    accepted_ids = {key for row in accepted for key in (row["cases"] if "cases" in row else [row["id"]])}
+    duplicates = 0
+    for row in results:
+        if "cases" in row:
+            observations = {r["observation_id"] for r in bundle["reviews"] if set(row["cases"]).intersection(r["cases"])}
+        else:
+            observations = row["observations"]
+        duplicates += max(0, len(observations) - 1)
     operator = {"operator_minutes": None, "baseline_operator_minutes": None, "material_findings_missed_by_direct": []}
     path = Path(data["workspace"]) / "operator-metrics.json"
     if path.is_file():
@@ -213,12 +245,12 @@ def metrics(data, bundle, results):
             if operator[key] is not None and (type(operator[key]) not in {int, float} or operator[key] < 0):
                 raise ValueError(key + " must be a nonnegative measured number")
         missed = list_of_ids(operator["material_findings_missed_by_direct"], "material findings")
-        if not set(missed) <= accepted:
+        if not set(missed) <= accepted_ids:
             raise ValueError("a finding missed by direct testing must be accepted in this run")
     reduced = operator["baseline_operator_minutes"] and operator["operator_minutes"] is not None and operator["operator_minutes"] <= operator["baseline_operator_minutes"] * 0.75
     assessed = operator["operator_minutes"] is not None and operator["baseline_operator_minutes"] is not None
     return {"accepted_findings": len(accepted), "engine_elapsed_seconds": round(elapsed, 2), "model_usage": usage,
-            "duplicate_observations": sum(max(0, len(row.get("observations", [])) - 1) for row in results),
+            "duplicate_observations": duplicates,
             "failed_reproductions": sum(row["exit_code"] != 0 or row["result"]["outcome"] != "reproduced" for row in bundle["replays"].values()),
             **operator, "pilot_result": "success" if reduced or operator["material_findings_missed_by_direct"] else "not_met" if assessed else "pending"}
 
@@ -238,12 +270,5 @@ def stage_sidecars(staged, data, bundle, results):
         dest = inside(staged / "replays", staged / relative)
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(content)
-    attached = []
-    for row, content in bundle["attachments"]:
-        dest = inside(staged, staged / row["path"])
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_bytes(content)
-        attached.append(row)
-    atomic_json(staged / "attachments.json", attached)
+    atomic_json(staged / "attachments.json", [])
     atomic_json(staged / "metrics.json", metrics(data, bundle, results))
-    return attached

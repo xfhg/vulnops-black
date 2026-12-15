@@ -118,7 +118,10 @@ def compose_document(state=STATE, pins=None, data=None):
     state = str(Path(state))
     logging = {"driver": "local", "options": {"max-size": "20m", "max-file": "3"}}
     def base(image, profile, memory):
+        # Compose can reuse a stopped dependency without DNS aliases when it
+        # replaces only the network. Bind its service hash to this migration.
         return {"image": pins[image]["image"], "platform": "linux/amd64", "profiles": [profile], "restart": "no", "pull_policy": "never",
+                "labels": {"com.vulnops.live.internal": "isolated"},
                 "logging": logging, "mem_limit": memory, "pids_limit": 512, "security_opt": ["no-new-privileges:true"]}
     def database(engine):
         result = base("postgres", engine, "512m")
@@ -160,7 +163,12 @@ def compose_document(state=STATE, pins=None, data=None):
         healthcheck={"test": ["CMD", "curl", "-fsS", "http://127.0.0.1:8787/api/health"], "interval": "5s", "timeout": "3s", "retries": 30})
     services["antifox"] = app
     doc = {"name": PROJECT, "services": services, "networks": {"artex-private": {"internal": True}, "antifox-private": {"internal": True}, "egress": {"external": True, "name": NETWORK}}}
-    return dc.add_services(doc, base, state, data)
+    doc = dc.add_services(doc, base, state, data)
+    for network in doc["networks"].values():
+        if network.get("internal"):
+            network["driver_opts"] = {"com.docker.network.bridge.gateway_mode_" + family: "isolated"
+                                      for family in ("ipv4", "ipv6")}
+    return doc
 
 
 def nft_rules(scope=None, infrastructure=(), protected=(), *, exists=False, decepticon=False):
@@ -338,6 +346,9 @@ class Host:
         self.assert_no_foreign_workers()
         self.decepticon_active = engine == "decepticon"
         self.firewall()
+        if not self.decepticon_active:
+            # Decepticon already wrote its run-specific mounts during preparation.
+            self.configure_files()
         # On a cold disk the six Decepticon services also initialize two databases.
         startup = 480 if engine == "decepticon" else 180
         self.compose("up", "-d", "--wait", "--wait-timeout", str(startup), engine, timeout=startup + 60)

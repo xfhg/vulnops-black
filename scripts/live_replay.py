@@ -13,7 +13,7 @@ import time
 from uuid import uuid4
 
 from advantage_contract import inside
-from live_contract import DEFAULT_ARTIFACT_LIMIT, atomic_json, checked_publication, digest, public_url, safe_text, url_allowed
+from live_contract import DEFAULT_ARTIFACT_LIMIT, atomic_json, checked_publication, digest, mirror_json, public_url, safe_text, url_allowed
 from live_host import NETWORK, command
 from live_supervisor import now
 
@@ -72,7 +72,7 @@ def scoped_process(data, host, argv, *, cwd=None, timeout=120, cancelled=lambda:
         if pid <= 0:
             raise RuntimeError("live probe network namespace did not start")
         host.firewall(data["scope"], dns=True)
-        env = {"PATH": os.environ.get("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin"), "LANG": "C.UTF-8",
+        env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8",
                "VULNOPS_LIVE_INPUT": data["input"]}
         # Enter the owned network while privileged, then drop to the workspace
         # owner before creating the filesystem/PID sandbox. A root user mapping
@@ -82,8 +82,13 @@ def scoped_process(data, host, argv, *, cwd=None, timeout=120, cancelled=lambda:
                     "--reuid", str(owner.st_uid), "--regid", str(owner.st_gid), "--init-groups", "--no-new-privs", "--",
                     "bwrap", "--die-with-parent", "--unshare-user", "--uid", "0", "--gid", "0", "--disable-userns",
                     "--unshare-pid", "--unshare-ipc", "--unshare-uts", "--new-session", "--cap-drop", "ALL",
-                    "--ro-bind", "/", "/", "--tmpfs", "/tmp", "--tmpfs", "/run", "--tmpfs", "/etc/vulnops-live", "--tmpfs", "/var/lib/vulnops-live",
-                    "--proc", "/proc", "--dev", "/dev", "--perms", "0444", "--ro-bind-data", str(resolver.fileno()), str(Path("/etc/resolv.conf").resolve()),
+                    "--ro-bind", "/usr", "/usr", "--tmpfs", "/tmp", "--proc", "/proc", "--dev", "/dev"]
+            for entry in ("/bin", "/sbin", "/lib", "/lib64", "/etc/ssl", "/etc/ca-certificates",
+                          "/etc/pki", "/etc/nsswitch.conf", "/etc/ld.so.cache"):
+                if Path(entry).exists():
+                    args += ["--ro-bind", entry, entry]
+            args += ["--perms", "0444", "--ro-bind-data", str(resolver.fileno()), "/etc/resolv.conf",
+                    "--ro-bind", data["input"], data["input"],
                     "--bind", str(workspace), str(workspace), "--dir", "/tmp/vulnops-live-home", "--chdir", str(cwd),
                     "--setenv", "HOME", "/tmp/vulnops-live-home", "--setenv", "TMPDIR", "/tmp", *argv]
             return bounded_process(args, env=env, timeout=timeout, cancelled=cancelled, pass_fds=(resolver.fileno(),))
@@ -156,5 +161,5 @@ def replay(data, host, name, *, cancelled=lambda: False, runner=scoped_process):
     saved_helper.write_bytes(content)
     saved_helper.chmod(0o600)
     atomic_json(host.state / "runs" / data["run"] / "replays" / (rid + ".json"), receipt)
-    atomic_json(Path(data["workspace"]) / "replays" / (rid + ".json"), receipt)
+    mirror_json(data, rid + ".json", receipt, replay=True)
     return receipt

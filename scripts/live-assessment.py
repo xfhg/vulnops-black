@@ -9,11 +9,10 @@ import os
 from pathlib import Path
 import re
 import sys
-from tempfile import TemporaryDirectory
 from urllib.parse import quote
 
 from advantage_contract import component, inside
-from live_bundle import collect_docx, discovery_reviews, stage_sidecars
+from live_bundle import collect_docx, discovery_reviews, publication_directory, stage_sidecars
 from live_contract import ROOT, atomic_json, checked_json, checked_publication, digest, public_url, safe_text, url_allowed
 from live_intake import target_config, input_record, inventory, prepared_reply
 from live_replay import helper_bytes
@@ -106,25 +105,21 @@ def finish(root, run, bundle, *, host=None, cancelled=lambda: False):
         lines += ["- [" + prose(rid) + "](replays/" + quote(rid) + ".json)" for rid in row["replays"]]
     if limitations:
         lines += ["", "## Limitations", "", *["- " + prose(text) for text in dict.fromkeys(limitations)]]
-    out.parent.mkdir(parents=True, exist_ok=True)
-    with TemporaryDirectory(dir=out.parent) as temp:
-        staged = Path(temp)
+    with publication_directory(root, out) as staged:
         for name in sorted(helpers):
             path, content = helper_bytes(workspace, name)
             dest = inside(staged, staged / name)
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(content)
             dest.chmod(path.stat().st_mode & 0o777)
-        attachments = stage_sidecars(staged, data, bundle, results)
-        lines += ["", *["- [AntiFox native report](" + quote(row["path"]) + ")" for row in attachments]] if attachments else []
+        stage_sidecars(staged, data, bundle, results)
         result = {"schema_version": "2.0", "execution_kind": "live-assessment", "publication_status": "complete", "application": data["application"],
                   "run": run, "engine": data["engine"], "scope_sha256": data["scope"]["sha256"], "findings": results,
-                  "attachments": attachments, "limitations": list(dict.fromkeys(limitations))}
+                  "attachments": [], "limitations": list(dict.fromkeys(limitations))}
         encoded = atomic_json(staged / "results.json", result)
         leads = source_leads(data, results, bundle, hashlib.sha256(encoded).hexdigest())
         atomic_json(staged / "source-review-leads.json", leads)
         (staged / "report.md").write_text("\n".join(lines) + "\n")
-        staged.rename(out)
     log_publication("live", run, "report", str(out / "results.json"))
     return out / "report.md"
 

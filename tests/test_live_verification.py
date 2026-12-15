@@ -240,6 +240,25 @@ test -z "$VULNOPS_LIVE_HOST_CARGO_HOME"
                 with self.assertRaisesRegex(ValueError, "not eligible"):
                     live.prepare(self.root, engine=engine, case_id="sast:closed")
 
+    def test_direct_enforces_target_identity_and_exclusions(self):
+        endpoint = {"url": self.url, "repo": "shop"}
+        put(self.config, {"application": "wrong", "endpoints": [endpoint]})
+        with self.assertRaisesRegex(ValueError, "application differs"):
+            self.prepare()
+        deny = {"host": "127.0.0.1", "protocol": "tcp", "ports": [8080]}
+        put(self.config, {"endpoints": [endpoint], "exclusions": [deny]})
+        with self.assertRaisesRegex(ValueError, "no starting route"):
+            self.prepare()
+        allowed = {**endpoint, "url": "http://127.0.0.1:8081/ok"}
+        put(self.config, {"endpoints": [endpoint, allowed], "exclusions": [deny]})
+        run = self.prepare()
+        self.assertTrue(run["scoped"])
+        self.assertEqual(json.loads(Path(run["input"]).read_text())["endpoints"], [allowed])
+        put(self.config, {"endpoints": [endpoint]})
+        put(self.config.with_name("live-scope.json"), {"application": "shop", "targets": [{**deny, "ports": [8081]}]})
+        with self.assertRaisesRegex(ValueError, "no starting route"):
+            self.prepare()
+
     def test_empty_and_ordinary_only(self):
         bundle(self.audit, "audit")
         put(self.audit / live.SAST, [])
@@ -248,8 +267,9 @@ test -z "$VULNOPS_LIVE_HOST_CARGO_HOME"
         run = self.prepare()
         self.assertEqual(run["sources"], [str(self.audit)])
         self.assertEqual(run["case_count"], 0)
-        for engine in ("artex", "antifox", "decepticon"):
-            with patch.dict(os.environ, {"VULNOPS_APPLICATION_NAME": ""}):
+        put(self.config, {"endpoints": [{"service": "shop", "url": "https://offline.invalid/"}]})
+        for engine in ("artex", "antifox", "decepticon", "both"):
+            with patch.dict(os.environ, {"VULNOPS_APPLICATION_NAME": ""}), patch("socket.getaddrinfo", side_effect=AssertionError):
                 empty = live.prepare(self.root, engine=engine)
             self.assertEqual(empty["case_count"], 0)
             self.assertTrue((Path(empty["output"]) / "report.md").is_file())

@@ -9,7 +9,6 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-from tempfile import TemporaryDirectory
 from urllib.parse import quote, unquote, urlsplit
 from uuid import uuid4
 
@@ -19,7 +18,7 @@ from dossier_contract import dossier_hash, validate_publication_schema
 from remediation_common import atomic_json
 from report_bundle import artifact_value, document, publication_identity, read_publication
 from live_intake import target_config, declared_endpoints, input_record, prepared_reply
-from live_contract import selected_engines
+from live_contract import scope_file, selected_engines
 
 ROOT = Path(__file__).resolve().parents[1]
 SAST = "sast/verified-findings.json"
@@ -163,6 +162,8 @@ def prepare(root, audit_path=None, advantage_path=None, *, engine="direct", scop
         args += ["--application-name", os.environ["VULNOPS_APPLICATION_NAME"]]
     inventory = json.loads(subprocess.check_output(args, text=True))
     app = component(inventory["application_id"])
+    if target.get("application", app) != app:
+        raise ValueError("context/target.json application differs from the selected audit")
     app_root = inside(root, root / "scans" / app)
     audit_path = audit_path or discover(app_root / "runs", "audit")
     if not audit_path:
@@ -184,13 +185,10 @@ def prepare(root, audit_path=None, advantage_path=None, *, engine="direct", scop
         if not cases:
             raise ValueError("requested case is not eligible in the selected audit and investigation")
         limitations.append("This verification covers only the requested case.")
-    if engine != "direct" or scope_path:
+    # Empty audits use the ordinary publisher without resolving a single host.
+    if cases and (engine != "direct" or target.get("exclusions") or scope_file(root, scope_path)):
         data = input_record(root, "verify", engine, scope_path, declared, target=target, application=app, sources=sources, cases=cases,
                             source_root=inventory["source_root"], limitations=limitations)
-        if not cases:
-            atomic_json(Path(data["workspace"]) / "results.json", [])
-            bundle = {"receipts": [], "observations": [], "replays": {}, "reviews": [], "attachments": [], "limitations": []}
-            finish(root, data["run"], bundle=bundle)
         return prepared_reply(data)
     run = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ-") + uuid4().hex[:12]
     output = inside(root, app_root / "live-verifications" / run)
@@ -251,7 +249,12 @@ def finish(root, run, *, bundle=None, host=None, cancelled=lambda: False):
         row.setdefault("scripts", [])
         explicit_endpoints = "endpoints" in row
         row.setdefault("endpoints", [])
-        if set(row) != {"cases", "endpoints", "response_urls", "attack_path", "observation", "outcome", "scripts"}:
+        allowed = {"cases", "endpoints", "response_urls", "attack_path", "observation", "outcome", "scripts"}
+        if data.get("scope") and "replays" in row:
+            from live_bundle import list_of_ids
+            list_of_ids(row["replays"], "replays")
+            allowed.add("replays")
+        if set(row) != allowed:
             raise ValueError("unexpected or missing fields in live result")
         ids, used, responses, helpers = (row[key] for key in ("cases", "endpoints", "response_urls", "scripts"))
         if not all(isinstance(group, list) and all(isinstance(item, str) for item in group)
@@ -298,9 +301,8 @@ def finish(root, run, *, bundle=None, host=None, cancelled=lambda: False):
         if host:
             collect_docx(data, bundle, host, cancelled=cancelled)
         data["limitations"] = [*data["limitations"], *bundle["limitations"], *(text for receipt in bundle["receipts"] for text in receipt["limitations"])]
-    out.parent.mkdir(parents=True, exist_ok=True)
-    with TemporaryDirectory(dir=out.parent) as staging:
-        staged = Path(staging)
+    from live_bundle import publication_directory
+    with publication_directory(root, out) as staged:
         for rel in attachments:
             helper = inside(workspace, workspace / rel)
             if not helper.is_file():
@@ -319,12 +321,10 @@ def finish(root, run, *, bundle=None, host=None, cancelled=lambda: False):
                                             "results": results, "limitations": data["limitations"]})
         if bundle is not None:
             from live_bundle import stage_sidecars
-            attached = stage_sidecars(staged, data, bundle, results)
+            stage_sidecars(staged, data, bundle, results)
             lines.extend(["", "Engine evidence: [receipts](engine-runs.json), [observations](observations.json), [reviews](engine-reviews.json), [case replays](case-replays.json), [metrics](metrics.json)."])
-            lines.extend("- [AntiFox native report](" + quote(item["path"]) + ")" for item in attached)
             lines.extend(["", *map(prose, data["limitations"])])
         (staged / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
-        staged.rename(out)
     return out / "report.md"
 
 

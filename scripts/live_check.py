@@ -37,7 +37,7 @@ def check(root, scope_path=None):
     assert_idle(root)
     target = target_config(root, require_source=False)
     source = inventory(root, optional=True)
-    scope = load_scope(root, scope_path, target=target, application=source["application_id"] if source else None)
+    scope = None
     success = True
     for index, endpoint in enumerate(target["endpoints"], 1):
         url = endpoint["url"]
@@ -46,6 +46,9 @@ def check(root, scope_path=None):
             print(label, "skipped (HTTP or HTTPS only)", flush=True)
             success = False
             continue
+        if scope is None:
+            scope = load_scope(root, scope_path, target=target, application=source["application_id"] if source else None,
+                               check_only=True)
         pins = allowed_addresses(scope, url)
         if not pins:
             print(label, "blocked by scope or unresolved", flush=True)

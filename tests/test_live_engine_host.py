@@ -18,6 +18,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from live_contract import compile_scope, config
 from live_host import Host, command
 from live_replay import scoped_process
+from live_bundle import publication_directory
 from live_supervisor import ownership, recover_orphans
 
 
@@ -56,6 +57,16 @@ class LiveEngineHost(unittest.TestCase):
             os.chown(directory, owner.st_uid, owner.st_gid)
             directory.chmod(0o700)
         try:
+            sentinel = working / "operator-private"
+            sentinel.write_text("test-only")
+            os.chown(sentinel, owner.st_uid, owner.st_gid)
+            sentinel.chmod(0o600)
+            published = working / "reports" / "first"
+            with publication_directory(ROOT, published) as stage:
+                (stage / "report.md").write_text("ok")
+            for path in (published.parent, published, published / "report.md"):
+                self.assertEqual(path.stat().st_uid, owner.st_uid)
+            self.assertEqual(os.geteuid(), 0)
             ports = [server.server_address[1] for server in listeners]
             scope = compile_scope({"application": "vulnops-transport-check", "targets": [{"host": address, "protocol": "tcp", "ports": ports[:2]}],
                                    "exclusions": [{"host": address, "protocol": "tcp", "ports": [ports[1]]}]})
@@ -79,7 +90,9 @@ for url in urls[1:]:
         pass
     else:
         raise AssertionError('undeclared or excluded listener was reachable')
-for name in ['/etc/vulnops-live/engines.env', '/var/lib/vulnops-live/compose.json']:
+assert os.path.isfile(os.environ["VULNOPS_LIVE_INPUT"])
+assert not os.path.exists(%r)
+for name in ['/etc/vulnops-live/engines.env', '/var/lib/vulnops-live/compose.json', %r]:
     try:
         open(name, 'rb')
     except (FileNotFoundError, PermissionError):
@@ -96,7 +109,8 @@ with open('/proc/self/status') as status:
     caps = next(line.split()[1] for line in status if line.startswith('CapEff:'))
 assert int(caps, 16) == 0
 print(json.dumps({'allowed': True, 'excluded': True, 'undeclared': True, 'private_state_hidden': True, 'capabilities': 0}))
-""" % ([f"http://{address}:{port}/" for port in ports], str(ROOT / ".harness/scope-transport-write-denied")))
+""" % ([f"http://{address}:{port}/" for port in ports], str(ROOT / ".harness"), str(sentinel),
+       str(ROOT / ".harness/scope-transport-write-denied")))
             with ownership(data, recover=lambda previous: recover_orphans(host, previous), lease_seconds=120):
                 code, output = scoped_process(data, host, ["python3", str(helper)], timeout=30)
             self.assertEqual(code, 0, output.decode(errors="replace"))

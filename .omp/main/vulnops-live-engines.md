@@ -29,10 +29,13 @@ Run it through `live-replay helpers/check.py` (Python),
 the exact executed bytes, scope, exit code and sanitized result. Use the returned
 `RP-...` identity in the result. A failed, missing, or inconclusive replay leaves
 the observation unresolved. An engine's own confirmation is not an independent
-replay. Use environment or private file references for test credentials; do not
-put credential values in helpers or published observations.
+replay. The sandbox exposes system tools, the prepared input and this workspace.
+It cannot read the audit login. Leave cases unresolved if required test access
+is missing. Never put credentials in helpers or published observations.
 
-For `mode: verify`, keep the existing `results.json` case contract. Also write
+For `mode: verify`, add a `replays` array of the exact receipt IDs to each decisive
+`results.json` row. Use distinct receipts for distinct effects. Group cases only
+when the same test proves the same effect. Also write
 `engine-reviews.json` as an array:
 
 ```json
@@ -67,6 +70,6 @@ failed reproductions automatically.
 
 Finish with literal `live-finish`. Publication validates the independent replay
 receipts, requests the AntiFox English DOCX for accepted AntiFox node IDs only,
-and writes the immutable linked bundle. It skips DOCX generation when no
+and keeps that native document private. The linked bundle contains sanitized evidence. It skips DOCX generation when no
 AntiFox finding was accepted. Return the report path, accepted outcomes, engine
 failures, and material limitations.

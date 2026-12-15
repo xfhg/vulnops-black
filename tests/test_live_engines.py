@@ -293,6 +293,20 @@ class FakeHost:
 
 
 class ScopeAndDeployment(unittest.TestCase):
+    def test_partial_exclusions_and_internal_bridges(self):
+        target = {"host": "192.0.2.10", "ports": [443, 8443], "protocol": "tcp"}
+        scope = contract.compile_scope({"application": "shop", "targets": [target],
+                                        "exclusions": [{**target, "ports": [8443]}, {**target, "protocol": "udp"}]})
+        self.assertTrue(contract.url_allowed(scope, "https://192.0.2.10"))
+        self.assertFalse(contract.url_allowed(scope, "https://192.0.2.10:8443"))
+        self.assertEqual(dc.roe({"scope": scope, "run": "test"})["machine_enforcement"],
+                         {"in_scope": ["192.0.2.10"], "out_of_scope": []})
+        self.assertEqual({r["action"] for r in contract.intercept_rules(scope)}, {"allow"})
+        nets = host_module.compose_document()["networks"]
+        for name in ("artex-private", "antifox-private", "dc-core", "dc-sandbox"):
+            for family in ("ipv4", "ipv6"):
+                self.assertEqual(nets[name]["driver_opts"]["com.docker.network.bridge.gateway_mode_" + family], "isolated")
+
     def test_scope_is_canonical_pins_dns_and_excludes_first(self):
         calls = []
         def resolver(host):
@@ -399,6 +413,8 @@ class ScopeAndDeployment(unittest.TestCase):
         self.assertEqual(doc["services"]["artex"]["environment"]["ARTEX_TASK_BUDGET_TOKENS"], "200000")
         for name in ("artex-db", "antifox-db", "artex-runner"):
             self.assertNotIn("ports", doc["services"][name])
+        for service in doc["services"].values():
+            self.assertEqual(service["labels"]["com.vulnops.live.internal"], "isolated")
         self.assertTrue(doc["networks"]["artex-private"]["internal"])
         self.assertEqual(doc["services"]["antifox"]["environment"]["NPM_CONFIG_OFFLINE"], "true")
 
@@ -487,6 +503,31 @@ class AuditGateway(unittest.TestCase):
 
 
 class Adapters(unittest.TestCase):
+    def test_native_ids_must_match_and_secrets_never_reach_observations(self):
+        for engine, field in (("artex", "finding_id"), ("antifox", "node_id")):
+            with self.subTest(engine=engine), server(engine) as service, tempfile.TemporaryDirectory() as temp:
+                data = make_data(temp, engine)
+                client = service.client()
+                client.authenticate()
+                tid = service.task["id"]
+                detail = service.data["detail"]
+                finding = detail.get("finding", detail)
+                secret = {"password": "unpublished pass", "nested": [{"access_token": "fixture-marker"}]}
+                finding["report"] = json.dumps(secret)
+                detail["reproduction"] = {"steps": [{"request": secret, "response": "HTTP 200\n" + json.dumps(secret)}]}
+                rows = client.collect(tid)
+                self.assertEqual(len(rows), 1)
+                supervisor.publish_engine_records(data, [], rows)
+                text = (Path(data["workspace"]) / "observations.json").read_text()
+                self.assertIn("<redacted>", text)
+                for marker in ("unpublished", "fixture-marker"):
+                    self.assertNotIn(marker, text)
+                for record, key in ((detail, "task_id"), (finding, field), (service.data["traffic"], "task_id")):
+                    with patch.dict(record, {key: "999"}):
+                        self.assertEqual(client.collect(tid), [])
+                service.data["findings"][0].pop(field)
+                self.assertEqual(client.collect(tid), [])
+
     def test_artex_scoped_target_request(self):
         with tempfile.TemporaryDirectory() as temp, server("artex") as service:
             data = make_data(temp, engine="artex")
@@ -644,6 +685,31 @@ class Adapters(unittest.TestCase):
 
 
 class Supervisor(unittest.TestCase):
+    def test_poll_cannot_complete_after_timeout_or_cancel(self):
+        for cancel, status in ((True, "cancelled"), (False, "timeout")):
+            with self.subTest(status=status), tempfile.TemporaryDirectory() as temp:
+                data = make_data(temp, "artex")
+                host, clock = FakeHost(temp, data), Clock()
+                client = host.clients["artex"]
+                poll = client.task
+                def slow(tid):
+                    self.assertEqual(client.request_budget(), 2)
+                    clock.sleep(4)
+                    return poll(tid)
+                client.task = slow
+                supervisor.execute(data, host, monotonic=clock.monotonic, wall_time=clock.wall, sleep=clock.sleep,
+                                   cancelled=lambda: cancel and clock.value >= 1)
+                row = supervisor.private_records(data, host.state)[0][0]
+                self.assertEqual((row["status"], row["cleanup"]), (status, "complete"))
+                self.assertTrue(row["usage"])
+
+    def test_idle_watchdog_does_not_take_the_engine_lock(self):
+        cli = program("live-engines")
+        with patch.object(cli, "STATE", self.host.state), patch.object(cli, "Host", return_value=self.host), \
+                patch.object(cli, "ownership", side_effect=AssertionError), patch("os.geteuid", return_value=0), \
+                patch("platform.system", return_value="Linux"), patch("platform.machine", return_value="x86_64"), patch("signal.signal"):
+            self.assertEqual(cli.main(["recover", "--watchdog"]), 0)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -812,6 +878,51 @@ class Supervisor(unittest.TestCase):
 
 
 class ReplayPublication(unittest.TestCase):
+    def test_workspace_mirrors_never_follow_links(self):
+        with tempfile.TemporaryDirectory() as temp:
+            data = make_data(temp)
+            workspace = Path(data["workspace"])
+            outside = Path(temp) / "outside"
+            outside.mkdir()
+            sentinel = outside / "sentinel"
+            sentinel.write_text("unchanged")
+            (workspace / "replays").symlink_to(outside, target_is_directory=True)
+            with self.assertRaises(OSError):
+                contract.mirror_json(data, "example.json", {}, replay=True)
+            self.assertFalse((outside / "example.json").exists())
+            with self.assertRaises(ValueError):
+                contract.mirror_json(data, str(sentinel), {})
+            (workspace / f".observations.json.{os.getpid()}.tmp").symlink_to(sentinel)
+            (workspace / "observations.json").symlink_to(sentinel)
+            supervisor.publish_engine_records(data, [], [])
+            self.assertFalse((workspace / "observations.json").is_symlink())
+            self.assertEqual(sentinel.read_text(), "unchanged")
+
+    def test_reused_helper_case_binding_and_grouped_metrics(self):
+        with tempfile.TemporaryDirectory() as temp:
+            data = make_data(temp)
+            work = Path(data["workspace"])
+            script = "helpers/control.py"
+            (work / "helpers").mkdir()
+            (work / script).write_text("print(1)")
+            records = {"observations": [], "replays": {}, "receipts": [], "reviews": []}
+            results = []
+            for i in ("1", "2"):
+                rid = "RP-" + i * 16
+                url = "https://192.0.2.10/" + i
+                records["replays"][rid] = {"script": script, "script_sha256": hashlib.sha256(b"print(1)").hexdigest(),
+                    "exit_code": 0, "limitation": "", "result": {"outcome": "reproduced", "response_urls": [url]}}
+                results.append({"cases": ["audit:F-00" + i], "outcome": "reproduced", "scripts": [script], "response_urls": [url]})
+            bundle.verify_reviews(data, results, records)
+            self.assertEqual([r["replays"] for r in records["case_replays"]], [[rid] for rid in records["replays"]])
+            with self.assertRaisesRegex(ValueError, "separate results"):
+                bundle.verify_reviews(data, [results[0], {**results[0], "cases": ["audit:F-002"]}], records)
+            results[0]["cases"].append("advantage:AF-001")
+            records["reviews"] = [{"observation_id": oid, "cases": ["audit:F-001"]} for oid in ("artex:7:19", "antifox:8:41")]
+            put(work / "operator-metrics.json", {"material_findings_missed_by_direct": ["audit:F-001"]})
+            metrics = bundle.metrics(data, records, results)
+            self.assertEqual((metrics["accepted_findings"], metrics["duplicate_observations"]), (2, 1))
+
     def test_scoped_verification_requires_replay_without_engine_findings(self):
         with tempfile.TemporaryDirectory() as temp:
             data = make_data(temp, engine="direct"); data["mode"] = "verify"
@@ -860,11 +971,21 @@ class ReplayPublication(unittest.TestCase):
             put(workspace / "results.json", [row])
             service.task["name"] = "vulnops-" + data["run"] + "-antifox"
             native = service.client(); native.authenticate()
+            # Native ZIP text can contain credentials that cannot be published.
+            raw = io.BytesIO(service.docx)
+            with zipfile.ZipFile(raw, "a") as doc:
+                doc.writestr("word/comments.xml", "<comment>Authorization: Bearer synthetic-marker</comment>")
+            service.docx = raw.getvalue()
             host.start = lambda engine: native if engine == "antifox" else self.fail("unexpected report engine")
             result = assessment.finish(Path(data["harness_root"]), data["run"], bundle.load_records(data, host.state), host=host)
             published = json.loads(result.with_name("results.json").read_text())
-            self.assertEqual(published["attachments"][0]["finding_ids"], ["41"])
-            self.assertEqual(hashlib.sha256((result.parent / published["attachments"][0]["path"]).read_bytes()).hexdigest(), published["attachments"][0]["sha256"])
+            self.assertEqual(published["attachments"], [])
+            self.assertFalse(list(result.parent.rglob("*.docx")))
+            private = list((host.state / "runs" / data["run"]).glob("antifox-*.docx"))
+            self.assertEqual(len(private), 1)
+            self.assertEqual(private[0].stat().st_mode & 0o777, 0o600)
+            self.assertEqual(private[0].read_bytes(), service.docx)
+            self.assertEqual(next(req[2]["finding_ids"] for req in service.requests if req[1] == "/api/report/generate"), ["41"])
             with self.assertRaisesRegex(ValueError, "already exists"):
                 assessment.finish(Path(data["harness_root"]), data["run"], records)
             self.assertEqual(json.loads(result.with_name("metrics.json").read_text())["pilot_result"], "pending")

@@ -1,6 +1,7 @@
 """Shared, deterministic contracts for explicitly requested live engines."""
 from __future__ import annotations
 
+from contextlib import contextmanager
 import hashlib
 import importlib.util
 import ipaddress
@@ -10,6 +11,7 @@ from pathlib import Path
 import re
 import socket
 import tomllib
+from uuid import uuid4
 from urllib.parse import urlsplit, urlunsplit
 
 from artifact_policy import DEFAULT_ARTIFACT_LIMIT, publication_content_error
@@ -31,9 +33,32 @@ def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()
 
 
+_SENSITIVE = re.compile(r"(?:password|passwd|secret|api[_-]?key|token|authorization|cookie|credentials?)$", re.I)
+_EMBEDDED = re.compile(r"""(?i)(?:password|passwd|secret|api[_-]?key|token|authorization|cookie|credentials?)["']\s*:""")
+
+
+def _sanitized(value):
+    if isinstance(value, dict):
+        return {key: "<redacted>" if _SENSITIVE.search(key) else _sanitized(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_sanitized(item) for item in value]
+    if isinstance(value, str):
+        if value.lstrip().startswith(("{", "[")):
+            try:
+                return _sanitized(json.loads(value))
+            except json.JSONDecodeError:
+                pass
+        # A partial JSON document or mixed HTTP transcript cannot be safely split.
+        if _EMBEDDED.search(value.replace('\\"', '"')):
+            return "<redacted>"
+        return _redactor.redact(value)
+    return value
+
+
 def safe_text(value, limit=12000):
+    value = _sanitized(value)
     text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, sort_keys=True)
-    return _redactor.redact(text[:limit]).replace("\x00", "")
+    return text.replace("\x00", "")[:limit]
 
 
 def checked_json(path, limit=DEFAULT_ARTIFACT_LIMIT):
@@ -41,6 +66,67 @@ def checked_json(path, limit=DEFAULT_ARTIFACT_LIMIT):
     if not path.is_file() or path.is_symlink() or path.stat().st_size > limit:
         raise ValueError(f"missing, unsafe, or oversized live artifact: {path.name}")
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+@contextmanager
+def operator_files(root):
+    """Only private engine state needs privilege. The supervisor is single-threaded."""
+    if os.geteuid() != 0:
+        yield
+        return
+    owner = (Path(root) / "work").stat()
+    if owner.st_uid == 0:
+        if Path(root) == ROOT:
+            raise ValueError("the audit operator must own work/")
+        yield
+        return
+    if int(os.environ.get("SUDO_UID", "0")) not in (0, owner.st_uid):
+        raise ValueError("live operator identity mismatch")
+    gid, groups = os.getegid(), os.getgroups()
+    try:
+        os.setgroups([])
+        os.setegid(owner.st_gid)
+        os.seteuid(owner.st_uid)
+        yield
+    finally:
+        os.seteuid(0)
+        os.setegid(gid)
+        os.setgroups(groups)
+
+
+def mirror_json(data, name, value, *, replay=False):
+    """Anchor writable mirrors to the probe directory, including across renames."""
+    if Path(name).name != name or name in {"", ".", ".."}:
+        raise ValueError("invalid mirror filename")
+    error = publication_content_error(value)
+    if error:
+        raise ValueError(error)
+    flags = os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY
+    with operator_files(data["harness_root"]):
+        directory = os.open(data["workspace"], flags)
+        try:
+            if replay:
+                try:
+                    os.mkdir("replays", 0o700, dir_fd=directory)
+                except FileExistsError:
+                    pass
+                child = os.open("replays", flags, dir_fd=directory)
+                os.close(directory)
+                directory = child
+            temp = "." + uuid4().hex + ".tmp"
+            fd = os.open(temp, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600, dir_fd=directory)
+            try:
+                with os.fdopen(fd, "w") as stream:
+                    json.dump(value, stream, sort_keys=True, indent=2)
+                    stream.write("\n")
+                os.replace(temp, name, src_dir_fd=directory, dst_dir_fd=directory)
+            finally:
+                try:
+                    os.unlink(temp, dir_fd=directory)
+                except FileNotFoundError:
+                    pass
+        finally:
+            os.close(directory)
 
 
 def config(root=ROOT, values=None):
@@ -99,7 +185,7 @@ def port_ranges(ports):
     return sorted({tuple(pair) for pair in ranges})
 
 
-def compile_scope(value, resolver=resolve):
+def compile_scope(value, resolver=resolve, *, check_only=False):
     validate_publication_schema(value, "live-scope.schema.json")
     out = {"schema_version": "2.0", "application": value["application"], "targets": [], "exclusions": []}
     resolved = {}
@@ -109,9 +195,16 @@ def compile_scope(value, resolver=resolve):
             if "host" in item:
                 row["host"] = host_name(item["host"])
                 if row["host"] not in resolved:
-                    resolved[row["host"]] = resolver(row["host"])
+                    try:
+                        resolved[row["host"]] = resolver(row["host"])
+                    except socket.gaierror:
+                        if not check_only or group == "exclusions":
+                            raise
+                        resolved[row["host"]] = []
                 addresses = resolved[row["host"]]
                 if not addresses:
+                    if check_only and group == "targets":
+                        continue
                     raise ValueError(f"scope host has no addresses: {row['host']}")
                 row["networks"] = sorted({str(ipaddress.ip_network(str(ipaddress.ip_address(x)), strict=False)) for x in addresses})
             else:
@@ -122,26 +215,35 @@ def compile_scope(value, resolver=resolve):
     return out
 
 
-def load_scope(root=ROOT, path=None, *, target=None, application=None):
-    """Keep legacy scopes authoritative. Derive a narrow allowlist for new setups."""
+def scope_file(root, path=None):
     raw = Path(path or config(root)["scope"])
     if not raw.is_absolute():
         raw = Path(root) / raw
+    if path or raw != Path(root) / DEFAULTS["scope"] or raw.exists() or raw.is_symlink():
+        return raw
+    return None
+
+
+def load_scope(root=ROOT, path=None, *, target=None, application=None, check_only=False):
+    """Keep legacy scopes authoritative. Derive a narrow allowlist for new setups."""
+    raw = scope_file(root, path)
     target = target or {}
     name = target.get("application")
     if application and name and name != application:
         raise ValueError("context/target.json application differs from the selected audit")
-    if path or raw != Path(root) / DEFAULTS["scope"] or raw.exists() or raw.is_symlink() or not target:
-        value = checked_json(raw)
-        if name and value.get("application") != name:
+    if raw or not target:
+        value = checked_json(raw or Path(root) / DEFAULTS["scope"])
+        if (name or application) and value.get("application") != (name or application):
             raise ValueError("target and legacy scope applications differ")
         if "exclusions" in target:
             value.setdefault("exclusions", []).extend(target["exclusions"])
-        return compile_scope(value)
+        return compile_scope(value, check_only=check_only)
     routes = target["endpoints"]
     allow = []
     for endpoint in routes:
         p = urlsplit(endpoint["url"])
+        if check_only and p.scheme not in {"http", "https"}:
+            continue
         protocol, port = transport(p)
         if not port:
             raise ValueError("supply a port for " + p.scheme + " in context/target.json")
@@ -149,7 +251,7 @@ def load_scope(root=ROOT, path=None, *, target=None, application=None):
         if entry not in allow:
             allow.append(entry)
     return compile_scope({"application": application or name or routes[0].get("service"),
-                          "targets": allow, "exclusions": target.get("exclusions", [])})
+                          "targets": allow, "exclusions": target.get("exclusions", [])}, check_only=check_only)
 
 
 def scope_endpoints(scope, endpoints):
@@ -232,10 +334,33 @@ def url_allowed(scope, raw, resolver=resolve):
     return bool(allowed_addresses(scope, raw, resolver))
 
 
+def native_scope(scope):
+    """Native lists have no ports. Leave partial denials to the host firewall."""
+    def covers(deny, target):
+        return deny["protocol"] == target["protocol"] and all(
+            any(lo <= a and b <= hi for lo, hi in deny["ports"]) for a, b in target["ports"])
+
+    targets = []
+    partial = set()
+    for row in scope["targets"]:
+        networks = list(map(ipaddress.ip_network, row["networks"]))
+        for i, deny in enumerate(scope["exclusions"]):
+            blocked = list(map(ipaddress.ip_network, deny["networks"]))
+            if covers(deny, row):
+                if all(any(n.version == b.version and n.subnet_of(b) for b in blocked) for n in networks):
+                    break
+            elif any(n.version == b.version and n.overlaps(b) for n in networks for b in blocked):
+                partial.add(i)
+        else:
+            targets.append(row)
+    return {"targets": targets, "exclusions": [r for i, r in enumerate(scope["exclusions"]) if i not in partial]}
+
+
 def intercept_rules(scope):
     rules = []
+    native = native_scope(scope)
     for group, action in (("exclusions", "block"), ("targets", "allow")):
-        for row in scope[group]:
+        for row in native[group]:
             if "host" in row:
                 try:
                     ipaddress.ip_address(row["host"])

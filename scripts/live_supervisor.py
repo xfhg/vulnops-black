@@ -12,6 +12,7 @@ import time
 
 from advantage_contract import component, inside
 from live_contract import ENGINES, ROOT, atomic_json, checked_json, checked_publication, config, digest, locks, safe_text, selected_engines, url_allowed, validate_compiled
+from live_contract import mirror_json
 from live_host import STATE
 from workflow_log import transition
 
@@ -216,9 +217,8 @@ def publish_engine_records(data, receipts, observations):
         checked_publication(row, "live-engine.schema.json", "receipt")
     for row in observations:
         checked_publication(row, "live-engine.schema.json", "observation")
-    workspace = Path(data["workspace"])
-    atomic_json(workspace / "engine-runs.json", {"schema_version": "2.0", "run": data["run"], "scope_sha256": data["scope"]["sha256"], "receipts": receipts})
-    atomic_json(workspace / "observations.json", observations)
+    mirror_json(data, "engine-runs.json", {"schema_version": "2.0", "run": data["run"], "scope_sha256": data["scope"]["sha256"], "receipts": receipts})
+    mirror_json(data, "observations.json", observations)
 
 
 def execute(data, host, *, cancelled=lambda: False, monotonic=time.monotonic, wall_time=time.time, sleep=time.sleep):
@@ -267,6 +267,17 @@ def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
                 continue
         atomic_json(receipt_path, receipt)
         client, rows = None, saved
+        closed = False
+        deadline = monotonic() + max(0, receipt["deadline_unix"] - wall_time())
+
+        def remaining():
+            if cancelled():
+                raise InterruptedError("live task cancelled")
+            seconds = deadline - monotonic()
+            if seconds <= 0:
+                raise TimeoutError("live task deadline exceeded")
+            return seconds
+
         try:
             host.disk_check(data["live_config"]["min_free_disk_gib"])
             if engine == "decepticon":
@@ -279,7 +290,6 @@ def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
                 raise ValueError("multiple engine tasks claim one VulnOps run")
             if receipt["task_id"] and (not tasks or str(tasks[0]["id"]) != receipt["task_id"]):
                 raise ValueError("stored task identity no longer matches the engine")
-            deadline = monotonic() + max(0, receipt["deadline_unix"] - wall_time())
             expired = monotonic() >= deadline
             if tasks:
                 receipt["task_id"] = str(tasks[0]["id"])
@@ -288,7 +298,9 @@ def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
             if cancelled() or expired:
                 receipt["status"] = "cancelled" if cancelled() else "timeout"
             else:
+                client.request_budget = remaining
                 host.firewall(data["scope"], provider=True)
+                remaining()
                 if tasks:
                     if tasks[0].get("status") not in TERMINAL:
                         client.control(receipt["task_id"], "resume")
@@ -312,7 +324,9 @@ def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
                     break
                 if engine == "artex":
                     client.pin_declared_targets(receipt["task_id"], data)
+                    remaining()
                 task = client.task(receipt["task_id"])
+                remaining()
                 status = task.get("status")
                 if status in TERMINAL:
                     receipt["status"] = terminal_status(status)
@@ -326,18 +340,16 @@ def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
                 delay = 1 if monotonic() < fingerprint_until else data["live_config"]["poll_seconds"]
                 sleep(min(delay, max(0, deadline - monotonic())))
             host.firewall()
+            closed = True
+            client.request_budget = None
             if receipt["task_id"]:
                 client.pause(receipt["task_id"])
                 rows = client.collect(receipt["task_id"])
-            try:
-                if receipt["task_id"]:
-                    receipt["usage"] = {key: value for key, value in client.usage(receipt["task_id"]).items() if type(value) in {int, float}}
-            except Exception as exc:
-                receipt["limitations"].append("Usage unavailable: " + safe_text(str(exc), 300))
         except Exception as exc:
-            receipt["status"] = "cancelled" if cancelled() else "failed"
+            receipt["status"] = "cancelled" if cancelled() else "timeout" if monotonic() >= deadline else "failed"
+            if client:
+                client.request_budget = None
             receipt["limitations"].append(safe_text(str(exc), 800))
-            closed = False
             try:
                 host.firewall()
                 closed = True
@@ -351,6 +363,12 @@ def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
                     receipt["limitations"].append("Collection incomplete: " + safe_text(str(collect_error), 500))
         finally:
             if client:
+                if closed and receipt["task_id"]:
+                    try:
+                        receipt["usage"] = {key: value for key, value in client.usage(receipt["task_id"]).items()
+                                            if type(value) in {int, float}}
+                    except Exception as exc:
+                        receipt["limitations"].append("Usage unavailable: " + safe_text(str(exc), 300))
                 receipt["limitations"].extend(x for x in getattr(client, "limitations", []) if x not in receipt["limitations"])
             try:
                 host.cleanup(engine, client, receipt["task_id"])

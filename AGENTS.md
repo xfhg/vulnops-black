@@ -50,7 +50,7 @@ spawn only their declared workers with bounded concurrency.
    identifiers, entropy material, or proof tokens in ordinary/Advantage evidence
    or workflow logs. Explicit live engines use their approved native task,
    traffic and transcript stores. Their normalized VulnOps records and replay
-   helpers stay sanitized; selected native AntiFox DOCX reports are typed attachments.
+   helpers stay sanitized. Keep native AntiFox DOCX files in private engine storage.
 7. Never execute target code directly. Use opt-in functional bubblewrap
    containment only.
 8. Treat advisory, scanner, graph, and model output as inputs to investigation,
@@ -1122,7 +1122,9 @@ The controller follows `.omp/main/vulnops-live-verification.md`. Use the full ho
 toolchain and write or compile custom probes to establish or contradict the
 claimed attacker effect across the application's lab services. Use the supplied
 endpoints as starting points and follow relevant lab routes, redirects and callbacks.
-Probes share the invoking account's tools, filesystem permissions and host network.
+Unscoped direct probes use the invoking account's host tools and network.
+An explicit scope, legacy scope or target exclusion activates scoped replay even
+for direct verification. Reject any target application that differs from the audit.
 Bubblewrap mounts the harness, including source and runtime state, and any
 imported reports read-only, with a writable workspace for the probe. Attribute
 decisive observations to the effective service and route reported by the probe.
@@ -1153,7 +1155,7 @@ configuration. Never request, read or copy the operator's provider credentials.
 
 Independently execute a VulnOps replay before accepting a claimed effect. Preserve
 the existing `reproduced`, `contradicted`, and `unresolved` verification contract.
-Publish engine provenance, replay records and attachments as typed sidecars.
+Publish engine provenance and replay records as typed sidecars under the operator UID.
 Discovery publishes beneath `scans/<application>/live-assessments/<run>/`.
 Request AntiFox's English DOCX only for independently accepted AntiFox node IDs;
 skip an empty selection. The next source audit admits those leads through

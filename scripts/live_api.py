@@ -64,6 +64,7 @@ class Client:
         self.password = password
         self.setup_token = setup_token
         self.timeout = timeout
+        self.request_budget = None
         self.token = None
         self.limitations = []
         self.active_model = None
@@ -79,8 +80,9 @@ class Client:
         data = None if body is None else json.dumps(body, separators=(",", ":")).encode()
         if data is not None:
             headers["Content-Type"] = "application/json"
+        timeout = min(self.timeout, self.request_budget()) if self.request_budget else self.timeout
         try:
-            with self.http.open(Request(self.base + route, data=data, headers=headers, method=method), timeout=self.timeout) as response:
+            with self.http.open(Request(self.base + route, data=data, headers=headers, method=method), timeout=timeout) as response:
                 raw = response.read(limit + 1)
         except HTTPError as exc:
             code = exc.code
@@ -228,9 +230,16 @@ class Client:
                 if str(row.get("task_id", task_id)) != str(task_id):
                     self.limitations.append("Excluded a finding returned for a different task.")
                     continue
-                fid = identifier(row.get(id_field) or row.get("id"))
+                # The export row ID is distinct from the native finding/node ID.
+                fid = identifier(row[id_field])
                 detail = self.optional(detail_prefix + fid, row)
                 traffic = self.optional(detail_prefix + fid + "/traffic", {})
+                records = [detail, detail.get("finding") or {}, traffic]
+                records.extend(traffic.get("bindings") or traffic.get("exchanges") or [])
+                for item in records:
+                    object_response(item, "native evidence")
+                    if str(item.get("task_id", task_id)) != str(task_id) or str(item.get(id_field, fid)) != fid:
+                        raise ValueError("native evidence belongs to a different task or finding")
                 out.append(normalized(self.engine, task_id, fid, row, detail, traffic))
             except (APIError, ValueError, TypeError, KeyError) as exc:
                 self.limitations.append("Finding record " + str(index + 1) + " was not usable: " + safe_text(str(exc), 300))

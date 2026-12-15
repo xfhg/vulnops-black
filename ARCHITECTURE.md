@@ -61,7 +61,7 @@ configuration, identity and deployment relationships.
 | Location or capability | Boundary |
 |---|---|
 | `target/` | Read-only input: no generated files, indexing state, package installation, builds, tests or direct execution. |
-| `scans/` | Durable sanitized audit and Advantage evidence, reports, linked live results and selected native report attachments. |
+| `scans/` | Durable sanitized audit and Advantage evidence, reports, and linked live results. |
 | `.harness/` | Runtime contexts, configuration, caches and temporary tool/navigation state. |
 | `work/` | Disposable source, patch and experiment workspaces. |
 | `remediations/` | Published patch bundles and receipts. |
@@ -77,7 +77,8 @@ Bubblewrap gives the probe a writable workspace and mounts the checkout and
 imported reports read-only. The probe can use the invoking account's host tools
 and follow the finding across lab services. The linked follow-up attributes
 each observation to the responding service.
-Explicit engine runs use a compiled LiveScope and the separate `inet vulnops_live`
+Engine runs and direct probes with exclusions or an explicit or legacy scope
+use a compiled LiveScope and the separate `inet vulnops_live`
 nftables table. ARTEX retains its runner sandbox. AntiFox executes in its
 own container. Decepticon uses its native engagement client in LangGraph.
 Only its sandbox has target access. Its LiteLLM proxy connects to the gateway.
@@ -94,8 +95,10 @@ All three keep native data in private persistent stores. One
 host-wide lock, persisted deadlines and verified cleanup serialize all engine
 and replay work. Native confirmations are candidates until VulnOps executes a
 separate replay. The publisher preserves the existing three verification
-outcomes and adds typed provenance, replay and attachment sidecars. It requests
-AntiFox's native report with accepted node IDs only.
+outcomes and adds provenance and replay evidence. The audit operator owns the
+published tree. AntiFox native reports for accepted node IDs stay in private
+storage. The probe sandbox mounts system tools, the prepared input and its own
+workspace. It cannot read the operator's home or OMP login.
 Advisory snapshots are prepared before the audit. Egress policy and enforced OS isolation
 are separate settings; policy-only mode is not a network sandbox.
 

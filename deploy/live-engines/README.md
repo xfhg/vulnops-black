@@ -49,7 +49,9 @@ at intake. Optional `exclusions` use the existing `live-scope.schema.json`
 rules. An explicit `--scope` takes precedence over a configured legacy path
 or existing `context/live-scope.json`. Legacy permissions replace the derived
 allowlist. Exclusions from the target file still apply. A missing explicit
-scope fails closed.
+scope fails closed. Direct verification also enforces exclusions and configured
+scopes. Unscoped direct verification retains host access. If the file identifies
+an application, it must match the audit.
 
 ARTEX also asks to pin each destination for its task. VulnOps can confirm
 a standalone network request for an exact declared TCP endpoint only when
@@ -127,8 +129,9 @@ sudo python3 /opt/vulnops/scripts/live-engines.py recover
 
 Discovery publications live in
 `scans/<application>/live-assessments/<run>/`. They contain normalized findings,
-Markdown, execution receipts, replay evidence, native report attachments,
-metrics, and source-review leads. A subsequent source audit snapshots these
+Markdown, execution receipts, replay evidence, metrics and source-review leads.
+The audit operator owns the published files. Only the supervisor can read
+AntiFox's original DOCX in private engine storage. A subsequent source audit snapshots these
 leads before ThreatModel. It must review current source and bind a lead to a
 source-backed hunt question before giving it source-finding authority.
 

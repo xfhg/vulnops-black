@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from uuid import UUID
 
-from live_contract import ROOT, digest, validate_compiled
+from live_contract import ROOT, digest, native_scope, validate_compiled
 from live_api import APIError, normalized
 
 PROVIDER_BRIDGE = "vnlive_llm"
@@ -20,7 +20,7 @@ def engagement(data):
 
 
 def roe(data):
-    scope = validate_compiled(data["scope"])
+    scope = native_scope(validate_compiled(data["scope"]))
     def hosts(group):
         return list(dict.fromkeys(row.get("host") or row["cidr"] for row in scope[group]))
     # Decepticon enforces names. The host firewall also enforces IPs, protocols and ports.
@@ -122,12 +122,16 @@ class Decepticon:
         self.host = host
         self.limitations = []
         self.thread_id = None
+        self.request_budget = None
         self._usage = {}
 
     def call(self, operation, **args):
         program = (ROOT / "deploy/live-engines/engagement.py").read_text()
+        timeout = 120 if operation == "health" else 60
+        if self.request_budget:
+            timeout = min(timeout, self.request_budget())
         result = self.host.compose("exec", "-T", "decepticon", "python", "-c", program,
-                                   data=json.dumps({"op": operation, **args}), check=False, timeout=120 if operation == "health" else 60)
+                                   data=json.dumps({"op": operation, **args}), check=False, timeout=timeout)
         # Native logs may include request content. Never forward them to the report.
         if result.returncode or not result.stdout.strip():
             raise APIError("Decepticon " + operation + " failed. Check the private engine logs.")

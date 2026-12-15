@@ -97,6 +97,22 @@ class EndpointCheck(unittest.TestCase):
             {"cidr": "127.0.0.0/8", "protocol": "tcp", "ports": [self.port]}]})
         self.assertFalse(allowed_addresses(scope, url, lambda _: ["127.0.0.1", "192.0.2.1"]))
 
+    def test_one_bad_name_does_not_prevent_other_checks(self):
+        original = socket.getaddrinfo
+        def resolver(host, *args, **kwargs):
+            if host == "offline.invalid":
+                raise socket.gaierror("offline")
+            self.assertNotEqual(host, "skip.invalid")
+            return original(host, *args, **kwargs)
+        with patch.object(socket, "getaddrinfo", side_effect=resolver):
+            ok, text = self.check("http://offline.invalid", "tcp://skip.invalid:6379", self.origin)
+            self.assertFalse(ok)
+            for result in ("blocked", "skipped", "HTTP 200"):
+                self.assertIn(result, text)
+            with self.assertRaises((ValueError, socket.gaierror)):
+                self.check(self.origin, exclusions=[{**self.block, "host": "offline.invalid"}])
+        self.assertEqual(len(self.calls), 1)
+
     def test_no_credentials_or_server_error_text(self):
         with self.assertRaises(ValueError):
             self.check("http://operator:password@127.0.0.1")

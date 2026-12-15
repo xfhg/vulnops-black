@@ -117,6 +117,8 @@ def main(argv=None):
                 atomic_json(host.state / "bootstrap-receipt.json", result)
         elif args.action == "recover":
             previous = checked_json(STATE / "current-run.json") if (STATE / "current-run.json").is_file() else None
+            if args.watchdog and not previous:
+                return 0
             if previous and owner_alive(previous):
                 if previous.get("deadline", 0) >= time.time():
                     return 0 if args.watchdog else print_result({"status": "owned", "run": previous["run"]})
