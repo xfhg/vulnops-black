@@ -1,9 +1,10 @@
 """A single live run may use the audit operator's OMP Chat Completions route."""
 from __future__ import annotations
 
+from concurrent.futures import Future
 from contextlib import contextmanager
 import hmac
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
@@ -16,6 +17,48 @@ import threading
 
 CHAT = "/v1/chat/completions"
 MAX_BODY = 8 * 1024 * 1024
+
+
+class Replies:
+    """OMP multiplexes requests on one pipe and replies in completion order."""
+
+    def __init__(self, process):
+        self.process = process
+        self.lock = threading.Lock()
+        self.pending = {}
+        self.closed = False
+        threading.Thread(target=self.read, daemon=True).start()
+
+    def read(self):
+        try:
+            for line in self.process.stdout:
+                reply = json.loads(line)
+                with self.lock:
+                    future = self.pending.pop(reply["id"])
+                future.set_result(reply)
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        finally:
+            with self.lock:
+                self.closed = True
+                for future in self.pending.values():
+                    future.set_exception(OSError("audit gateway disconnected"))
+                self.pending.clear()
+
+    def request(self, body):
+        key = secrets.token_hex(16)
+        future = Future()
+        message = json.dumps({"id": key, "path": CHAT, "body": body})
+        with self.lock:
+            if self.closed:
+                raise OSError("audit gateway disconnected")
+            self.pending[key] = future
+            try:
+                print(message, file=self.process.stdin, flush=True)
+            except (OSError, ValueError):
+                self.pending.pop(key)
+                raise
+        return future.result()
 
 
 class Chat(BaseHTTPRequestHandler):
@@ -49,12 +92,8 @@ class Chat(BaseHTTPRequestHandler):
         ) if key in request}
         if self.server.effort != "auto":
             body["reasoning_effort"] = "none" if self.server.effort == "off" else self.server.effort
-        # HTTPServer processes one request at a time. OMP returns a complete JSON
-        # response or a single string containing the complete SSE stream.
-        omp = self.server.omp
         try:
-            print(json.dumps({"id": 1, "path": CHAT, "body": body}), file=omp.stdin, flush=True)
-            result = json.loads(omp.stdout.readline())
+            result = self.server.replies.request(body)
             if result["status"] != 200:
                 return self.send_error(502, "Audit model request failed")
             reply = result["body"]
@@ -71,7 +110,7 @@ class Chat(BaseHTTPRequestHandler):
 
 def serve():
     address, model, effort, key = json.loads(sys.stdin.readline())
-    with HTTPServer((address, 0), Chat) as server:
+    with ThreadingHTTPServer((address, 0), Chat) as server:
         server.model, server.effort = model, effort
         server.bearer = ("Bearer " + key).encode()
         # Use the same contained OMP home and provider settings as an audit.
@@ -86,6 +125,7 @@ def serve():
             catalog = json.loads(server.omp.stdout.readline())
             if catalog["status"] != 200 or not any(row["id"] == model for row in catalog["body"]["data"]):
                 raise RuntimeError("audit model missing from OMP")
+            server.replies = Replies(server.omp)
             threading.Thread(target=server.serve_forever, daemon=True).start()
             print(server.server_port, flush=True)
             # Closing the supervisor's pipe also tears down access on a crash.

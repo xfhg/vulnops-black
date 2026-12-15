@@ -8,6 +8,7 @@ from uuid import UUID
 
 from live_contract import ROOT, digest, native_scope, validate_compiled
 from live_api import APIError, normalized
+from artifact_policy import DEFAULT_ARTIFACT_LIMIT
 
 PROVIDER_BRIDGE = "vnlive_llm"
 SERVICES = ("decepticon", "decepticon-sandbox", "decepticon-skillogy", "decepticon-litellm",
@@ -42,8 +43,8 @@ def add_services(doc, base, state, data=None):
     mounts = [root + "/workspace:/workspace", root + "/roe.json:/workspace/plan/roe.json:ro"]
     ready = {"condition": "service_healthy"}
 
-    def service(key, memory, networks, environment, **options):
-        spec = base(key, "decepticon", memory)
+    def service(key, networks, environment, **options):
+        spec = base(key, "decepticon")
         spec.update(networks=networks, environment=environment, **options)
         services[key] = spec
 
@@ -58,16 +59,15 @@ def add_services(doc, base, state, data=None):
     local_key = "sk-${DECEPTICON_PROXY_TOKEN}"
     proxy = "http://decepticon-litellm:4000"
     bolt = "bolt://decepticon-neo4j:7687"
-    service("decepticon-postgres", "384m", ["dc-core"],
+    service("decepticon-postgres", ["dc-core"],
             {"POSTGRES_DB": "litellm", "POSTGRES_USER": "decepticon", "POSTGRES_PASSWORD": pg},
             volumes=[root + "/postgres:/var/lib/postgresql/data"],
             healthcheck=health(["CMD", "pg_isready", "-U", "decepticon", "-d", "litellm"]))
-    service("decepticon-neo4j", "896m", ["dc-core", "dc-sandbox"],
-            {"NEO4J_AUTH": "neo4j/" + neo, "NEO4J_server_memory_heap_initial__size": "64m",
-             "NEO4J_server_memory_heap_max__size": "256m", "NEO4J_server_memory_pagecache_size": "64m",
+    service("decepticon-neo4j", ["dc-core", "dc-sandbox"],
+            {"NEO4J_AUTH": "neo4j/" + neo,
              "NEO4J_PLUGINS": '["apoc"]', "NEO4J_dbms_usage__report_enabled": "false"},
             volumes=[root + "/neo4j:/data"], healthcheck=health(["CMD", "wget", "-q", "--spider", "http://localhost:7474"]))
-    service("decepticon-litellm", "2304m", {"dc-core": {}, "dc-provider": {"gw_priority": 1}},
+    service("decepticon-litellm", {"dc-core": {}, "dc-provider": {"gw_priority": 1}},
             {"LITELLM_MASTER_KEY": local_key, "LITELLM_SALT_KEY": "sk-${DECEPTICON_SALT}",
              "DATABASE_URL": f"postgresql://decepticon:{pg}@decepticon-postgres:5432/litellm",
              "UPSTREAM_MODEL": "openai/${LIVE_LLM_MODEL:-unconfigured}", "UPSTREAM_KEY": "${LIVE_LLM_API_KEY:-}",
@@ -77,7 +77,7 @@ def add_services(doc, base, state, data=None):
             volumes=[str(ROOT / "deploy/live-engines/decepticon-proxy.yaml") + ":/app/config.yaml:ro"],
             extra_hosts=["host.docker.internal:host-gateway"], depends_on={"decepticon-postgres": ready},
             healthcheck=http_health("http://127.0.0.1:4000/health/readiness"))
-    service("decepticon-skillogy", "512m", ["dc-core"],
+    service("decepticon-skillogy", ["dc-core"],
             {"SKILLOGY_REST_PORT": "9100", "SKILLOGY_NEO4J_URI": bolt, "SKILLOGY_NEO4J_USER": "neo4j",
              "SKILLOGY_NEO4J_PASSWORD": neo, "DO_NOT_TRACK": "1"},
             depends_on={"decepticon-neo4j": ready}, healthcheck=http_health("http://127.0.0.1:9100/v1/health"))
@@ -85,12 +85,12 @@ def add_services(doc, base, state, data=None):
     for row in data["scope"]["targets"] if data else ():
         if row.get("host") and not any(str(ipaddress.ip_network(n).network_address) == row["host"] for n in row["networks"]):
             extra.extend(row["host"] + "=" + str(ipaddress.ip_network(n).network_address) for n in row["networks"])
-    service("decepticon-sandbox", "1536m", {"dc-sandbox": {}, "egress": {"gw_priority": 1}},
+    service("decepticon-sandbox", {"dc-sandbox": {}, "egress": {"gw_priority": 1}},
             {"SANDBOX_DAEMON": "1", "NEO4J_URI": bolt, "NEO4J_USER": "neo4j", "NEO4J_PASSWORD": neo},
             volumes=mounts, init=True, cap_drop=["ALL"],
             cap_add=["SETUID", "SETGID", "CHOWN", "DAC_OVERRIDE", "FOWNER", "KILL", "NET_BIND_SERVICE"],
             dns=["127.0.0.1"], extra_hosts=sorted(set(extra)), depends_on={"decepticon-neo4j": ready})
-    service("decepticon", "2g", ["dc-core", "dc-sandbox"],
+    service("decepticon", ["dc-core", "dc-sandbox"],
             {"DECEPTICON_RUNTIME_ENGAGEMENT": name, "DECEPTICON_TELEMETRY": "off", "DO_NOT_TRACK": "1",
              "LANGSMITH_TRACING": "false", "DECEPTICON_LLM__PROXY_URL": proxy,
              "DECEPTICON_LLM__PROXY_API_KEY": local_key, "OPENAI_COMPAT_GATEWAY_API_KEY": local_key,
@@ -100,8 +100,9 @@ def add_services(doc, base, state, data=None):
              "DECEPTICON_USE_SKILLOGY": "1", "DECEPTICON_SKILLOGY_URL": "http://decepticon-skillogy:9100",
              "SANDBOX_URL": "http://decepticon-sandbox:9999"},
             volumes=mounts + [root + "/langgraph:/app/.langgraph_api"],
+            # Keep the pinned image's 10 jobs. Its CLI falls back to one if omitted.
             command=["langgraph", "dev", "--host", "127.0.0.1", "--port", "2024", "--no-browser",
-                     "--n-jobs-per-worker", "1", "--allow-blocking"],
+                     "--n-jobs-per-worker", "10", "--allow-blocking"],
             depends_on={"decepticon-litellm": ready, "decepticon-skillogy": ready,
                         "decepticon-sandbox": {"condition": "service_started"}},
             healthcheck=http_health("http://127.0.0.1:2024/ok"))
@@ -130,6 +131,8 @@ class Decepticon:
         timeout = 120 if operation == "health" else 60
         if self.request_budget:
             timeout = min(timeout, self.request_budget())
+        if operation == "collect":
+            args["artifact_limit"] = DEFAULT_ARTIFACT_LIMIT
         result = self.host.compose("exec", "-T", "decepticon", "python", "-c", program,
                                    data=json.dumps({"op": operation, **args}), check=False, timeout=timeout)
         # Native logs may include request content. Never forward them to the report.

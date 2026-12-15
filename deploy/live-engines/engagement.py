@@ -21,7 +21,7 @@ def task(thread_id, run):
     return {"name": NAME, "thread_id": thread_id, "id": run["run_id"], "status": STATUS[run["status"]]}
 
 
-def findings(values):
+def findings(values, request_limit):
     from decepticon.middleware.kg_internal.store import KGStore
     from decepticon.tools.reporting.kg_adapter import load_engagement_graph
     from decepticon.tools.research.sarif_export import export_findings_to_sarif
@@ -52,7 +52,7 @@ def findings(values):
             message = result["message"]["text"]
             locations = result.get("locations") or [{}]
             uri = locations[0].get("physicalLocation", {}).get("artifactLocation", {}).get("uri")
-            rows.append({"name": result["ruleId"], "summary": message[:4000], "severity": severity,
+            rows.append({"name": result["ruleId"], "summary": message, "severity": severity,
                          "native_id": result["properties"].get("decepticon-finding-id"), "enr_target": uri})
     except Exception:
         limitations.append("Decepticon graph collection was incomplete. Check the private engagement.")
@@ -60,17 +60,14 @@ def findings(values):
     if directory.is_symlink():
         raise ValueError("unsafe findings directory")
     for path in sorted(directory.glob("FIND-*.md")):
-        if path.is_symlink() or not path.is_file() or path.stat().st_size > 1024 * 1024:
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > request_limit:
             limitations.append("Skipped an unsafe or oversized finding file.")
             continue
-        if len(rows) >= 128:
-            limitations.append("Decepticon finding limit reached.")
-            break
         text = path.read_text(errors="replace").strip()
         if text:
             severity = re.search(r"(?im)severity\W+(critical|high|medium|low|info)\b", text)
-            rows.append({"name": text.splitlines()[0].lstrip("# ")[:200] or path.stem, "native_id": path.stem,
-                         "summary": text[:4000], "severity": severity[1].lower() if severity else "info"})
+            rows.append({"name": text.splitlines()[0].lstrip("# ") or path.stem, "native_id": path.stem,
+                         "summary": text, "severity": severity[1].lower() if severity else "info"})
     return {"usage": usage, "findings": rows, "limitations": limitations}
 
 
@@ -114,7 +111,7 @@ async def main(request):
         return current
     if op == "collect":
         state = await api.get_state(thread)
-        return findings(state.get("values") or {})
+        return findings(state.get("values") or {}, request["artifact_limit"])
     raise ValueError("unsupported operation")
 
 

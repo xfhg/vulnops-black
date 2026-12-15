@@ -117,21 +117,21 @@ def compose_document(state=STATE, pins=None, data=None):
     pins = pins or locks()
     state = str(Path(state))
     logging = {"driver": "local", "options": {"max-size": "20m", "max-file": "3"}}
-    def base(image, profile, memory):
+    def base(image, profile):
         # Compose can reuse a stopped dependency without DNS aliases when it
         # replaces only the network. Bind its service hash to this migration.
         return {"image": pins[image]["image"], "platform": "linux/amd64", "profiles": [profile], "restart": "no", "pull_policy": "never",
                 "labels": {"com.vulnops.live.internal": "isolated"},
-                "logging": logging, "mem_limit": memory, "pids_limit": 512, "security_opt": ["no-new-privileges:true"]}
+                "logging": logging, "security_opt": ["no-new-privileges:true"]}
     def database(engine):
-        result = base("postgres", engine, "512m")
+        result = base("postgres", engine)
         result.update(environment={"POSTGRES_USER": engine, "POSTGRES_DB": engine, "POSTGRES_PASSWORD": "${" + engine.upper() + "_PG_PASSWORD}"},
                       volumes=[state + "/" + engine + "/postgres:/var/lib/postgresql/data"], networks=[engine + "-private"],
                       healthcheck={"test": ["CMD-SHELL", "pg_isready -U " + engine + " -d " + engine], "interval": "5s", "timeout": "3s", "retries": 20})
         return result
     common = {"OPENAI_API_KEY": "${LIVE_LLM_API_KEY:-}", "ANTHROPIC_API_KEY": ""}
     services = {"artex-db": database("artex"), "antifox-db": database("antifox")}
-    runner = base("artex-runner", "artex", "256m")
+    runner = base("artex-runner", "artex")
     runner.update(networks=["artex-private"], volumes=["/var/run/docker.sock:/var/run/docker.sock",
         state + "/artex/data/tasks:/app/data/tasks", state + "/artex/data/egress-audit:/app/data/egress-audit"], environment={
         "ARTEX_RUNNER_TOKEN": "${ARTEX_RUNNER_TOKEN}", "ARTEX_WORKER_IMAGE": pins["artex-worker"]["image"],
@@ -140,7 +140,7 @@ def compose_document(state=STATE, pins=None, data=None):
         "ARTEX_HOST_AUDIT_ROOT": state + "/artex/data/egress-audit", "ARTEX_TASK_NET_PREFIX": PREFIX, "ARTEX_EGRESS_NET": NETWORK},
         healthcheck={"test": ["CMD-SHELL", "curl -fsS -H \"Authorization: Bearer $$ARTEX_RUNNER_TOKEN\" http://127.0.0.1:8789/v1/health"], "interval": "5s", "timeout": "3s", "retries": 20})
     services["artex-runner"] = runner
-    app = base("artex", "artex", "2g")
+    app = base("artex", "artex")
     app.update(networks={"artex-private": {}, "egress": {"gw_priority": 1}}, extra_hosts=["host.docker.internal:host-gateway"], ports=["127.0.0.1:8787:8787"],
         depends_on={"artex-db": {"condition": "service_healthy"}, "artex-runner": {"condition": "service_healthy"}},
         volumes=[state + "/artex/data:/app/data", state + "/artex/keys:/app/keys"], environment={**common,
@@ -148,13 +148,12 @@ def compose_document(state=STATE, pins=None, data=None):
         "ARTEX_PG_DBNAME": "artex", "ARTEX_PG_SSLMODE": "disable", "ARTEX_LLM_PROVIDER": "openai",
         "ARTEX_LLM_MODEL": "${LIVE_LLM_MODEL:-}", "ARTEX_LLM_BASE_URL": "${LIVE_LLM_BASE_URL:-}",
         "ARTEX_LLM_PRIVATE_ENDPOINTS": "${LIVE_LLM_PRIVATE_ENDPOINTS:-}", "ARTEX_JWT_KEY_DIR": "/app/keys", "ARTEX_UPDATE_CHECK": "0",
-        "ARTEX_NOISE_PROFILE": "quiet", "ARTEX_SANDBOX": "required", "ARTEX_RUNNER_URL": "http://artex-runner:8789",
-        "ARTEX_RUNNER_TOKEN": "${ARTEX_RUNNER_TOKEN}", "ARTEX_TASK_BUDGET_TOKENS": "200000", "ARTEX_TASK_BUDGET_TURNS": "30",
-        "ARTEX_INTENT_BUDGET_TOKENS": "80000", "ARTEX_INTENT_BUDGET_TURNS": "12"},
+        "ARTEX_SANDBOX": "required", "ARTEX_RUNNER_URL": "http://artex-runner:8789",
+        "ARTEX_RUNNER_TOKEN": "${ARTEX_RUNNER_TOKEN}"},
         healthcheck={"test": ["CMD", "curl", "-fsS", "http://127.0.0.1:8787/api/health"], "interval": "5s", "timeout": "3s", "retries": 30})
     services["artex"] = app
-    app = base("antifox", "antifox", "3g")
-    app.update(cpus=1.5, networks={"antifox-private": {}, "egress": {"gw_priority": 1}}, extra_hosts=["host.docker.internal:host-gateway"], ports=["127.0.0.1:8797:8787"],
+    app = base("antifox", "antifox")
+    app.update(networks={"antifox-private": {}, "egress": {"gw_priority": 1}}, extra_hosts=["host.docker.internal:host-gateway"], ports=["127.0.0.1:8797:8787"],
         depends_on={"antifox-db": {"condition": "service_healthy"}}, volumes=[state + "/antifox/data:/app/data"], environment={**common,
         # Seeded MCP tools use npx. Never wait for a registry outside the target scope.
         "NPM_CONFIG_OFFLINE": "true", "NPM_CONFIG_UPDATE_NOTIFIER": "false",
@@ -374,7 +373,7 @@ class Host:
             client.authenticate()
             if any(t.get("status") not in {"done", "completed", "failed", "timeout", "cancelled", "archived", "paused"} and not t.get("paused") for t in client.tasks()):
                 raise RuntimeError(engine + " restored an unpaused task")
-        client.request("PUT", "/api/settings", {"workers": 1, "web_search_enabled": False})
+        client.prepare_settings()
         return client
 
     def worker_inventory(self):
@@ -447,7 +446,7 @@ class Host:
         if errors:
             raise RuntimeError("live-engine cleanup failed: " + "; ".join(errors))
 
-    def disk_check(self, minimum=8):
+    def disk_check(self, minimum=0):
         free = shutil.disk_usage(self.state).free
         if free < minimum * (1 << 30):
             raise RuntimeError(f"live-engine storage has {free / (1 << 30):.1f} GiB free; {minimum} GiB required")

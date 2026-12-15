@@ -9,11 +9,12 @@ leads. Do not edit the prepared input or obtain a wider scope on your own.
 
 For `artex`, `antifox`, `decepticon`, or `both`, first run the literal Bash command
 `live-engines` with `timeout: 0`. The deterministic supervisor owns engine
-authentication, task creation, deadlines, collection and cleanup. Read
+authentication, task creation, collection and cleanup. Wait for the engine to
+finish. A first response from the target does not establish completion. Read
 `observations.json` and `engine-runs.json` from the workspace. Native engine
 traffic and transcripts remain in the engine's own persistent store. A failed
-engine can still return useful partial observations. Do not rerun it to reset
-its deadline or bypass a recorded native permission decision.
+engine can still return useful partial observations. Do not rerun it to bypass
+a recorded permission decision or an explicit operator deadline.
 
 Independently author a sanitized helper under `helpers/` for every decisive
 effect. The helper must test the actual starting access, security decision,

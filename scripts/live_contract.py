@@ -21,8 +21,8 @@ from remediation_common import atomic_json
 ROOT = Path(__file__).resolve().parents[1]
 PAIR = ("artex", "antifox")
 ENGINES = (*PAIR, "decepticon")
-DEFAULTS = {"default_engine": "artex", "scope": "context/live-scope.json", "timeout_seconds": 1800,
-            "min_free_disk_gib": 8, "poll_seconds": 5}
+DEFAULTS = {"default_engine": "artex", "scope": "context/live-scope.json", "timeout_seconds": 0,
+            "min_free_disk_gib": 0, "poll_seconds": 5}
 NEVER = tuple(ipaddress.ip_network(x) for x in ("169.254.169.254/32", "fd00:ec2::254/128"))
 _spec = importlib.util.spec_from_file_location("live_redactor", ROOT / "scripts/redact-output.py")
 _redactor = importlib.util.module_from_spec(_spec)
@@ -55,7 +55,7 @@ def _sanitized(value):
     return value
 
 
-def safe_text(value, limit=12000):
+def safe_text(value, limit=None):
     value = _sanitized(value)
     text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, sort_keys=True)
     return text.replace("\x00", "")[:limit]
@@ -133,14 +133,19 @@ def config(root=ROOT, values=None):
     if values is None:
         path = Path(os.environ.get("VULNOPS_CONFIG_PATH", Path(root) / "config.toml"))
         values = tomllib.loads(path.read_text()).get("harness", {}).get("live", {}) if path.is_file() else {}
+        # Ignore the old example's stock limits on upgrade. Never rewrite a
+        # prepared run or relax the deadline saved in its private receipt.
+        if isinstance(values, dict) and values.get("timeout_seconds") == 1800 and values.get("min_free_disk_gib") == 8:
+            del values["timeout_seconds"], values["min_free_disk_gib"]
     if not isinstance(values, dict) or set(values) - set(DEFAULTS):
         raise ValueError("unknown harness.live option")
     out = {**DEFAULTS, **values}
     if out["default_engine"] not in (*ENGINES, "both"):
         raise ValueError("harness.live.default_engine must be artex, antifox, decepticon, or both")
-    for key, low, high in (("timeout_seconds", 1, 1800), ("min_free_disk_gib", 8, 1024), ("poll_seconds", 1, 60)):
-        if type(out[key]) is not int or not low <= out[key] <= high:
-            raise ValueError(f"harness.live.{key} must be {low}..{high}")
+    for key in ("timeout_seconds", "min_free_disk_gib", "poll_seconds"):
+        minimum = 1 if key == "poll_seconds" else 0
+        if type(out[key]) is not int or out[key] < minimum:
+            raise ValueError(f"harness.live.{key} must be an integer >= {minimum}")
     if not isinstance(out["scope"], str) or not out["scope"].strip():
         raise ValueError("harness.live.scope must be a path")
     return out

@@ -120,7 +120,7 @@ def main(argv=None):
             if args.watchdog and not previous:
                 return 0
             if previous and owner_alive(previous):
-                if previous.get("deadline", 0) >= time.time():
+                if previous.get("deadline") == 0 or previous.get("deadline", 0) >= time.time():
                     return 0 if args.watchdog else print_result({"status": "owned", "run": previous["run"]})
                 cancel_run(previous["run"])
             try:
@@ -139,7 +139,7 @@ def main(argv=None):
                 result = {"run": args.run, "cancelled": signalled, "cleanup": "complete"}
         else:
             data = prepared(args.input)
-            lease = 2100 if args.action in {"shell", "replay"} else 1200 if args.action == "finish" else None
+            lease = 2100 if args.action in {"shell", "replay"} else 0 if args.action == "finish" else None
             with ownership(data, recover=lambda old: recover_orphans(host, old), lease_seconds=lease):
                 if args.action == "run":
                     result = execute(data, host, cancelled=cancelled)

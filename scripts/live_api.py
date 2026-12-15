@@ -155,10 +155,21 @@ class Client:
             if not stopped(self.task(task_id)):
                 raise
 
+    def prepare_settings(self):
+        # The old integration persisted one worker in both databases. Restore
+        # only that value to the pinned engines' native default on upgrade.
+        current = object_response(self.request("GET", "/api/settings"), "engine settings")
+        settings = {"web_search_enabled": False}
+        if current.get("workers") == 1:
+            settings["workers"] = 3
+        if self.engine == "artex" and current.get("task_concurrency_enabled") and current.get("task_concurrency_limit") == 1:
+            settings["task_concurrency_enabled"] = False
+        self.request("PUT", "/api/settings", settings)
+
     def configure(self, gateway):
-        settings = {"workers": 1, "web_search_enabled": False, "traffic_capture": True}
+        settings = {"web_search_enabled": False, "traffic_capture": True}
         if self.engine == "artex":
-            settings.update(task_concurrency_enabled=True, task_concurrency_limit=1, llm_pool_enabled=False)
+            settings["llm_pool_enabled"] = False
         else:
             settings["global_proxy"] = ""
         self.request("PUT", "/api/settings", settings)
@@ -199,8 +210,11 @@ class Client:
         else:
             goal += "Find and demonstrate material exploitable weaknesses."
         goal += "\nStarting routes: " + json.dumps(starts) + "\nAuthorized scope: " + json.dumps(scope, sort_keys=True)
-        return {"name": "vulnops-" + data["run"] + "-" + self.engine, "description": data["application"] + " live " + data["mode"],
-                "goal": goal, "llm_profile_id": profile_id, "timeout_seconds": data["live_config"]["timeout_seconds"]}
+        body = {"name": "vulnops-" + data["run"] + "-" + self.engine, "description": data["application"] + " live " + data["mode"],
+                "goal": goal, "llm_profile_id": profile_id}
+        if data["live_config"]["timeout_seconds"]:
+            body["timeout_seconds"] = data["live_config"]["timeout_seconds"]
+        return body
 
     def usage(self, task_id):
         task = self.task(task_id)
@@ -220,11 +234,7 @@ class Client:
         if not isinstance(rows, list):
             raise APIError("invalid " + self.engine + " findings response")
         out = []
-        deadline = time.monotonic() + 120
         for index, row in enumerate(rows):
-            if time.monotonic() >= deadline:
-                self.limitations.append(f"Collection deadline reached after {index} of {len(rows)} finding records.")
-                break
             try:
                 object_response(row, self.engine + " finding")
                 if str(row.get("task_id", task_id)) != str(task_id):
@@ -257,7 +267,7 @@ def normalized(engine, task_id, finding_id, row, detail, traffic):
     for step in native_steps:
         if not isinstance(step, dict):
             continue
-        steps.append({key: safe_text(step.get(key, ""), 5000) for key in ("request", "response", "expected", "proves", "exchange_id")})
+        steps.append({key: safe_text(step.get(key, "")) for key in ("request", "response", "expected", "proves", "exchange_id")})
     urls, evidence = [], []
     bindings = traffic.get("bindings", traffic.get("exchanges", traffic.get("traffic", []))) if isinstance(traffic, dict) else traffic
     for entry in bindings if isinstance(bindings, list) else []:
@@ -272,8 +282,8 @@ def normalized(engine, task_id, finding_id, row, detail, traffic):
                 urls.append(public_url(raw_url))
         except ValueError:
             pass
-        evidence.append({"id": safe_text(entry.get("id", snap.get("id", snap.get("exchange_id", ""))), 160),
-                         "role": safe_text(entry.get("role", "supporting"), 60),
+        evidence.append({"id": safe_text(entry.get("id", snap.get("id", snap.get("exchange_id", "")))),
+                         "role": safe_text(entry.get("role", "supporting")),
                          "sha256": digest(entry)})
     for raw_url in [row.get("enr_target"), repro.get("entry_point")]:
         try:
@@ -285,10 +295,10 @@ def normalized(engine, task_id, finding_id, row, detail, traffic):
     if engine != "decepticon":
         task_id, finding_id = identifier(task_id), identifier(finding_id)
     return {"id": f"{engine}:{task_id}:{finding_id}", "engine": engine,
-            "task_id": str(task_id), "finding_id": str(finding_id), "title": safe_text(row.get("enr_name") or row.get("name") or claim, 500),
+            "task_id": str(task_id), "finding_id": str(finding_id), "title": safe_text(row.get("enr_name") or row.get("name") or claim),
             "claim": safe_text(claim), "severity": row.get("severity") if row.get("severity") in {"critical", "high", "medium", "low", "info"} else "info",
-            "urls": list(dict.fromkeys(urls)), "reproduction": {"entry_point": safe_text(repro.get("entry_point", ""), 2000),
-                "prerequisites": [safe_text(x, 2000) for x in prerequisites], "steps": steps},
+            "urls": list(dict.fromkeys(urls)), "reproduction": {"entry_point": safe_text(repro.get("entry_point", "")),
+                "prerequisites": [safe_text(x) for x in prerequisites], "steps": steps},
             "engine_observation": safe_text(native_finding.get("report") or native_finding.get("evidence") or row.get("evidence") or row.get("verification_note") or ""),
             "traffic_refs": evidence, "source_record_sha256": digest(row)}
 
@@ -356,8 +366,13 @@ class Artex(Client):
 
     def create_body(self, data, profile_id):
         body = super().create_body(data, profile_id)
+        # The controller's task path is absent from the required worker sandbox.
+        body["goal"] += ("\nWorker shell commands run under /workspace. Use paths relative to the worker's"
+                         " current directory. /app/data/tasks exists only on the controller."
+                         " For HTTP checks use full literal URLs with the declared port so the target"
+                         " gate can match the exact destination. Never request every port.")
         body.update(llm_profile_ids=[profile_id], target_gate=True, intercept_rules=intercept_rules(data["scope"]),
-                    coverage_enabled=True, seed_first_intent=False, plan_quiet_mode=True, llm_rotate=False)
+                    llm_rotate=False)
         return body
 
     def collect(self, task_id):
@@ -401,21 +416,20 @@ class AntiFox(Client):
             raise APIError("AntiFox task token totals are unavailable")
         return {key: value for key, value in rows[0]["tokens"].items() if type(value) in {int, float}}
 
-    def export_docx(self, task_id, finding_ids, cancelled=lambda: False, timeout=300):
+    def export_docx(self, task_id, finding_ids, cancelled=lambda: False):
         ids = sorted({identifier(x) for x in finding_ids}, key=int)
         if not ids:
             return None
         query = urlencode({"task": identifier(task_id), "locale": "en-US", "format": "docx", "finding_ids": ",".join(ids)})
         self.request("POST", "/api/report/generate?" + query)
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline and not cancelled():
+        while not cancelled():
             status = self.request("GET", "/api/report/status?" + urlencode({"task": task_id}))
             if status.get("status") == "done":
                 return self.request("GET", "/api/report/download?" + urlencode({"task": task_id}), binary=True, limit=32 * 1024 * 1024)
             if status.get("status") == "failed":
                 raise APIError("AntiFox DOCX generation failed: " + safe_text(status.get("error", ""), 500))
             time.sleep(1)
-        raise APIError("AntiFox DOCX generation timed out or was cancelled")
+        raise APIError("AntiFox DOCX generation was cancelled")
 
 
 def deduplicate(rows, limitations=None):

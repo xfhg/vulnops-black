@@ -61,7 +61,23 @@ operator. ARTEX keeps its target gate enabled.
 
 Use `/scan-live --engine decepticon` for discovery. Without source, specify
 `application` in the same file or give the first service a valid application ID.
-`both` still runs ARTEX and then AntiFox. Each job has a 1,800-second deadline.
+`both` runs ARTEX and then AntiFox.
+
+## Engine completion
+
+Let the engine finish. Reaching a URL does not close a task. VulnOps adds no
+default time, token, turn, traffic, worker, CPU, memory or process quota.
+The audit gateway matches concurrent responses by request ID. Native engine
+and provider limits still apply. Long runs can consume substantial model
+quota and host resources. Cancel the run if needed.
+
+A zero `deadline_unix` in a receipt means the supervisor has no deadline.
+Existing receipts retain their original deadlines. On upgrade, VulnOps
+restores the pinned ARTEX and AntiFox worker default on stores that still
+have the old single-worker setting. The previous stock pair of 1,800 seconds
+and 8 GiB is ignored when reading `[harness.live]`. Other explicitly set
+`timeout_seconds` and `min_free_disk_gib` values remain in effect. Neither
+setting is required.
 
 ## Audit authentication
 
@@ -113,11 +129,10 @@ can start without a completed source audit. Native storage lives below
 only on `127.0.0.1:8797`. The databases, recording proxies and ARTEX runner have
 no published ports. The supervisor closes target egress before starting a stack,
 pauses stored tasks, removes stale workers, configures the selected scope, and
-then creates or resumes its recorded task. Each new job requires at least 8 GiB
-free disk. A cleanup failure stops the sequence.
+then creates or resumes its recorded task. A cleanup failure stops the sequence.
 
 The installed firewall unit runs before Docker. The recovery timer checks for
-an expired or dead supervisor every 30 seconds. Recovery touches only this
+a dead supervisor or an explicit deadline every 30 seconds. Recovery touches only this
 integration's Compose services, ARTEX task containers, replay containers and
 firewall table. Existing host firewall tables stay in place. To cancel a known
 run or recover after an interrupted host session:

@@ -1145,12 +1145,13 @@ Keep explicit `--scope` and existing legacy `context/live-scope.json` permission
 Leave out-of-scope discoveries unexecuted. Select Decepticon explicitly.
 
 The privileged supervisor owns native task creation, the host-wide lock,
-deadline, polling, collection, cancellation and cleanup. It closes target egress
+polling, collection, cancellation and cleanup. It closes target egress
 before starting a stack and enforces the common scope through its own nftables
-table. `both` runs ARTEX then AntiFox, one worker each. Do not start a later engine
-after failed cleanup. The supervisor uses the audit lead's model, reasoning
-effort and OMP sign-in by default. Only `context/target.json` needs live
-configuration. Never request, read or copy the operator's provider credentials.
+table. Leave engine budgets and worker counts at their native defaults. `both`
+runs ARTEX then AntiFox. Do not start a later engine after failed cleanup.
+The supervisor uses the audit lead's model, reasoning effort and OMP sign-in
+by default. Only `context/target.json` needs live configuration.
+Never request, read or copy the operator's provider credentials.
 [Host deployment](deploy/live-engines/README.md)
 
 Independently execute a VulnOps replay before accepting a claimed effect. Preserve

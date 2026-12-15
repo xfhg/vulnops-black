@@ -91,10 +91,13 @@ from `llm.routing.audit_lead`. Each invocation gets a random port and bearer tok
 Closing the supervisor pipe ends access. Provider credentials stay in OMP.
 A complete external gateway override retains the previous deployment behavior.
 
-All three keep native data in private persistent stores. One
-host-wide lock, persisted deadlines and verified cleanup serialize all engine
-and replay work. Native confirmations are candidates until VulnOps executes a
-separate replay. The publisher preserves the existing three verification
+All three keep native data in private persistent stores. A host-wide lock
+and verified cleanup serialize engine and replay work. Engines use their native
+budgets and worker counts. Concurrent model calls share the audit gateway,
+which matches each reply to its request ID. A zero deadline in the receipt
+means the supervisor waits for a native terminal state or cancellation.
+Native confirmations are candidates until VulnOps executes a separate replay.
+The publisher preserves the existing three verification
 outcomes and adds provenance and replay evidence. The audit operator owns the
 published tree. AntiFox native reports for accepted node IDs stay in private
 storage. The probe sandbox mounts system tools, the prepared input and its own

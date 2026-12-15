@@ -77,8 +77,11 @@ def ownership(data, state=STATE, lock_path=LOCK, *, recover=None, lease_seconds=
         if recover:
             previous = checked_json(state / "current-run.json") if (state / "current-run.json").is_file() else None
             recover(previous)
+        if lease_seconds is None and (timeout := data["live_config"]["timeout_seconds"]):
+            lease_seconds = len(selected_engines(data["engine"])) * (timeout + 240) + 360
+        # A living supervisor with a native engine deadline owns the firewall until exit.
         lease = {"run": data["run"], "pid": os.getpid(), "start_ticks": process_start(os.getpid()),
-                 "deadline": time.time() + (lease_seconds or len(selected_engines(data["engine"])) * (data["live_config"]["timeout_seconds"] + 240) + 360),
+                 "deadline": time.time() + lease_seconds if lease_seconds else 0,
                  "input": data.get("input", ""), "started_at": now()}
         atomic_json(state / "current-run.json", lease)
         try:
@@ -116,11 +119,12 @@ def private_records(data, state=STATE, *, complete=True):
 
 def new_receipt(data, engine, pins, model, *, wall_time=time.time, not_started=None):
     closed = not_started is not None
+    timeout = data["live_config"]["timeout_seconds"]
     return {"schema_version": "2.0", "run": data["run"], "engine": engine,
             **{key: pins[engine][key] for key in ("version", "revision", "image")},
             "scope_sha256": data["scope"]["sha256"], "input_sha256": digest(data), "model": model, "task_id": None,
             "status": "not_started" if closed else "prepared", "started_at": None if closed else now(),
-            "deadline_unix": 0 if closed else wall_time() + data["live_config"]["timeout_seconds"],
+            "deadline_unix": wall_time() + timeout if timeout and not closed else 0,
             "finished_at": now() if closed else None, "usage": {}, "observation_count": 0,
             "observations_sha256": digest([]), "cleanup": "complete" if closed else "pending",
             "limitations": [not_started] if closed else []}
@@ -191,7 +195,7 @@ def recover_orphans(host, previous=None):
         if receipt:
             if not rows and (directory / "observations.json").is_file():
                 rows = checked_json(directory / "observations.json")
-            status = terminal_status(native_status) if native_status in TERMINAL else "timeout" if receipt["deadline_unix"] < time.time() else "cancelled"
+            status = terminal_status(native_status) if native_status in TERMINAL else "timeout" if 0 < receipt["deadline_unix"] < time.time() else "cancelled"
             receipt.update(status="cleanup_failed" if cleanup == "failed" else status, cleanup=cleanup, finished_at=now())
             receipt["limitations"].append("Recovered after the previous supervisor exited.")
             save_record(directory, receipt, rows)
@@ -268,7 +272,7 @@ def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
         atomic_json(receipt_path, receipt)
         client, rows = None, saved
         closed = False
-        deadline = monotonic() + max(0, receipt["deadline_unix"] - wall_time())
+        deadline = monotonic() + (receipt["deadline_unix"] - wall_time()) if receipt["deadline_unix"] else float("inf")
 
         def remaining():
             if cancelled():

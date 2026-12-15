@@ -112,7 +112,8 @@ ports. Discovered destinations outside this scope remain unexecuted leads.
 Explicit `--scope` and existing legacy scope files still work.
 
 One host supervisor owns all three adapters, their private stores,
-task deadlines, cancellation, and cleanup. `both` runs ARTEX and then AntiFox.
+cancellation, recovery and cleanup. It uses each engine's native budgets and
+worker settings. `both` runs ARTEX and then AntiFox.
 The supervisor closes target egress before startup, recovers stale work, and
 installs the selected destination and port rules in its own nftables table.
 The temporary gateway runs as the audit operator and closes when engine work ends.

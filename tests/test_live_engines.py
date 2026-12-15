@@ -139,7 +139,8 @@ class RESTFixture:
             return (200, self.data["profiles"]) if method == "GET" else (200, {"id": "3"})
         if path == "/api/tasks":
             if method == "POST":
-                self.task.update({key: body[key] for key in ("name", "description", "goal", "timeout_seconds")})
+                self.task.update({key: body[key] for key in ("name", "description", "goal")})
+                self.task["timeout_seconds"] = body.get("timeout_seconds", 0)
                 self.task.update(status="running", paused=False)
                 return 201, self.task
             row = {**self.task}
@@ -269,7 +270,7 @@ class FakeHost:
         self.clients = {name: FakeClient(self, name) for name in contract.ENGINES}
     def check_gateway(self):
         self.events.append(("gateway", "check"))
-    def disk_check(self, minimum=8):
+    def disk_check(self, minimum=0):
         return 20
     def firewall(self, scope=None, **options):
         self.events.append(("firewall", "open" if scope else "provider" if options.get("provider") else "closed"))
@@ -383,6 +384,26 @@ class ScopeAndDeployment(unittest.TestCase):
             self.assertIn("192.0.2.0/24", rest)
             self.assertNotIn("192.0.2.0/24", proxy)
 
+    def test_large_scope_still_enforces_the_last_exclusion(self):
+        endpoints = [{"service": "api", "url": f"https://192.0.2.1:{port}"} for port in range(1000, 1300)]
+        contract.validate_publication_schema({"endpoints": endpoints}, "live-target.schema.json")
+        targets = [{"cidr": "192.0.2.1/32", "ports": [port], "protocol": "tcp"} for port in range(1000, 1300)]
+        scope = contract.compile_scope({"application": "shop", "targets": targets, "exclusions": targets[-1:]})
+        self.assertTrue(contract.url_allowed(scope, endpoints[-2]["url"]))
+        self.assertFalse(contract.url_allowed(scope, endpoints[-1]["url"]))
+
+    def test_native_defaults_also_apply_to_the_previous_example_config(self):
+        defaults = contract.config(values={})
+        self.assertEqual((defaults["timeout_seconds"], defaults["min_free_disk_gib"]), (0, 0))
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "config.toml"
+            path.write_text("[harness.live]\ntimeout_seconds = 1800\nmin_free_disk_gib = 8\n")
+            with patch.dict(os.environ, VULNOPS_CONFIG_PATH=str(path)):
+                self.assertEqual(contract.config(), defaults)
+                path.write_text("[harness.live]\ntimeout_seconds = 7200\nmin_free_disk_gib = 1\n")
+                self.assertEqual(contract.config(), dict(defaults, timeout_seconds=7200, min_free_disk_gib=1))
+        self.assertEqual(contract.config(values={"timeout_seconds": 1800, "min_free_disk_gib": 8})["timeout_seconds"], 1800)
+
     def test_invalid_scope_and_configuration_fail_before_work(self):
         for target in ({"host": "*.example.test", "protocol": "tcp", "ports": [443]},
                        {"cidr": "192.0.2.0/24", "protocol": "icmp", "ports": [443]},
@@ -390,7 +411,7 @@ class ScopeAndDeployment(unittest.TestCase):
                        {"cidr": "192.0.2.0/24", "protocol": "tcp", "ports": [{"start": 90, "end": 80}]}):
             with self.subTest(target=target), self.assertRaises(ValueError):
                 contract.compile_scope({"application": "shop", "targets": [target]})
-        for values in ({"default_engine": "direct"}, {"timeout_seconds": 1801}, {"min_free_disk_gib": 7}, {"api_key": "fixture"}):
+        for values in ({"default_engine": "direct"}, {"timeout_seconds": -1}, {"min_free_disk_gib": -1}, {"api_key": "fixture"}):
             with self.assertRaises(ValueError):
                 contract.config(values=values)
         with tempfile.TemporaryDirectory() as temp:
@@ -410,7 +431,12 @@ class ScopeAndDeployment(unittest.TestCase):
         self.assertEqual(doc["services"]["artex"]["ports"], ["127.0.0.1:8787:8787"])
         self.assertEqual(doc["services"]["antifox"]["ports"], ["127.0.0.1:8797:8787"])
         self.assertEqual(doc["services"]["artex"]["environment"]["ARTEX_SANDBOX"], "required")
-        self.assertEqual(doc["services"]["artex"]["environment"]["ARTEX_TASK_BUDGET_TOKENS"], "200000")
+        env = doc["services"]["artex"]["environment"]
+        self.assertFalse(any("BUDGET" in key or "NOISE_PROFILE" in key for key in env))
+        for service in doc["services"].values():
+            self.assertFalse({"cpus", "mem_limit", "pids_limit"} & service.keys())
+        args = doc["services"]["decepticon"]["command"]
+        self.assertEqual(args[args.index("--n-jobs-per-worker") + 1], "10")
         for name in ("artex-db", "antifox-db", "artex-runner"):
             self.assertNotIn("ports", doc["services"][name])
         for service in doc["services"].values():
@@ -462,6 +488,40 @@ class AuditGateway(unittest.TestCase):
             access.assert_not_called()
             self.assertFalse(host.events)
 
+    def test_concurrent_calls_match_reversed_replies_and_propagate_disconnect(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from queue import Queue
+        import live_gateway
+
+        class Pipe:
+            def __init__(self):
+                self.sent, self.received = Queue(), Queue()
+                self.stdin, self.stdout = self, iter(self.received.get, None)
+            def write(self, text):
+                if text.strip():
+                    self.sent.put(json.loads(text))
+            def flush(self):
+                pass
+
+        pipe = Pipe()
+        gateway = live_gateway.Replies(pipe)
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            jobs = [pool.submit(gateway.request, {"index": i}) for i in range(3)]
+            try:
+                calls = [pipe.sent.get(timeout=3) for _ in jobs]
+                for call in reversed(calls[1:]):
+                    pipe.received.put(json.dumps({"id": call["id"], "body": call["body"]}))
+            finally:
+                pipe.received.put(None)
+            for i, job in enumerate(jobs):
+                if i == calls[0]["body"]["index"]:
+                    with self.assertRaisesRegex(OSError, "disconnected"):
+                        job.result(timeout=3)
+                else:
+                    self.assertEqual(job.result(timeout=3)["body"]["index"], i)
+            with self.assertRaisesRegex(OSError, "disconnected"):
+                gateway.request({})
+
     def test_local_chat_accepts_only_the_pinned_model_and_token(self):
         from http.client import HTTPConnection
         import live_gateway
@@ -471,10 +531,13 @@ class AuditGateway(unittest.TestCase):
                 self.stdin = io.StringIO()
                 self.stdout = io.StringIO()
             def response(self, status, body):
-                self.stdout = io.StringIO(json.dumps({"id": 1, "status": status, "body": body}) + "\n")
+                self.stdout = io.StringIO(json.dumps({"status": status, "body": body}) + "\n")
+            def request(self, body):
+                print(json.dumps({"body": body}), file=self.stdin)
+                return json.loads(self.stdout.readline())
 
         with HTTPServer(("127.0.0.1", 0), live_gateway.Chat) as server:
-            server.omp = OMP()
+            server.replies = OMP()
             server.bearer, server.model, server.effort = b"Bearer test", "audit/model", "high"
             def request(path=live_gateway.CHAT, token="test", model=server.model, **extra):
                 conn = HTTPConnection(*server.server_address, timeout=3)
@@ -488,15 +551,15 @@ class AuditGateway(unittest.TestCase):
             self.assertEqual(request(token="wrong")[0], 401)
             self.assertEqual(request(path="/v1/credential")[0], 404)
             self.assertEqual(request(model="other/model")[0], 403)
-            self.assertEqual(server.omp.stdin.getvalue(), "")
-            server.omp.response(200, {"choices": []})
+            self.assertEqual(server.replies.stdin.getvalue(), "")
+            server.replies.response(200, {"choices": []})
             status, body = request(reasoning_effort="low", headers={"api-key": "private"}, tools=[])
             self.assertEqual((status, json.loads(body)), (200, {"choices": []}))
-            sent = json.loads(server.omp.stdin.getvalue())
+            sent = json.loads(server.replies.stdin.getvalue())
             self.assertEqual(sent["body"], {"model": server.model, "messages": [], "reasoning_effort": "high", "tools": []})
-            server.omp.response(200, "data: [DONE]\n\n")
+            server.replies.response(200, "data: [DONE]\n\n")
             self.assertEqual(request(stream=True), (200, b"data: [DONE]\n\n"))
-            server.omp.response(401, {"error": "sensitive provider text"})
+            server.replies.response(401, {"error": "sensitive provider text"})
             status, body = request()
             self.assertEqual(status, 502)
             self.assertNotIn(b"sensitive", body)
@@ -599,6 +662,60 @@ class Adapters(unittest.TestCase):
                     with self.assertRaisesRegex(RuntimeError, "health version differs"):
                         host.start(engine)
 
+    def test_upgrade_restores_workers_and_new_tasks_keep_engine_defaults(self):
+        with tempfile.TemporaryDirectory() as temp:
+            data = make_data(temp)
+            data["live_config"] = contract.config(values={})
+            for engine in contract.PAIR:
+                with self.subTest(engine=engine), server(engine) as service:
+                    client = service.client()
+                    client.authenticate()
+                    service.overrides["GET", "/api/settings"] = (200, {"workers": 1, "task_concurrency_enabled": True, "task_concurrency_limit": 1})
+                    client.prepare_settings()
+                    settings = service.requests[-1][3]
+                    self.assertFalse(settings["web_search_enabled"])
+                    self.assertEqual(settings["workers"], 3)
+                    if engine == "artex":
+                        self.assertFalse(settings["task_concurrency_enabled"])
+                    service.overrides["GET", "/api/settings"] = (200, {"workers": 6})
+                    client.prepare_settings()
+                    self.assertEqual(service.requests[-1][3], {"web_search_enabled": False})
+                    client.create(data, 3)
+                    body = next(row[3] for row in service.requests if row[:2] == ("POST", "/api/tasks"))
+                    self.assertFalse({"timeout_seconds", "plan_quiet_mode", "coverage_enabled", "seed_first_intent"} & body.keys())
+
+    def test_decepticon_imports_markdown_after_large_graph_and_rejects_symlinks(self):
+        import runpy
+        from unittest.mock import MagicMock
+        modules = {name: MagicMock() for name in (
+            "decepticon.mcp_server.config", "decepticon.mcp_server.engagements", "langgraph_sdk",
+            "decepticon.middleware.kg_internal.store", "decepticon.tools.reporting.kg_adapter",
+            "decepticon.tools.research.sarif_export")}
+        modules["decepticon.middleware.kg_internal.store"].KGStore.from_env.return_value.execute_read.return_value = [{"n": 0}]
+        graph = [{"properties": {"security-severity": "3"}, "message": {"text": "test"}, "ruleId": str(i)} for i in range(129)]
+        modules["decepticon.tools.research.sarif_export"].export_findings_to_sarif.return_value = {"runs": [{"results": graph}]}
+        with patch.dict(sys.modules, modules), patch.dict(os.environ, DECEPTICON_RUNTIME_ENGAGEMENT="fixture"), \
+                tempfile.TemporaryDirectory() as temp:
+            collect = runpy.run_path(str(ROOT / "deploy/live-engines/engagement.py"))["findings"]
+            directory = Path(temp)
+            note = "# Test\n" + "x" * 14000
+            (directory / "FIND-1.md").write_text(note)
+            (directory / "FIND-2.md").symlink_to(directory / "FIND-1.md")
+            with patch.dict(collect.__globals__, Path=lambda path: directory):
+                result = collect({}, contract.DEFAULT_ARTIFACT_LIMIT)
+            self.assertEqual(len(result["findings"]), 130)
+            self.assertEqual(result["findings"][-1]["summary"], note)
+            self.assertIn("Skipped an unsafe or oversized finding file.", result["limitations"])
+
+    def test_collect_preserves_late_rows_and_full_redacted_text(self):
+        rows = [{"id": i, "summary": "x" * 13000 + " end"} for i in range(1, 132)]
+        client = api.Artex("http://fixture.invalid", "test")
+        with patch.object(client, "optional", side_effect=lambda route, default: default), \
+                patch.object(api.time, "monotonic", side_effect=range(0, 50000, 121)):
+            result = client.collect_rows("7", rows, "id", "/api/findings/")
+        self.assertEqual(len(result), len(rows))
+        self.assertTrue(all(row["claim"].endswith(" end") for row in result))
+
     def test_authentication_creation_and_distinct_controls(self):
         with tempfile.TemporaryDirectory() as temp:
             data = make_data(temp)
@@ -613,6 +730,8 @@ class Adapters(unittest.TestCase):
                     self.assertIn("192.0.2.10", body["goal"])
                     if engine == "artex":
                         self.assertTrue(body["target_gate"])
+                        self.assertIn("/workspace", body["goal"])
+                        self.assertIn("declared port", body["goal"])
                         self.assertEqual(body["llm_profile_ids"], [3])
                         self.assertEqual(body["intercept_rules"], contract.intercept_rules(data["scope"]))
                         with self.assertRaises(ValueError): client.control(tid, "rerun")
@@ -703,12 +822,27 @@ class Supervisor(unittest.TestCase):
                 self.assertEqual((row["status"], row["cleanup"]), (status, "complete"))
                 self.assertTrue(row["usage"])
 
+    def test_native_run_can_finish_after_the_old_lease(self):
+        self.data["live_config"] = contract.config(values={})
+        for client in self.host.clients.values():
+            client.statuses = ["running", "done"]
+        with supervisor.ownership(self.data, self.host.state, Path(self.temp.name) / "test.lock"):
+            lease = json.loads((self.host.state / "current-run.json").read_text())
+            self.assertEqual(lease["deadline"], 0)
+            self.clock.sleep = lambda seconds: setattr(self.clock, "value", self.clock.value + 7200)
+            self.execute()
+        self.assertGreater(self.clock.value, 7200)
+        self.assertEqual([(r["status"], r["deadline_unix"]) for r in self.records()[0]], [("completed", 0)] * 2)
+
     def test_idle_watchdog_does_not_take_the_engine_lock(self):
         cli = program("live-engines")
         with patch.object(cli, "STATE", self.host.state), patch.object(cli, "Host", return_value=self.host), \
                 patch.object(cli, "ownership", side_effect=AssertionError), patch("os.geteuid", return_value=0), \
                 patch("platform.system", return_value="Linux"), patch("platform.machine", return_value="x86_64"), patch("signal.signal"):
             self.assertEqual(cli.main(["recover", "--watchdog"]), 0)
+            put(self.host.state / "current-run.json", {"run": self.data["run"], "deadline": 0})
+            with patch.object(cli, "owner_alive", return_value=True), patch.object(cli, "cancel_run", side_effect=AssertionError):
+                self.assertEqual(cli.main(["recover", "--watchdog"]), 0)
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
