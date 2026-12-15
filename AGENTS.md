@@ -33,10 +33,13 @@ spawn only their declared workers with bounded concurrency.
    source between attempts; this does not invalidate ordinary accepted checkpoints.
    Every explicit Advantage invocation instead investigates fresh current source.
 3. Keep durable audit artifacts under `scans/`, linked remediation bundles under
-   `remediations/`, and runtime state under `.harness/` or `work/`.
+   `remediations/`, and runtime state under `.harness/` or `work/`. Explicit
+   ARTEX, AntiFox and Decepticon runs keep their native persistent state under
+   `/var/lib/vulnops-live/` (Section 8.2).
 4. Keep ordinary and Advantage audits offline except for the configured LLM
-   endpoint. Explicit post-audit live verification uses the auditor host network
-   for the operator's controlled target lab, starting from `context/target.json` (Section 8.2). The independent
+   endpoint. Explicit live verification and discovery use the operator's controlled
+   target lab, starting from `context/target.json`; selected engines and scoped
+   replays also require LiveScope enforcement (Section 8.2). The independent
    host logging service may stream allowlisted workflow metadata to the operator's WORM S3 destination
    during execution. OMP and phase publishers use only its nonblocking local
    FIFO. The service owns AWS credentials and retries. See [host setup](offline.md#workflow-logging).
@@ -44,17 +47,22 @@ spawn only their declared workers with bounded concurrency.
    their initializer-returned immutable `input_path`. Use its absolute paths,
    current routes, depth and reproduction policy. Evidence retains original attribution.
 6. Never persist raw scanner output, raw proof output, secret values, partial
-   identifiers, entropy material, or proof tokens.
+   identifiers, entropy material, or proof tokens in ordinary/Advantage evidence
+   or workflow logs. Explicit live engines use their approved native task,
+   traffic and transcript stores. Their normalized VulnOps records and replay
+   helpers stay sanitized. Keep native AntiFox DOCX files in private engine storage.
 7. Never execute target code directly. Use opt-in functional bubblewrap
    containment only.
 8. Treat advisory, scanner, graph, and model output as inputs to investigation,
    never as vulnerability proof by themselves.
 9. Require source-backed attacker access, crossed boundary, root cause, ordered
-   trace, conditions, and concrete impact for reportable findings.
+   trace, conditions, and concrete impact for source-audit findings. Live
+   assessments require independent runtime replay and preserve missing source
+   proof for a later source review.
 10. Keep fanout depth-bounded. Queue overflow; never drop it silently.
 11. Give every evidence record and campaign a terminal disposition.
 12. Never rewrite an upstream phase artifact from a downstream phase.
-13. Use Synthesis as the sole pre-verification finding authority.
+13. Use Synthesis as the sole pre-verification finding authority in source audits.
 14. Render accepted independently reviewed findings in their recorded assessed scope;
     publishing again never revokes their verdicts or proves applicability to later source.
 15. Write canonical schema `2.0` output. Read supported old records by required
@@ -462,7 +470,7 @@ Canonical task artifact: `tool-collection/collection.json`.
 
 Launch top-level task `ThreatHunter` with agent `vulnops-threat-hunter`.
 The phase/group/path remains `sast`; worker identities and model routes are unchanged.
-On pinned Linux OMP 19.2.1, deep-dive workers can search a single source file
+On pinned Linux OMP 19.7.0, deep-dive workers can search a single source file
 with `ast_grep` and a local grammar. Use `grep` and `read` when unavailable.
 The SAST verifier autoloads exclusion rules, self-verification and severity guidance.
 
@@ -1089,7 +1097,13 @@ Never apply, commit, push, or open a pull request automatically.
 
 ### 8.2 Post-audit live red-team verification
 
-In a prepared Linux OMP session, use `/verify-live [audit-directory [advantage-directory]]`
+For HTTP reachability alone use `/verify-live --check [--scope <file>]`.
+The command runs directly outside the model turn. It follows no redirects,
+starts no engine and cannot resolve a security finding. Never escalate a
+failed health check to an autonomous investigation automatically.
+
+In a prepared Linux OMP session, use `/verify-live [audit-directory [advantage-directory]]
+[--engine direct|artex|antifox|decepticon|both] [--case <id>] [--scope <file>]`
 or ask `verify the environment-dependent findings`. The session hook selects the
 associated completed ordinary audit or the newest completed ordinary audit for
 the current application. It includes the newest linked non-actions Advantage
@@ -1108,7 +1122,9 @@ The controller follows `.omp/main/vulnops-live-verification.md`. Use the full ho
 toolchain and write or compile custom probes to establish or contradict the
 claimed attacker effect across the application's lab services. Use the supplied
 endpoints as starting points and follow relevant lab routes, redirects and callbacks.
-Probes share the invoking account's tools, filesystem permissions and host network.
+Unscoped direct probes use the invoking account's host tools and network.
+An explicit scope, legacy scope or target exclusion activates scoped replay even
+for direct verification. Reject any target application that differs from the audit.
 Bubblewrap mounts the harness, including source and runtime state, and any
 imported reports read-only, with a writable workspace for the probe. Attribute
 decisive observations to the effective service and route reported by the probe.
@@ -1117,6 +1133,36 @@ An unverified responder leaves the case unresolved. Keep probe output sanitized.
 Read the original evidence and prepare results in `work/live-verification/<run>/probes/`.
 The `live-finish` command publishes `results.json`, `report.md` and any linked
 helpers under `scans/<application>/live-verifications/<run>/`.
+
+`direct` remains the default. Reserve named engines for an explicit investigation.
+Use `--case audit:F-001` with the requested case ID to limit work to a single
+eligible finding. For engine-backed verification, and for discovery
+with `/scan-live [--engine artex|antifox|decepticon|both] [--scope <file>]`, follow
+`.omp/main/vulnops-live-engines.md`. Discovery defaults to AntiFox and does not
+require a completed source audit. Use the prepared immutable input; never widen
+its scope. Derive LiveScope from `context/target.json` endpoints and optional exclusions.
+Keep explicit `--scope` and existing legacy `context/live-scope.json` permissions.
+Leave out-of-scope discoveries unexecuted. Select Decepticon explicitly.
+
+The privileged supervisor owns native task creation, the host-wide lock,
+polling, collection, cancellation and cleanup. It closes target egress
+before starting a stack and enforces the common scope through its own nftables
+table. Leave engine budgets and worker counts at their native defaults. `both`
+runs ARTEX then AntiFox. Do not start a later engine after failed cleanup.
+The supervisor uses the audit lead's model, reasoning effort and OMP sign-in
+by default. Only `context/target.json` needs live configuration.
+Never request, read or copy the operator's provider credentials.
+[Host deployment](deploy/live-engines/README.md)
+
+Independently execute a VulnOps replay before accepting a claimed effect. Preserve
+the existing `reproduced`, `contradicted`, and `unresolved` verification contract.
+Publish engine provenance and replay records as typed sidecars under the operator UID.
+Discovery publishes beneath `scans/<application>/live-assessments/<run>/`.
+Request AntiFox's English DOCX only for independently accepted AntiFox node IDs;
+skip an empty selection. The next source audit admits those leads through
+`build-hunt-plan.py --admit-live-leads` before a new ThreatModel and records a
+fresh source-review disposition for each. Native engine output grants no source
+finding authority by itself.
 
 ## 9. OMP orchestration behavior
 
@@ -1136,7 +1182,7 @@ assessments even when terminal envelopes are unusable. Retain depth-specific
 waves; OMP's concurrency semaphore is session-scoped.
 Use `write agent://<runtime-id>` only for genuine peer coordination, never progress
 heartbeats or completion. Leaf workers rely on OMP progress cards.
-On Linux OMP 19.2.1 the generated `task.crossInstance: false` setting confines
+On Linux OMP 19.7.0 the generated `task.crossInstance: false` setting confines
 peer messaging to the owning OMP instance.
 
 Do not:

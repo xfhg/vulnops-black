@@ -11,6 +11,7 @@ VulnOps is an AI-driven Red Team platform that audits application source and ind
 | [Ordinary audit](#ordinary-red-team-audit) | Assess an application or resume unfinished work | `./run.sh` |
 | [Advantage](#advantage-audit) | Investigate further using a completed audit as intelligence | `./advantage.sh` |
 | [Live verification](#live-verification) | Test environment-dependent audit and Advantage findings across the target lab's services | `/verify-live` in OMP. [Setup and examples](WORKFLOWS.md#live-verification-after-publication) |
+| [Live discovery](WORKFLOWS.md#live-discovery) | Discover and independently replay weaknesses in an explicitly scoped lab | `/scan-live` in OMP. [Engine installation](deploy/live-engines/README.md) |
 | [Remediation](#production-remediation) | Generate production patches in a separate execution | `./remediate.sh` |
 | [VulnOps @stake](#vulnops-stake) | Explore completed reports, code references and repair instructions | [Viewer guide](stake/README.md) |
 
@@ -248,6 +249,24 @@ Live verification accepts two kinds of cases after publication.
 - A source-reviewed ordinary ThreatHunter case marked `environment_required` and still undecided by Final Verification.
 
 A decisive result records the responding service’s URL or socket peer. [Report location](WORKFLOWS.md#live-verification-after-publication)
+
+On a prepared host, list authorized remote endpoints in `context/target.json`.
+Use **`/verify-live --check`** in OMP for a quick HTTP status check with no
+model calls or engine startup. After the audit, run **`/verify-live`** for
+direct verification. VulnOps selects the completed audit and linked Advantage
+investigation.
+
+If a finding needs deeper investigation, use
+`/verify-live --engine decepticon --case audit:F-001` with its actual case ID.
+ARTEX, AntiFox and Decepticon share the existing audit model and OMP sign-in.
+[Target configuration](deploy/live-engines/README.md)
+
+`/verify-live` defaults to direct host probes. `/scan-live` defaults to AntiFox and
+can run before a source audit. `both` runs ARTEX first, then AntiFox. VulnOps
+replays claimed effects independently. The follow-up coverage pass records
+missed scenarios in `coverage.json` without adding them to the blind score. AntiFox's English DOCX
+stays in private engine storage. The next source audit
+reviews discovery leads against current source. [Live-engine workflow](WORKFLOWS.md#live-discovery)
 
 ## Production remediation
 

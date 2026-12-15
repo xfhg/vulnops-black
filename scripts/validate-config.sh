@@ -54,8 +54,9 @@ tool_lock="${HARNESS_ROOT}/config/offline-pack.${platform}.lock.json"
 if [ -f "$tool_lock" ] && python3 "${HARNESS_ROOT}/scripts/offline_package.py" validate-tool-lock "$tool_lock" --platform "$platform"; then
     expected_omp_version="$(python3 "${HARNESS_ROOT}/scripts/offline_package.py" tool-field "$tool_lock" omp version)"
     actual_omp_version="v$("${HARNESS_ROOT}/bins/omp" --version 2>/dev/null | sed -n 's#^omp/##p' | sed -n '1p')"
-    if [ "$actual_omp_version" != "$expected_omp_version" ]; then
-        err "OMP upgrade required: installed ${actual_omp_version}, required ${expected_omp_version}. Run: bash scripts/install-tools.sh omp"
+    installed_marker="$(sed -n '1p' "${HARNESS_ROOT}/bins/.omp.version" 2>/dev/null || true)"
+    if [ "$actual_omp_version" != "$expected_omp_version" ] || [ "$installed_marker" != "$expected_omp_version" ]; then
+        err "OMP upgrade required: marker $installed_marker, installed ${actual_omp_version}, required ${expected_omp_version}. Run: bash scripts/install-tools.sh omp"
         exit 1
     fi
     ok "OMP version ${expected_omp_version}"

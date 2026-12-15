@@ -1694,7 +1694,7 @@
     },
     "modelSelector": {
       "type": "string",
-      "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|auto)$"
+      "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|persistent|auto)$"
     },
     "provenance": {
       "type": "object",

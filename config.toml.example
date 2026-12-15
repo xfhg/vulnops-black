@@ -65,6 +65,14 @@ default_depth = "balanced"
 # policy_only has no harness-level egress sandbox and requires no Bubblewrap.
 linux_agent_egress = "policy_only" # enforced | policy_only
 
+[harness.live]
+# Explicit /scan-live and /verify-live engine runs inherit the audit_lead model,
+# reasoning effort and OMP sign-in. Only context/target.json is required for live work.
+default_engine = "antifox" # artex | antifox | decepticon | both; /verify-live defaults to direct
+# scope = "context/live-scope.json" # Optional legacy permissions. Defaults to context/target.json.
+# Engine jobs use their native budgets. The supervisor still handles cancellation and recovery.
+poll_seconds = 5
+
 # Optional exact-content review of a requirements-named non-dependency document.
 # Only enable after source inspection; changed bytes are scanned again.
 # Reasons are published with coverage limitations: never include secrets.

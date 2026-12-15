@@ -9,7 +9,6 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-from tempfile import TemporaryDirectory
 from urllib.parse import quote, unquote, urlsplit
 from uuid import uuid4
 
@@ -18,6 +17,8 @@ from artifact_policy import DEFAULT_ARTIFACT_LIMIT, publication_content_error
 from dossier_contract import dossier_hash, validate_publication_schema
 from remediation_common import atomic_json
 from report_bundle import artifact_value, document, publication_identity, read_publication
+from live_intake import target_config, declared_endpoints, input_record, prepared_reply
+from live_contract import scope_file, selected_engines
 
 ROOT = Path(__file__).resolve().parents[1]
 SAST = "sast/verified-findings.json"
@@ -54,23 +55,7 @@ def responding_endpoint(url, routes):
 
 
 def endpoints(root):
-    target = (root / "target").resolve(strict=True)
-    config = document(root, "context/target.json")
-    try:
-        validate_publication_schema(config, "live-target.schema.json")
-    except ValueError as exc:
-        raise ValueError(f"context/target.json: {exc}") from exc
-    for i, endpoint in enumerate(config["endpoints"]):
-        try:
-            network_route(endpoint["url"])
-        except ValueError as exc:
-            raise ValueError(f"context/target.json endpoints[{i}].url: {exc}") from exc
-        if "repo" in endpoint:
-            repo = Path(endpoint["repo"])
-            location = (target / repo).resolve()
-            if repo.is_absolute() or ".." in repo.parts or not location.is_relative_to(target) or not location.is_dir():
-                raise ValueError(f"context/target.json endpoints[{i}].repo must be an existing directory within target/")
-    return config["endpoints"]
+    return declared_endpoints(root)
 
 
 def discover(runs, kind, baseline=None):
@@ -164,17 +149,21 @@ def advantage_cases(publication):
     return cases
 
 
-def prepare(root, audit_path=None, advantage_path=None):
+def prepare(root, audit_path=None, advantage_path=None, *, engine="direct", scope_path=None, case_id=None):
+    selected_engines(engine)
     session = os.environ.get("VULNOPS_LAUNCHER_SESSION_ID")
     pointer = Path(os.environ.get("VULNOPS_AUDIT_CONTEXT", root / ".harness/audit-context.json"))
     if session and pointer.is_file() and document(pointer.parent, pointer.name).get("launcher_session_id") == session:
         raise ValueError("finish or close this session's ordinary audit before live verification")
-    declared = endpoints(root)
+    target = target_config(root)
+    declared = target["endpoints"]
     args = [sys.executable, str(ROOT / "scripts/target-inventory.py"), str(root / "target")]
     if os.environ.get("VULNOPS_APPLICATION_NAME"):
         args += ["--application-name", os.environ["VULNOPS_APPLICATION_NAME"]]
     inventory = json.loads(subprocess.check_output(args, text=True))
     app = component(inventory["application_id"])
+    if target.get("application", app) != app:
+        raise ValueError("context/target.json application differs from the selected audit")
     app_root = inside(root, root / "scans" / app)
     audit_path = audit_path or discover(app_root / "runs", "audit")
     if not audit_path:
@@ -191,6 +180,16 @@ def prepare(root, audit_path=None, advantage_path=None):
         sources["advantage"] = followup["scan_base"]
     if len(cases) != len({c["id"] for c in cases}):
         raise ValueError("duplicate live case in audited inputs")
+    if case_id is not None:
+        cases = [item for item in cases if item["id"] == case_id]
+        if not cases:
+            raise ValueError("requested case is not eligible in the selected audit and investigation")
+        limitations.append("This verification covers only the requested case.")
+    # Empty audits use the ordinary publisher without resolving a single host.
+    if cases and (engine != "direct" or target.get("exclusions") or scope_file(root, scope_path)):
+        data = input_record(root, "verify", engine, scope_path, declared, target=target, application=app, sources=sources, cases=cases,
+                            source_root=inventory["source_root"], limitations=limitations)
+        return prepared_reply(data)
     run = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ-") + uuid4().hex[:12]
     output = inside(root, app_root / "live-verifications" / run)
     working = inside(root, root / "work/live-verification" / run)
@@ -217,11 +216,13 @@ def prose(value):
     return re.sub(r"([\\`*_{}\[\]()#+!|<>~])", r"\\\1", " ".join(value.split()))
 
 
-def finish(root, run):
+def finish(root, run, *, bundle=None, host=None, cancelled=lambda: False):
     data = document(root, f"work/live-verification/{component(run)}/input.json")
     out = inside(root, root / "scans" / component(data["application"]) / "live-verifications" / run)
     if data["output"] != str(out) or data["run"] != run:
         raise ValueError("live verification destination mismatch")
+    if out.exists():
+        raise ValueError("live verification publication already exists")
     workspace = inside(root, root / "work/live-verification" / run / "probes")
     results = artifact_value(workspace, "results.json")
     error = publication_content_error(results)
@@ -248,7 +249,12 @@ def finish(root, run):
         row.setdefault("scripts", [])
         explicit_endpoints = "endpoints" in row
         row.setdefault("endpoints", [])
-        if set(row) != {"cases", "endpoints", "response_urls", "attack_path", "observation", "outcome", "scripts"}:
+        allowed = {"cases", "endpoints", "response_urls", "attack_path", "observation", "outcome", "scripts"}
+        if data.get("scope") and "replays" in row:
+            from live_bundle import list_of_ids
+            list_of_ids(row["replays"], "replays")
+            allowed.add("replays")
+        if set(row) != allowed:
             raise ValueError("unexpected or missing fields in live result")
         ids, used, responses, helpers = (row[key] for key in ("cases", "endpoints", "response_urls", "scripts"))
         if not all(isinstance(group, list) and all(isinstance(item, str) for item in group)
@@ -260,6 +266,10 @@ def finish(root, run):
         if outcome not in ("reproduced", "contradicted", "unresolved"):
             raise ValueError("invalid live outcome")
         responses = row["response_urls"] = list(dict.fromkeys(map(public_url, responses)))
+        if data.get("scope") and outcome != "unresolved":
+            from live_contract import url_allowed
+            if not all(url_allowed(data["scope"], url) for url in responses):
+                raise ValueError("decisive response is outside the declared live scope")
         responders = list(dict.fromkeys(responding_endpoint(url, routes) for url in responses))
         if outcome != "unresolved" and not responders:
             raise ValueError("decisive observations require effective response URLs")
@@ -283,9 +293,16 @@ def finish(root, run):
             lines.append(f"- [{prose(name)}]({quote(rel.as_posix())})")
     if remaining:
         raise ValueError("missing results for " + ", ".join(sorted(remaining)))
-    out.parent.mkdir(parents=True, exist_ok=True)
-    with TemporaryDirectory(dir=out.parent) as staging:
-        staged = Path(staging)
+    if data.get("scope"):
+        from live_bundle import load_records, verify_reviews, collect_docx
+        if bundle is None:
+            raise ValueError("publish scoped verification through live-engines.py finish")
+        verify_reviews(data, results, bundle)
+        if host:
+            collect_docx(data, bundle, host, cancelled=cancelled)
+        data["limitations"] = [*data["limitations"], *bundle["limitations"], *(text for receipt in bundle["receipts"] for text in receipt["limitations"])]
+    from live_bundle import publication_directory
+    with publication_directory(root, out) as staged:
         for rel in attachments:
             helper = inside(workspace, workspace / rel)
             if not helper.is_file():
@@ -302,8 +319,12 @@ def finish(root, run):
             dest.chmod(helper.stat().st_mode & 0o777)
         atomic_json(staged / "results.json", {"schema_version": "2.0", "run": run, "sources": sources,
                                             "results": results, "limitations": data["limitations"]})
+        if bundle is not None:
+            from live_bundle import stage_sidecars
+            stage_sidecars(staged, data, bundle, results)
+            lines.extend(["", "Engine evidence: [receipts](engine-runs.json), [observations](observations.json), [reviews](engine-reviews.json), [case replays](case-replays.json), [metrics](metrics.json)."])
+            lines.extend(["", *map(prose, data["limitations"])])
         (staged / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
-        staged.rename(out)
     return out / "report.md"
 
 
@@ -313,11 +334,15 @@ if __name__ == "__main__":
     start = sub.add_parser("prepare")
     start.add_argument("audit", type=Path, nargs="?")
     start.add_argument("advantage", type=Path, nargs="?")
+    start.add_argument("--engine", choices=("direct", "artex", "antifox", "decepticon", "both"), default="direct")
+    start.add_argument("--scope", type=Path)
+    start.add_argument("--case", dest="case_id")
     sub.add_parser("finish").add_argument("run")
     options = parser.parse_args()
     try:
         if options.action == "prepare":
-            print(json.dumps(prepare(ROOT, options.audit, options.advantage)))
+            print(json.dumps(prepare(ROOT, options.audit, options.advantage, engine=options.engine,
+                                     scope_path=options.scope, case_id=options.case_id)))
         else:
             print(finish(ROOT, options.run))
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
