@@ -15,18 +15,7 @@ from evidence_refs import EvidenceIssue, artifact_value, validate_evidence_refs
 from evidence_accounting import effective_support
 from dossier_contract import dossier_evidence_groups
 from run_lifecycle import routing_for_artifact
-
-
-THINKING_EFFORTS = {
-    "off",
-    "minimal",
-    "low",
-    "medium",
-    "high",
-    "xhigh",
-    "max",
-    "auto",
-}
+from model_routing import EFFORTS as THINKING_EFFORTS
 
 
 def model_identity(selector: str) -> str:

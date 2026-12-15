@@ -220,6 +220,10 @@ class FakeClient:
         self.owner, self.engine, self.native = owner, engine, None
         self.statuses, self.limitations = ["done"], []
         self.create_error = None
+    def request(self, method, path):
+        if method == "GET" and path == "/api/exploration/intents?task=7&page=1&limit=100":
+            return {"items": [], "has_more": False}
+        raise AssertionError((method, path))
     def pin_declared_targets(self, task_id, data):
         self.asserted_scope = data["scope"]
     def event(self, operation):
@@ -235,7 +239,7 @@ class FakeClient:
         self.event("create")
         if self.create_error:
             raise RuntimeError(self.create_error)
-        self.native = {"id": "7" if self.engine == "artex" else "8", "name": "vulnops-" + data["run"] + "-" + self.engine, "status": "running", "paused": False}
+        self.native = {"id": "7" if self.engine == "artex" else "8", "name": "vulnops-" + data["run"] + "-" + self.engine, "target_gate": True, "status": "running", "paused": False}
         return self.native["id"]
     def control(self, task_id, action):
         self.event(action)
@@ -411,6 +415,7 @@ class ScopeAndDeployment(unittest.TestCase):
                        {"cidr": "192.0.2.0/24", "protocol": "tcp", "ports": [{"start": 90, "end": 80}]}):
             with self.subTest(target=target), self.assertRaises(ValueError):
                 contract.compile_scope({"application": "shop", "targets": [target]})
+        self.assertEqual(contract.config(values={})["default_engine"], "antifox")
         for values in ({"default_engine": "direct"}, {"timeout_seconds": -1}, {"min_free_disk_gib": -1}, {"api_key": "fixture"}):
             with self.assertRaises(ValueError):
                 contract.config(values=values)
@@ -557,12 +562,32 @@ class AuditGateway(unittest.TestCase):
             self.assertEqual((status, json.loads(body)), (200, {"choices": []}))
             sent = json.loads(server.replies.stdin.getvalue())
             self.assertEqual(sent["body"], {"model": server.model, "messages": [], "reasoning_effort": "high", "tools": []})
+            server.effort = "persistent"
+            server.replies.response(200, {"choices": []})
+            self.assertEqual(request(reasoning_effort="low")[0], 200)
+            self.assertEqual(json.loads(server.replies.stdin.getvalue().splitlines()[-1])["body"]["reasoning_effort"], "persistent")
             server.replies.response(200, "data: [DONE]\n\n")
             self.assertEqual(request(stream=True), (200, b"data: [DONE]\n\n"))
             server.replies.response(401, {"error": "sensitive provider text"})
             status, body = request()
             self.assertEqual(status, 502)
             self.assertNotIn(b"sensitive", body)
+
+
+    def test_persistent_must_be_advertised_on_the_exact_route(self):
+        import io
+        import live_gateway
+        from types import SimpleNamespace
+        def catalog(efforts):
+            body = {"models": [{"provider": "p", "id": "red", "thinking": {"efforts": efforts}},
+                               {"provider": "other", "id": "red", "thinking": {"efforts": ["persistent"]}}]}
+            return SimpleNamespace(stdin=io.StringIO(), stdout=io.StringIO(json.dumps({"status": 200, "body": body})))
+        for model, efforts in (("p/red", ["high"]), ("p/re", ["persistent"])):
+            with self.assertRaises(RuntimeError):
+                live_gateway.check_catalog(catalog(efforts), model, "persistent")
+        process = catalog(["high", "persistent"])
+        live_gateway.check_catalog(process, "p/red", "persistent")
+        self.assertEqual(json.loads(process.stdin.getvalue())["path"], "/v1/pi/models")
 
 
 class Adapters(unittest.TestCase):
@@ -620,16 +645,19 @@ class Adapters(unittest.TestCase):
                 (detail, "decision_source", "model"), (audit, "merged_ask", True),
                 (audit, "targets", [target, target]), (target, "pin_id", 8),
                 (target, "reason", "new_ip"), (target, "reason", "revoked"),
-                (target, "host", "192.0.2.11"), (target, "port", 8443),
+                (target, "host", "192.0.2.11"),
                 (target, "redirect_from", "other:80"), (target, "resolved_ips", []),
                 (target, "resolved_ips", ["192.0.2.10", "192.0.2.11"]),
             ]:
                 with self.subTest(key=key, value=value), patch.dict(obj, {key: value}):
                     self.assertEqual(check(), [])
+            for port in (0, 8443):
+                with patch.dict(target, {"port": port}):
+                    self.assertEqual(check(), [(route, {"decision": "denied"})])
             respond["GET", "/api/tasks/7/target-pins"] = 200, {"pins": [dict(target, status="revoked")]}
             self.assertEqual(check(), [])
             respond["GET", "/api/tasks/7/target-pins"] = 200, {"pins": []}
-            respond["GET", "/api/intercept/task/7"] = 200, {"items": [dict(pending, status="denied")]}
+            respond["GET", "/api/intercept/task/7"] = 200, {"items": [dict(pending, id=22, status="denied")]}
             self.assertEqual(check(), [])
 
     def test_artex_declared_name_uses_intake_ips_and_exclusions(self):
@@ -740,7 +768,12 @@ class Adapters(unittest.TestCase):
                     body = next(row[3] for row in service.requests if row[:2] == ("POST", "/api/tasks"))
                     self.assertEqual(body["timeout_seconds"], 2)
                     self.assertIn("192.0.2.10", body["goal"])
+                    self.assertIn("Revisit gaps", body["goal"])
+                    settings = next(row[3] for row in service.requests if row[:2] == ("PUT", "/api/settings"))
+                    self.assertTrue(settings["traffic_capture"])
+                    self.assertEqual(settings.get("agent_traffic_binding", False), engine == "artex")
                     if engine == "artex":
+                        self.assertIn("report read-back", body["goal"])
                         self.assertTrue(body["target_gate"])
                         self.assertIn("/workspace", body["goal"])
                         self.assertIn("declared port", body["goal"])
@@ -1124,6 +1157,9 @@ class ReplayPublication(unittest.TestCase):
             service.docx = raw.getvalue()
             host.start = lambda engine: native if engine == "antifox" else self.fail("unexpected report engine")
             result = assessment.finish(Path(data["harness_root"]), data["run"], bundle.load_records(data, host.state), host=host)
+            coverage = json.loads(result.with_name("coverage.json").read_text())
+            self.assertTrue(coverage["incomplete"])
+            self.assertIn("coverage.json", result.read_text())
             published = json.loads(result.with_name("results.json").read_text())
             self.assertEqual(published["attachments"], [])
             self.assertFalse(list(result.parent.rglob("*.docx")))

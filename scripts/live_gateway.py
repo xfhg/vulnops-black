@@ -108,6 +108,26 @@ class Chat(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
 
+def check_catalog(process, model, effort):
+    # OMP can resolve fuzzy names and clamp an unsupported effort. The
+    # OpenAI-compatible listing omits effort metadata, so use OMP's native
+    # listing for an explicitly requested persistent run.
+    persistent = effort == "persistent"
+    path = "/v1/pi/models" if persistent else "/v1/models"
+    print(json.dumps({"id": 0, "path": path}), file=process.stdin, flush=True)
+    catalog = json.loads(process.stdout.readline())
+    if catalog["status"] == 200:
+        if persistent:
+            for row in catalog["body"]["models"]:
+                if f"{row['provider']}/{row['id']}" == model:
+                    if effort in (row.get("thinking") or {}).get("efforts", []):
+                        return
+                    break
+        elif any(row["id"] == model for row in catalog["body"]["data"]):
+            return
+    raise RuntimeError("audit model or reasoning effort missing from OMP")
+
+
 def serve():
     address, model, effort, key = json.loads(sys.stdin.readline())
     with ThreadingHTTPServer((address, 0), Chat) as server:
@@ -120,11 +140,7 @@ def serve():
         try:
             if not json.loads(server.omp.stdout.readline()).get("ready"):
                 raise RuntimeError("OMP failed to start")
-            # OMP also accepts fuzzy selectors. Never fall back to a different model.
-            print(json.dumps({"id": 0, "path": "/v1/models"}), file=server.omp.stdin, flush=True)
-            catalog = json.loads(server.omp.stdout.readline())
-            if catalog["status"] != 200 or not any(row["id"] == model for row in catalog["body"]["data"]):
-                raise RuntimeError("audit model missing from OMP")
+            check_catalog(server.omp, model, effort)
             server.replies = Replies(server.omp)
             threading.Thread(target=server.serve_forever, daemon=True).start()
             print(server.server_port, flush=True)
@@ -164,7 +180,7 @@ def audit_gateway(root, address):
             raise RuntimeError("OMP gateway startup timed out")
         port = process.stdout.readline().strip()
         if not port.isdecimal() or not 1024 <= int(port) <= 65535:
-            raise RuntimeError("OMP gateway unavailable. Check the configured audit model and the audit operator login.")
+            raise RuntimeError("OMP gateway unavailable. Check the configured audit model, reasoning effort and operator login.")
         yield {"LIVE_LLM_MODEL": model, "LIVE_LLM_BASE_URL": f"http://{address}:{port}/v1", "LIVE_LLM_API_KEY": key}
     finally:
         process.stdin.close()

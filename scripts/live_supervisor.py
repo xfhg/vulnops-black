@@ -10,6 +10,7 @@ from pathlib import Path
 import signal
 import time
 
+from live_artex import attend
 from advantage_contract import component, inside
 from live_contract import ENGINES, ROOT, atomic_json, checked_json, checked_publication, config, digest, locks, safe_text, selected_engines, url_allowed, validate_compiled
 from live_contract import mirror_json
@@ -175,6 +176,8 @@ def recover_orphans(host, previous=None):
                     if matches:
                         task_id = receipt["task_id"] = str(matches[0]["id"])
                 if engine == "decepticon" and receipt and task_id and client.thread_id:
+                    if receipt.get("thread_id", client.thread_id) != client.thread_id:
+                        raise ValueError("Decepticon recovery thread mismatch")
                     receipt["thread_id"] = client.thread_id
                 for task in tasks:
                     if str(task.get("id")) == task_id:
@@ -197,6 +200,7 @@ def recover_orphans(host, previous=None):
                 rows = checked_json(directory / "observations.json")
             status = terminal_status(native_status) if native_status in TERMINAL else "timeout" if 0 < receipt["deadline_unix"] < time.time() else "cancelled"
             receipt.update(status="cleanup_failed" if cleanup == "failed" else status, cleanup=cleanup, finished_at=now())
+            receipt["limitations"].extend(x for x in getattr(client, "limitations", []) if x not in receipt["limitations"])
             receipt["limitations"].append("Recovered after the previous supervisor exited.")
             save_record(directory, receipt, rows)
     try:
@@ -341,6 +345,12 @@ def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
                     receipt["status"] = "failed"
                     receipt["limitations"].append("Engine paused; any pending native permission remains unapproved.")
                     break
+                if engine == "artex":
+                    reason = attend(client, task, data)
+                    if reason:
+                        receipt["status"] = "failed"
+                        receipt["limitations"].append(reason)
+                        break
                 delay = 1 if monotonic() < fingerprint_until else data["live_config"]["poll_seconds"]
                 sleep(min(delay, max(0, deadline - monotonic())))
             host.firewall()

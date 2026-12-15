@@ -82,7 +82,14 @@ use a compiled LiveScope and the separate `inet vulnops_live`
 nftables table. ARTEX retains its runner sandbox. AntiFox executes in its
 own container. Decepticon uses its native engagement client in LangGraph.
 Only its sandbox has target access. Its LiteLLM proxy connects to the gateway.
-Each engagement has separate storage and a read-only scope.
+Each engagement has separate storage and a read-only scope. A continuation
+uses the original thread and is permitted only after a graph recursion error
+and measurable progress. Cancellation targets the active child run.
+
+Before guided replay, the supervisor saves a private digest of the blind
+results and scenario inventory. Publication checks that snapshot and the
+archived replay receipts, then writes a separate `coverage.json`. Guided
+evidence cannot support blind findings or change the blind score.
 
 The default gateway starts as the non-root audit operator and uses
 `omp auth-gateway stdio` with the audit home. The host exposes one authenticated

@@ -104,8 +104,8 @@ original publications.
 
 ## Live discovery
 
-Use `/scan-live --engine decepticon` in a prepared Linux OMP session. ARTEX is
-the default. A completed audit is optional. For discovery without source,
+Use `/scan-live` in a prepared Linux OMP session for AntiFox. Use
+`--engine artex` or `--engine decepticon` for a separate investigation. A completed audit is optional. For discovery without source,
 set `application` in `context/target.json` or use the first service as its ID.
 Engine runs derive the network scope from the listed hosts, protocols and
 ports. Discovered destinations outside this scope remain unexecuted leads.
@@ -122,7 +122,15 @@ See the [installation and operator procedure](deploy/live-engines/README.md).
 Engine findings require an independently executed VulnOps replay before they
 receive a decisive outcome. The immutable bundle is published under
 `scans/<application>/live-assessments/<run>/`. It contains JSON, Markdown,
-execution receipts, replay evidence, metrics, and source-review leads. Accepted
+execution receipts, replay evidence, metrics, and source-review leads.
+
+The controller saves independently reproduced blind findings first. Then it
+checks gaps against observed workflows or a trusted scenario inventory.
+The first guided replay freezes the findings and scenario list. Read
+`coverage.json` for blind and guided counts, negative results, blocked
+checks, exclusions and untested cases. A missing inventory means coverage
+is unknown. Count effects, not URLs, training grades or lessons.
+ Accepted
 AntiFox finding-node IDs can produce an English DOCX in private engine storage.
 An empty selection skips generation. Before a new ThreatModel, the hunt-plan
 builder snapshots the prior leads. Each lead then needs a fresh source-review

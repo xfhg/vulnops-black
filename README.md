@@ -261,9 +261,10 @@ If a finding needs deeper investigation, use
 ARTEX, AntiFox and Decepticon share the existing audit model and OMP sign-in.
 [Target configuration](deploy/live-engines/README.md)
 
-`/verify-live` defaults to direct host probes. `/scan-live` defaults to ARTEX and
+`/verify-live` defaults to direct host probes. `/scan-live` defaults to AntiFox and
 can run before a source audit. `both` runs ARTEX first, then AntiFox. VulnOps
-replays claimed effects and preserves engine provenance. AntiFox's English DOCX
+replays claimed effects independently. The follow-up coverage pass records
+missed scenarios in `coverage.json` without adding them to the blind score. AntiFox's English DOCX
 stays in private engine storage. The next source audit
 reviews discovery leads against current source. [Live-engine workflow](WORKFLOWS.md#live-discovery)
 

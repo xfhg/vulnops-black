@@ -76,7 +76,7 @@ Do not execute target code, contact services, or acquire broader authority.
 A different objective becomes a source-backed rabbit hole; normal dependency
 navigation does not need a new task. An inapplicable lens is source-backed.
 
-On the Linux 19.2.1 runtime, use `ast_grep` for structural search with one
+On the Linux 19.7.0 runtime, use `ast_grep` for structural search with one
 explicit absolute regular source file from the repository inventory and an
 explicit canonical grammar name in `lang`. Reopen matched lines before citing
 them. Use grep and read for filenames containing spaces or characters outside

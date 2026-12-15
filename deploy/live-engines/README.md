@@ -71,12 +71,18 @@ The audit gateway matches concurrent responses by request ID. Native engine
 and provider limits still apply. Long runs can consume substantial model
 quota and host resources. Cancel the run if needed.
 
-ARTEX verification asks for an evidence report even when the claim is
-contradicted or unresolved. Worker shell commands use the sandbox's
-`/workspace` mount and `python3`. A native request for operator input can
-keep the task open. Check the ARTEX task for a paused worker or a request
-for review. A saved report does not establish a finding. VulnOps still
-requires independent replay.
+ARTEX verifies delivery by reading its own report in the worker directory.
+Traffic binding uses captured requests. VulnOps can answer a worker's
+environment question with fixed sandbox instructions. It refuses clear
+out-of-scope target requests. It leaves access decisions to the operator.
+An unresolved approval or a stalled planner is a limitation. A saved report
+does not establish an exploit.
+
+If Decepticon reaches its native graph recursion limit after measurable
+progress, the adapter resumes the same thread from its checkpoint. The receipt
+keeps the original run ID. Cancellation follows the active run. A repeated
+checkpoint without progress, another error or an interrupt stops recovery.
+Independent replay is required even for findings the engine marked verified.
 
 A zero `deadline_unix` in a receipt means the supervisor has no deadline.
 Existing receipts retain their original deadlines. On upgrade, VulnOps
@@ -94,6 +100,11 @@ engine. Containers get a temporary bearer restricted to that model. OMP keeps
 the provider login and handles refresh. The supervisor closes the gateway on
 completion, failure or cancellation. AntiFox opens a new one only when a
 report needs generation. Direct verification and empty audits skip it.
+
+The pinned Linux OMP 19.7.0 gateway accepts `persistent` for compatible
+models. For example, an audit route of `openai-codex/gpt-6.3-astra:persistent`
+also selects that effort for all three engines. No live override is needed.
+Existing explicit engine and model choices take precedence over defaults.
 
 For a new host, use the normal audit sign-in procedure before live work. If the
 check fails, verify that the operator can use the configured model and that it
@@ -130,7 +141,7 @@ sudo python3 /opt/vulnops/scripts/live-engines.py bootstrap --engine decepticon
 sudo python3 /opt/vulnops/scripts/live-engines.py doctor
 ```
 
-`/verify-live` keeps `direct` as its default. `/scan-live` defaults to ARTEX and
+`/verify-live` keeps `direct` as its default. `/scan-live` defaults to AntiFox and
 can start without a completed source audit. Native storage lives below
 `/var/lib/vulnops-live`. ARTEX listens only on `127.0.0.1:8787`; AntiFox listens
 only on `127.0.0.1:8797`. The databases, recording proxies and ARTEX runner have

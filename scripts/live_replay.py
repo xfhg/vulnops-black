@@ -129,7 +129,9 @@ def helper_bytes(workspace, name):
 
 
 def replay(data, host, name, *, cancelled=lambda: False, runner=scoped_process):
+    from live_coverage import begin_guided
     path, content = helper_bytes(data["workspace"], name)
+    begin_guided(data, host.state, name)
     argv = ["python3", str(path)] if path.suffix == ".py" else ["/bin/bash", str(path)] if path.suffix == ".sh" else [str(path)]
     rid = "RP-" + uuid4().hex[:16]
     started = now()

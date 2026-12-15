@@ -26,35 +26,35 @@
           "properties": {
             "audit_lead": {
               "type": "string",
-              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|auto)$"
+              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|persistent|auto)$"
             },
             "recon": {
               "type": "string",
-              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|auto)$"
+              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|persistent|auto)$"
             },
             "sast": {
               "type": "string",
-              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|auto)$"
+              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|persistent|auto)$"
             },
             "campaign_planning": {
               "type": "string",
-              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|auto)$"
+              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|persistent|auto)$"
             },
             "intrusion": {
               "type": "string",
-              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|auto)$"
+              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|persistent|auto)$"
             },
             "synthesis": {
               "type": "string",
-              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|auto)$"
+              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|persistent|auto)$"
             },
             "final_verification": {
               "type": "string",
-              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|auto)$"
+              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|persistent|auto)$"
             },
             "reproduction": {
               "type": "string",
-              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|auto)$"
+              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|persistent|auto)$"
             }
           }
         },
@@ -81,65 +81,65 @@
           "properties": {
             "vulnops-recon": {
               "type": "string",
-              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|auto)$"
+              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|persistent|auto)$"
             },
             "vulnops-recon-overview": {
               "type": "string",
-              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|auto)$"
+              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|persistent|auto)$"
             },
             "vulnops-recon-trust": {
               "type": "string",
-              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|auto)$"
+              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|persistent|auto)$"
             },
             "vulnops-recon-inputs": {
               "type": "string",
-              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|auto)$"
+              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|persistent|auto)$"
             },
             "vulnops-threat-hunter": {
               "type": "string",
-              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|auto)$"
+              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|persistent|auto)$"
             },
             "vulnops-threatmodel": {
               "type": "string",
-              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|auto)$"
+              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|persistent|auto)$"
             },
             "vulnops-deepdive-chunk": {
               "type": "string",
-              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|auto)$"
+              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|persistent|auto)$"
             },
             "vulnops-verify-one": {
               "type": "string",
-              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|auto)$"
+              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|persistent|auto)$"
             },
             "vulnops-campaign-planning": {
               "type": "string",
-              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|auto)$"
+              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|persistent|auto)$"
             },
             "vulnops-intrusion": {
               "type": "string",
-              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|auto)$"
+              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|persistent|auto)$"
             },
             "vulnops-intrusion-campaign": {
               "type": "string",
-              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|auto)$"
+              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|persistent|auto)$"
             },
             "vulnops-gap-exploration": {"$ref": "#/$defs/advantageSelector"},
             "vulnops-gap-investigator": {"$ref": "#/$defs/advantageSelector"},
             "vulnops-synthesis": {
               "type": "string",
-              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|auto)$"
+              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|persistent|auto)$"
             },
             "vulnops-final-verification": {
               "type": "string",
-              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|auto)$"
+              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|persistent|auto)$"
             },
             "vulnops-independent-verify-one": {
               "type": "string",
-              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|auto)$"
+              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|persistent|auto)$"
             },
             "vulnops-reproduce-one": {
               "type": "string",
-              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|auto)$"
+              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|persistent|auto)$"
             }
           }
         },
@@ -152,7 +152,7 @@
           "properties": {
             "audit": {
               "type": "string",
-              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|auto)$"
+              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|persistent|auto)$"
             }
           }
         }
@@ -160,7 +160,7 @@
     },
     "advantageSelector": {
       "type": "string",
-      "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|auto)$"
+      "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|persistent|auto)$"
     },
     "advantage": {
       "type": "object", "additionalProperties": false,
@@ -216,7 +216,7 @@
           "properties": {
             "remediation": {
               "type": "string",
-              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|auto)$"
+              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|persistent|auto)$"
             }
           }
         },
@@ -230,11 +230,11 @@
           "properties": {
             "vulnops-remediation": {
               "type": "string",
-              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|auto)$"
+              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|persistent|auto)$"
             },
             "vulnops-remediate-one": {
               "type": "string",
-              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|auto)$"
+              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|persistent|auto)$"
             }
           }
         },
@@ -247,7 +247,7 @@
           "properties": {
             "remediation": {
               "type": "string",
-              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|auto)$"
+              "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|persistent|auto)$"
             }
           }
         }

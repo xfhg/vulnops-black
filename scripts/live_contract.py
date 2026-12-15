@@ -21,7 +21,7 @@ from remediation_common import atomic_json
 ROOT = Path(__file__).resolve().parents[1]
 PAIR = ("artex", "antifox")
 ENGINES = (*PAIR, "decepticon")
-DEFAULTS = {"default_engine": "artex", "scope": "context/live-scope.json", "timeout_seconds": 0,
+DEFAULTS = {"default_engine": "antifox", "scope": "context/live-scope.json", "timeout_seconds": 0,
             "min_free_disk_gib": 0, "poll_seconds": 5}
 NEVER = tuple(ipaddress.ip_network(x) for x in ("169.254.169.254/32", "fd00:ec2::254/128"))
 _spec = importlib.util.spec_from_file_location("live_redactor", ROOT / "scripts/redact-output.py")

@@ -9,8 +9,18 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
+from live_artex import REPORT_BRIEF, deny_outside
 from live_contract import (DEFAULT_ARTIFACT_LIMIT, address_allowed, digest, host_name, intercept_rules,
                            public_url, resolve, safe_text, transport, url_allowed)
+
+
+DISCOVERY = (
+    "Investigate material exploitable weaknesses for this report. Inventory reachable features and "
+    "work through each authorized workflow, including authenticated routes when permitted. Test distinct "
+    "security boundaries with a control and an impact comparison. Record reproducible findings as you go. "
+    "Revisit gaps before finishing. Distinguish tested negatives, blocked tests and untested areas. "
+    "Use only in-scope resources and redact credentials and session data."
+)
 
 
 class APIError(RuntimeError):
@@ -170,6 +180,7 @@ class Client:
         settings = {"web_search_enabled": False, "traffic_capture": True}
         if self.engine == "artex":
             settings["llm_pool_enabled"] = False
+            settings["agent_traffic_binding"] = True
         else:
             settings["global_proxy"] = ""
         self.request("PUT", "/api/settings", settings)
@@ -208,7 +219,7 @@ class Client:
         if data["mode"] == "verify":
             goal += "Investigate these existing cases and their missing proof: " + json.dumps(data["cases"], ensure_ascii=False)
         else:
-            goal += "Find and demonstrate material exploitable weaknesses."
+            goal += DISCOVERY
         goal += "\nStarting routes: " + json.dumps(starts) + "\nAuthorized scope: " + json.dumps(scope, sort_keys=True)
         body = {"name": "vulnops-" + data["run"] + "-" + self.engine, "description": data["application"] + " live " + data["mode"],
                 "goal": goal, "llm_profile_id": profile_id}
@@ -353,14 +364,21 @@ class Artex(Client):
                 continue
             audit = detail.get("audit") or {}
             targets = audit.get("targets") or []
-            if audit.get("merged_ask") or len(targets) != 1 or not self.declared_target(data, targets[0]):
+            if audit.get("merged_ask") or len(targets) != 1:
+                continue
+            if deny_outside(data, targets[0]):
+                self.request("POST", "/api/intercept/pending/" + key + "/decide", {"decision": "denied"})
+                self.__dict__.setdefault("_declined", set()).add((task_id, key))
+                continue
+            if not self.declared_target(data, targets[0]):
                 continue
             # A previous denial or revocation always requires a new operator decision.
             pins = self.request("GET", "/api/tasks/" + identifier(task_id) + "/target-pins")["pins"]
             if any(pin["host"] == targets[0]["host"] and pin["port"] in (0, targets[0]["port"]) for pin in pins or []):
                 continue
             history = self.request("GET", "/api/intercept/task/" + task_id)["items"]
-            if any(r["decision_source"] == "target" and r["status"] == "denied" for r in history):
+            if any(r["decision_source"] == "target" and r["status"] == "denied"
+                   and (task_id, str(r.get("id"))) not in getattr(self, "_declined", ()) for r in history):
                 continue
             self.request("POST", "/api/intercept/pending/" + key + "/decide", {"decision": "allowed"})
 
@@ -372,11 +390,7 @@ class Artex(Client):
                             " Read it back there and record its location. Include evidence and limitations"
                             " for each outcome, including negative and inconclusive results."
                             " Only claim a vulnerability with the required proof.\n" + body["goal"])
-        # The controller's task path is absent from the required worker sandbox.
-        body["goal"] += ("\nWorker shell commands run under /workspace. Use relative paths from the current"
-                         " directory and python3 for Python. /app/data/tasks exists only on the controller."
-                         " For HTTP checks use full literal URLs with the declared port so the target"
-                         " gate can match the exact destination. Never request every port.")
+        body["goal"] = REPORT_BRIEF + "\n" + body["goal"]
         body.update(llm_profile_ids=[profile_id], target_gate=True, intercept_rules=intercept_rules(data["scope"]),
                     llm_rotate=False)
         return body

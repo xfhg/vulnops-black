@@ -251,7 +251,8 @@ def metrics(data, bundle, results):
     assessed = operator["operator_minutes"] is not None and operator["baseline_operator_minutes"] is not None
     return {"accepted_findings": len(accepted), "engine_elapsed_seconds": round(elapsed, 2), "model_usage": usage,
             "duplicate_observations": duplicates,
-            "failed_reproductions": sum(row["exit_code"] != 0 or row["result"]["outcome"] != "reproduced" for row in bundle["replays"].values()),
+            "failed_reproductions": sum(row["exit_code"] != 0 or row["result"]["outcome"] != "reproduced" for row in bundle["replays"].values()
+                                        if not row["script"].startswith("helpers/guided/")),
             **operator, "pilot_result": "success" if reduced or operator["material_findings_missed_by_direct"] else "not_met" if assessed else "pending"}
 
 

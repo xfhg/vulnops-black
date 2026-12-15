@@ -64,7 +64,7 @@ export function installLiveVerification(pi, sessionState, parseArgs) {
     },
   });
   pi.registerCommand("scan-live", {
-    description: "Discover live weaknesses with ARTEX (default), AntiFox, Decepticon, or both. Options: --engine artex|antifox|decepticon|both, --scope file.",
+    description: "Discover live weaknesses with AntiFox (default), ARTEX, Decepticon, or both. Options: --engine artex|antifox|decepticon|both, --scope file.",
     handler: async (args) => pi.sendUserMessage(("scan-live " + args).trim()),
   });
 

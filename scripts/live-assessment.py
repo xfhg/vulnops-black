@@ -12,6 +12,7 @@ import sys
 from urllib.parse import quote
 
 from advantage_contract import component, inside
+from live_coverage import coverage_ledger, coverage_summary
 from live_bundle import collect_docx, discovery_reviews, publication_directory, stage_sidecars
 from live_contract import ROOT, atomic_json, checked_json, checked_publication, digest, public_url, safe_text, url_allowed
 from live_intake import target_config, input_record, inventory, prepared_reply
@@ -85,6 +86,7 @@ def finish(root, run, bundle, *, host=None, cancelled=lambda: False):
     if not isinstance(results, list):
         raise ValueError("results.json must be an array")
     discovery_reviews(data, results, bundle)
+    coverage = coverage_ledger(data, results, bundle, host.state if host else None)
     if host:
         collect_docx(data, bundle, host, cancelled=cancelled)
     limitations = [*data["limitations"], *bundle["limitations"], *(text for receipt in bundle["receipts"] for text in receipt["limitations"])]
@@ -93,6 +95,7 @@ def finish(root, run, bundle, *, host=None, cancelled=lambda: False):
              "[Source-review leads](source-review-leads.json) require fresh review in the next source audit."]
     for name, source in data["sources"].items():
         lines.append("- [" + prose(name) + " source report](" + quote(os.path.relpath(Path(source) / "report/security-report.md", out)) + ")")
+    lines += ["", coverage_summary(coverage)]
     if not results:
         lines += ["", "No live finding was accepted for this assessment. Engine observations remain available as leads."]
     helpers = set()
@@ -113,6 +116,7 @@ def finish(root, run, bundle, *, host=None, cancelled=lambda: False):
             dest.write_bytes(content)
             dest.chmod(path.stat().st_mode & 0o777)
         stage_sidecars(staged, data, bundle, results)
+        atomic_json(staged / "coverage.json", coverage)
         result = {"schema_version": "2.0", "execution_kind": "live-assessment", "publication_status": "complete", "application": data["application"],
                   "run": run, "engine": data["engine"], "scope_sha256": data["scope"]["sha256"], "findings": results,
                   "attachments": [], "limitations": list(dict.fromkeys(limitations))}

@@ -7,7 +7,7 @@ from pathlib import Path
 from uuid import UUID
 
 from live_contract import ROOT, digest, native_scope, validate_compiled
-from live_api import APIError, normalized
+from live_api import APIError, DISCOVERY, normalized
 from artifact_policy import DEFAULT_ARTIFACT_LIMIT
 
 PROVIDER_BRIDGE = "vnlive_llm"
@@ -160,7 +160,7 @@ class Decepticon:
         return tasks
 
     def create(self, data, profile_id):
-        intent = "Discover weaknesses on the authorized test endpoints."
+        intent = DISCOVERY
         if data["mode"] == "verify":
             intent = "Verify only these audit cases and their missing proof: " + json.dumps(data["cases"])
         name = engagement(data)
@@ -170,7 +170,8 @@ class Decepticon:
                    "Omit engagement_name when calling commit_opplan. Use objective titles for descriptions.")
         task = self.call("start", name=name, targets=[e["url"] for e in data["endpoints"]],
                          instruction=intent + " Respect plan/roe.json and these exact destinations and ports: "
-                         + json.dumps(data["scope"]) + " Write each finding to /workspace/findings/FIND-<number>.md.")
+                         + json.dumps(data["scope"]) + " Use the native artifact registry for each finding. Keep the assigned"
+                         " publication checks and original verdicts. Summarize any blocked drafts separately.")
         self.thread_id = native_id(task["thread_id"])
         return native_id(task["id"])
 
@@ -178,11 +179,18 @@ class Decepticon:
         return self.call(operation, thread_id=native_id(self.thread_id), id=native_id(task_id))
 
     def task(self, task_id):
-        return self.request("status", task_id)
+        task = self.request("status", task_id)
+        if task.get("status") == "failed":
+            # A separate call rechecks the supervisor budget before dispatch.
+            task = self.call("continue", thread_id=native_id(self.thread_id), id=native_id(task_id),
+                             active_id=native_id(task["active_id"]))
+            if task.get("stalled"):
+                self.limitations.append("Decepticon graph step limit reached without further objective or finding progress.")
+        return task
 
     def control(self, task_id, action):
         # A live background run needs no resume. Never acknowledge permission prompts.
-        if action != "resume" or self.task(task_id)["status"] != "running":
+        if action != "resume" or self.request("status", task_id)["status"] != "running":
             raise APIError("Decepticon is waiting for a native decision and cannot be resumed automatically")
 
     def pause(self, task_id):
@@ -193,7 +201,7 @@ class Decepticon:
         self._usage = result["usage"]
         self.limitations.extend(result["limitations"])
         rows = {}
-        for record in result["findings"]:
+        for record in [*result["findings"], *result.get("drafts", [])]:
             fid = digest(record)
             row = normalized("decepticon", task_id, fid, record, record, [])
             rows[row["id"]] = row

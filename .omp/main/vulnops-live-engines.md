@@ -62,6 +62,57 @@ Merge duplicate engine observations only when they describe the same attacker
 path and effect. Preserve their original observation IDs. Record all material
 limits; an empty result array is valid. Source locations are optional navigation
 leads and must remain relative to the application source root.
+Use unique public response URLs. For blind browser findings use the structured
+browser observation below in the independent replay.
+
+## Second pass for discovery only
+
+Finish blind discovery first, including its independent replays. Leave its
+`results.json` unchanged from this point. Never feed an expected scenario list
+to the engine. Do not start another engine or ask the operator for configuration.
+
+Now inventory scenarios from in-scope menus, forms, observed operations and
+available documentation for this application version. Use one row per expected
+security effect and operation. Build `coverage.json` in the probe workspace
+yourself. Include every inventoried scenario, even when it cannot be tested.
+Give the source of each expectation, a stable ID of letters, digits, hyphens
+or underscores, and the effective public URL without query or fragment.
+An observed page or assignment alone does not establish a test. With no
+reliable inventory, write `[]` and report incomplete coverage.
+
+```json
+[
+  {"id":"peer-read","source":"Observed orders list","expected":"A peer can read an owner's order","method":"http","url":"https://shop.audit.internal/api/orders/fixture","status":"demonstrated","finding":"LF-001","replay":"RP-0123456789abcdef"},
+  {"id":"cart-render","source":"Observed cart form","expected":"A harmless marker executes in the cart","method":"browser","url":"https://shop.audit.internal/cart","status":"untested"}
+]
+```
+
+Reference a reproduced blind finding and its matching receipt only once.
+For each remaining authorized scenario, run a separate
+`live-replay helpers/guided/<id>.py`. The first guided replay freezes the
+blind results, finding links and scenario definitions. Only status, reason and
+replay references can then change. Keep guided results out of blind findings.
+
+Use fresh disposable accounts or fresh sessions per scenario. Never reuse
+cookies or profiles across scenarios. Compare a control input with the
+attempted effect. Use an installed browser in the same scoped replay sandbox
+with a new temporary profile for browser behavior. Measure a harmless page
+marker against an inert control. Reflection or a passing grade alone cannot
+prove execution. If the browser, access or safe setup is unavailable, record
+`blocked` with a reason. Keep prohibited actions and out-of-scope destinations
+`excluded` with a reason. Leave unattempted cases `untested`.
+
+Use the normal replay JSON. In a guided helper, set its `observation` string
+to `json.dumps({"fresh_session": True, "method": "http", "control": baseline, "observed": effect})`
+using short sanitized descriptions of actual results. For a browser check use
+`"method": "browser"` and include `"browser_marker"` with the measured boolean.
+Only a successful `reproduced` receipt supports `demonstrated`. Only a successful
+`contradicted` receipt supports `tested_without_reproduction`. Put that receipt ID
+in `replay`. Leave `finding` absent for guided checks. Inconclusive or failed
+attempts stay `blocked` with a reason, without claiming a decisive receipt.
+Report blind and guided totals separately, including remaining limitations.
+
+## Publication
 
 If actual operator effort has been measured, write `operator-metrics.json` with
 `operator_minutes`, `baseline_operator_minutes`, and

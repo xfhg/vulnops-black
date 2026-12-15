@@ -470,7 +470,7 @@ Canonical task artifact: `tool-collection/collection.json`.
 
 Launch top-level task `ThreatHunter` with agent `vulnops-threat-hunter`.
 The phase/group/path remains `sast`; worker identities and model routes are unchanged.
-On pinned Linux OMP 19.2.1, deep-dive workers can search a single source file
+On pinned Linux OMP 19.7.0, deep-dive workers can search a single source file
 with `ast_grep` and a local grammar. Use `grep` and `read` when unavailable.
 The SAST verifier autoloads exclusion rules, self-verification and severity guidance.
 
@@ -1138,7 +1138,7 @@ helpers under `scans/<application>/live-verifications/<run>/`.
 Use `--case audit:F-001` with the requested case ID to limit work to a single
 eligible finding. For engine-backed verification, and for discovery
 with `/scan-live [--engine artex|antifox|decepticon|both] [--scope <file>]`, follow
-`.omp/main/vulnops-live-engines.md`. Discovery defaults to ARTEX and does not
+`.omp/main/vulnops-live-engines.md`. Discovery defaults to AntiFox and does not
 require a completed source audit. Use the prepared immutable input; never widen
 its scope. Derive LiveScope from `context/target.json` endpoints and optional exclusions.
 Keep explicit `--scope` and existing legacy `context/live-scope.json` permissions.
@@ -1182,7 +1182,7 @@ assessments even when terminal envelopes are unusable. Retain depth-specific
 waves; OMP's concurrency semaphore is session-scoped.
 Use `write agent://<runtime-id>` only for genuine peer coordination, never progress
 heartbeats or completion. Leaf workers rely on OMP progress cards.
-On Linux OMP 19.2.1 the generated `task.crossInstance: false` setting confines
+On Linux OMP 19.7.0 the generated `task.crossInstance: false` setting confines
 peer messaging to the owning OMP instance.
 
 Do not:

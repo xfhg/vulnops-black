@@ -6,22 +6,16 @@
       "format": "tar.gz",
       "members": [
         {
-          "sha256": "91529fb86db62430ebe1cf760e7841db52572b178d4f8f9399422441b1da4121",
-          "size": 151482472,
-          "source": "pi_natives.linux-x64-baseline.node",
-          "target": "pi_natives.linux-x64-baseline.node"
-        },
-        {
-          "sha256": "30a29e16db71fac36f074ca31f6bd458b23fe8d025dffc904ae43a71bb05c0b8",
-          "size": 151417704,
-          "source": "pi_natives.linux-x64-modern.node",
-          "target": "pi_natives.linux-x64-modern.node"
+          "sha256": "445d0cd0b7cbeb6a05f334fc670e82800f5437709e8664595202fbd43ff2e29a",
+          "size": 163900712,
+          "source": "pi_natives.linux-x64.node",
+          "target": "pi_natives.linux-x64.node"
         }
       ],
-      "sha256": "22e1b88eb3e212ce3ad3bf1a077e4525022a87b9c8d93fd8193117fb718658a9",
-      "size": 120667363,
-      "url": "https://registry.npmjs.org/@oh-my-pi/pi-natives-linux-x64/-/pi-natives-linux-x64-19.2.1.tgz",
-      "version": "v19.2.1"
+      "sha256": "65f4ebba6b849c42e05e341c2ea450ff09b46c7780bd3616265584a300af2642",
+      "size": 72425933,
+      "url": "https://registry.npmjs.org/@oh-my-pi/pi-natives-linux-x64/-/pi-natives-linux-x64-19.7.0.tgz",
+      "version": "v19.7.0"
     }
   },
   "schema": "vulnops.offline-tool-lock.v2",
@@ -35,10 +29,10 @@
     },
     "omp": {
       "format": "binary",
-      "sha256": "e8b937f9bf023baa147bdd300ad5421af0a6ef8b1f350c47a9a93d5fca94feca",
-      "size": 308578480,
-      "url": "https://github.com/can1357/oh-my-pi/releases/download/v19.2.1/omp-linux-x64",
-      "version": "v19.2.1"
+      "sha256": "105989583211dddb13a9c56c0e671f380e33f15ab7f7e4a04250e7eaa441a216",
+      "size": 328870064,
+      "url": "https://github.com/can1357/oh-my-pi/releases/download/v19.7.0/omp-linux-x64",
+      "version": "v19.7.0"
     },
     "osv-scanner": {
       "format": "binary",
@@ -417,6 +411,6 @@
       }
     ],
     "release": "v1",
-    "version": "19.2.1"
+    "version": "19.7.0"
   }
 }
