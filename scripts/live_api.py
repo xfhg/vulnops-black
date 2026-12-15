@@ -81,7 +81,7 @@ class Client:
         self.price_rates = {}
         self.http = build_opener(ProxyHandler({}), NoRedirect())
 
-    def request(self, method, route, body=None, *, binary=False, limit=DEFAULT_ARTIFACT_LIMIT):
+    def request(self, method, route, body=None, *, binary=False, limit=DEFAULT_ARTIFACT_LIMIT, _renew=True):
         if not route.startswith("/api/"):
             raise ValueError("invalid engine API route")
         headers = {"Accept": "application/json"}
@@ -100,6 +100,14 @@ class Client:
                 message = safe_text(exc.read(1024).decode(errors="replace"), 500)
             finally:
                 exc.close()
+            # A local API session can expire while its native task is still running.
+            # Only a rejected request can be repeated. Never bootstrap on renewal.
+            if code == 401 and _renew and self.token and not route.startswith("/api/auth/"):
+                self.token = None
+                self.login()
+                return self.request(method, route, body, binary=binary, limit=limit, _renew=False)
+            if code in {401, 403}:
+                raise APIError(f"{self.engine} {method} {route.split('?')[0]} returned HTTP {code}") from None
             raise APIError(f"{self.engine} {method} {route.split('?')[0]} returned HTTP {code}: " + message) from None
         except (URLError, TimeoutError, OSError) as exc:
             raise APIError(f"{self.engine} API unavailable: {safe_text(str(exc), 300)}") from None
@@ -117,14 +125,18 @@ class Client:
         if not isinstance(status.get("initialized"), bool):
             raise APIError("invalid engine authentication status")
         if status["initialized"]:
-            reply = self.request("POST", "/api/auth/login", {"username": self.username, "password": self.password})
-        else:
-            body = {"password": self.password}
-            if self.engine == "artex":
-                if self.setup_token is None:
-                    raise APIError("ARTEX setup token is unavailable")
-                body["setup_token"] = self.setup_token()
-            reply = self.request("POST", "/api/auth/init", body)
+            return self.login()
+        body = {"password": self.password}
+        if self.engine == "artex":
+            if self.setup_token is None:
+                raise APIError("ARTEX setup token is unavailable")
+            body["setup_token"] = self.setup_token()
+        self._set_token(self.request("POST", "/api/auth/init", body))
+
+    def login(self):
+        self._set_token(self.request("POST", "/api/auth/login", {"username": self.username, "password": self.password}))
+
+    def _set_token(self, reply):
         token = object_response(reply, "engine authentication").get("token")
         if not isinstance(token, str) or not token:
             raise APIError("engine did not issue an authentication token")

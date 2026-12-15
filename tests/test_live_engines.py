@@ -17,7 +17,7 @@ import tempfile
 import threading
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlsplit
 import zipfile
 
@@ -755,6 +755,40 @@ class Adapters(unittest.TestCase):
                 self.assertIn(value, body["goal"])
             self.assertTrue(body["target_gate"])
             self.assertEqual(body["intercept_rules"], contract.intercept_rules(data["scope"]))
+
+    def test_expired_local_session_recovers_the_same_task(self):
+        for engine in contract.PAIR:
+            with self.subTest(engine=engine), server(engine) as service:
+                client = service.client()
+                client.token = "expired"
+                tid = service.task["id"]
+                budget = Mock(return_value=2)
+                client.request_budget = budget
+                self.assertEqual(client.task(tid)["id"], tid)
+                path = "/api/tasks/" + tid
+                self.assertEqual([(x[1], x[4]) for x in service.requests], [
+                    (path, "Bearer expired"), ("/api/auth/login", None), (path, "Bearer fixture-session")])
+                self.assertEqual(budget.call_count, 3)
+                client.token = "expired"
+                client.control(tid, "pause")
+                self.assertTrue(service.task["paused"])
+                self.assertEqual(service.requests[-1][3], {"action": "pause"})
+
+    def test_session_renewal_fails_closed(self):
+        with server("antifox") as service:
+            client = service.client()
+            for code, login_code, paths in [
+                (403, 200, ["/api/tasks"]),
+                (401, 401, ["/api/tasks", "/api/auth/login"]),
+                (401, 200, ["/api/tasks", "/api/auth/login", "/api/tasks"]),
+            ]:
+                service.requests.clear()
+                client.token = "expired"
+                service.overrides["GET", "/api/tasks"] = code, {"error": "private error"}
+                service.overrides["POST", "/api/auth/login"] = login_code, {"token": "still-invalid"}
+                with self.assertRaisesRegex(api.APIError, f"HTTP {code}$"):
+                    client.tasks()
+                self.assertEqual([x[1] for x in service.requests], paths)
 
     def test_authentication_creation_and_distinct_controls(self):
         with tempfile.TemporaryDirectory() as temp:
