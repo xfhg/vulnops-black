@@ -78,10 +78,15 @@ out-of-scope target requests. It leaves access decisions to the operator.
 An unresolved approval or a stalled planner is a limitation. A saved report
 does not establish an exploit.
 
-If Decepticon reaches its native graph recursion limit after measurable
-progress, the adapter resumes the same thread from its checkpoint. The receipt
-keeps the original run ID. Cancellation follows the active run. A repeated
+ARTEX and AntiFox renew an expired local API session on HTTP 401 and retry
+the rejected call once. Login failures and access denials remain errors.
+
+Decepticon can resume a native graph recursion failure or its explicit
+unfinished OPPLAN checkpoint after measurable progress. The adapter keeps the
+original run ID and thread. Cancellation follows the active run. A repeated
 checkpoint without progress, another error or an interrupt stops recovery.
+An active search needs a terminal receipt for the same thread and search.
+A blocked search or an exhausted native budget remains visible in the report.
 Independent replay is required even for findings the engine marked verified.
 
 A zero `deadline_unix` in a receipt means the supervisor has no deadline.

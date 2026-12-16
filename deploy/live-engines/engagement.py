@@ -159,8 +159,13 @@ async def continue_exhausted(sdk, api, current, run):
     thread, active = current["thread_id"], current["active_id"]
     # LangGraph API 0.10 exposes the typed exception on join, not runs.list.
     error = (await sdk.runs.join(thread, active)).get("__error__")
-    if (not isinstance(error, dict) or error.get("error") != "GraphRecursionError"
-            or not re.match(r"Recursion limit of 400 reached\b", error.get("message", ""))):
+    if not isinstance(error, dict):
+        return current
+    message = error.get("message", "")
+    exhausted = error.get("error") == "GraphRecursionError" and re.match(r"Recursion limit of 400 reached\b", message)
+    unfinished = error.get("error") == "SearchContractError" and message == (
+        "Repeated premature closure: OPPLAN search remains unfinished; preserve checkpoint for resumption")
+    if not exhausted and not unfinished:
         return current
     state = await api.get_state(thread)
     values = state["values"]
@@ -169,6 +174,8 @@ async def continue_exhausted(sdk, api, current, run):
             or roe.get("engagement_name") != NAME or not roe["machine_enforcement"]["in_scope"]
             or any(t.get("interrupts") for t in state.get("tasks", []))):
         raise ValueError("unbound or interrupted Decepticon engagement")
+    if unfinished and (not values.get("search_state") or values.get("search_receipt")):
+        return current
     reports = native_reports(values)
     # Only new closed objectives or finding milestones count. New messages,
     # timestamps and repeated edits to a blocked draft do not count.
@@ -180,10 +187,13 @@ async def continue_exhausted(sdk, api, current, run):
         return {**current, "stalled": True}
     # Same input as EngagementClient.send_message, with durable lineage on
     # the new run. Reject concurrent work rather than queueing another turn.
-    message = (f"Continue the existing engagement {NAME} after graph exhaustion. Keep its original scope, "
-               "permissions and goals. Use saved evidence and finish remaining work. Do not retry denied "
-               "actions or repeat completed checks. Respect publication checks. Leave blocked reports as "
-               "drafts, record the limitations and finish the assessment.")
+    message = (f"Resume engagement {NAME} from its checkpoint. Preserve scope, permissions and goals. "
+               "Use saved evidence. Never retry denied actions or repeat completed checks. "
+               "Inspect the last native review and any finalization error. Resolve remaining OPPLAN "
+               "objectives and hypotheses on evidence. Review specialist returns. Commit the assessment "
+               "with pinned artifact links. Call review_search for the current plan revision, then "
+               "finalize_search with the supported disposition. Check the returned search receipt "
+               "before replying. Correct any rejection. Preserve drafts and verdicts if blocked.")
     child = await sdk.runs.create(
         thread, assistant_id="decepticon", multitask_strategy="reject",
         input={"messages": [{"role": "user", "content": message}]},
@@ -233,6 +243,18 @@ async def main(request):
             await sdk.runs.cancel(thread, run["run_id"], wait=True)
         return current
     if op == "status":
+        if current["status"] == "completed":
+            values = (await api.get_state(thread))["values"]
+            if values.get("search_state"):
+                session = json.loads(values["search_state"])
+                receipt = json.loads(values.get("search_receipt") or "{}")
+                if (session.get("status") != "terminal" or not session.get("disposition")
+                        or receipt.get("thread_id") != thread or not session.get("run_id")
+                        or receipt.get("run_id") != session["run_id"]
+                        or receipt.get("plan_revision") != session.get("plan_revision")
+                        or receipt.get("disposition") != session["disposition"]):
+                    return {**current, "status": "failed", "missing_receipt": True}
+                current["disposition"] = session["disposition"]
         return current
     if op == "continue":
         if run["status"] != "error" or run["run_id"] != request["active_id"]:
@@ -242,7 +264,7 @@ async def main(request):
         state = await api.get_state(thread)
         result = findings(state.get("values") or {}, request["artifact_limit"])
         if current["id"] != current["active_id"]:
-            result["limitations"].append("Recovered a native graph step limit on the same thread. "
+            result["limitations"].append("Continued the native search on the same thread. "
                                          "Last native run: " + current["active_id"])
         return result
     raise ValueError("unsupported operation")

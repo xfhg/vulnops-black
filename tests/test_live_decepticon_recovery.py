@@ -79,6 +79,41 @@ class DecepticonRecovery(unittest.TestCase):
         self.assertIn("without further", self.client.limitations[-1])
         self.assertEqual(self.runs.create.await_count, 3)
 
+    def test_resume_only_native_unfinished_search_with_progress(self):
+        message = "Repeated premature closure: OPPLAN search remains unfinished; preserve checkpoint for resumption"
+        self.error.update(error="SearchContractError", message=message)
+        values = self.state["values"]
+        self.assertEqual(self.client.task(self.root)["status"], "failed")
+        values.update(search_state=json.dumps({"status": "searching"}), search_receipt="existing")
+        self.assertEqual(self.client.task(self.root)["status"], "failed")
+        values.pop("search_receipt")
+        with patch.dict(self.error, message="Review current OPPLAN before finalization"):
+            self.assertEqual(self.client.task(self.root)["status"], "failed")
+        self.runs.create.assert_not_awaited()
+        self.assertEqual(self.client.task(self.root)["status"], "running")
+        self.assertIn("finalize_search", self.runs.create.await_args.kwargs["input"]["messages"][0]["content"])
+        self.run["status"] = "error"
+        self.assertEqual(self.client.task(self.root)["status"], "failed")
+        self.runs.create.assert_awaited_once()
+
+    def test_completed_search_requires_native_receipt(self):
+        self.run["status"] = "success"
+        values = self.state["values"]
+        state = dict(status="terminal", thread_id=self.thread, run_id=str(uuid4()), plan_revision=4,
+                     disposition="search_exhausted")
+        values["search_state"] = json.dumps(state)
+        for receipt in ({}, dict(state, run_id=self.root), dict(state, plan_revision=3),
+                        dict(state, thread_id=str(uuid4())), dict(state, disposition="blocked")):
+            values["search_receipt"] = json.dumps(receipt)
+            self.assertEqual(self.client.task(self.root)["status"], "failed")
+        values["search_receipt"] = json.dumps(state)
+        self.assertEqual(self.client.task(self.root)["status"], "completed")
+        state["disposition"] = "blocked"
+        values["search_state"] = values["search_receipt"] = json.dumps(state)
+        self.assertEqual(self.client.task(self.root)["status"], "completed")
+        self.assertIn("blocked", self.client.limitations[-1])
+        self.runs.create.assert_not_awaited()
+
     def test_never_retry_unrelated_errors_interrupts_or_unbound_scope(self):
         for status in ("interrupted", "timeout", "cancelled", "success"):
             self.run["status"] = status

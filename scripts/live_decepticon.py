@@ -171,7 +171,10 @@ class Decepticon:
         task = self.call("start", name=name, targets=[e["url"] for e in data["endpoints"]],
                          instruction=intent + " Respect plan/roe.json and these exact destinations and ports: "
                          + json.dumps(data["scope"]) + " Use the native artifact registry for each finding. Keep the assigned"
-                         " publication checks and original verdicts. Summarize any blocked drafts separately.")
+                         " publication checks and original verdicts. Summarize any blocked drafts separately."
+                         " For an active OPPLAN search, reconcile objectives, hypotheses and specialist returns."
+                         " Pin report references to the committed revisions. Use review_search and finalize_search."
+                         " Verify the native terminal receipt before replying. Resolve any rejection on evidence.")
         self.thread_id = native_id(task["thread_id"])
         return native_id(task["id"])
 
@@ -180,12 +183,16 @@ class Decepticon:
 
     def task(self, task_id):
         task = self.request("status", task_id)
-        if task.get("status") == "failed":
+        if task.get("missing_receipt"):
+            self.limitations.append("Decepticon closed without a matching terminal search receipt.")
+        elif task.get("status") == "failed":
             # A separate call rechecks the supervisor budget before dispatch.
             task = self.call("continue", thread_id=native_id(self.thread_id), id=native_id(task_id),
                              active_id=native_id(task["active_id"]))
             if task.get("stalled"):
-                self.limitations.append("Decepticon graph step limit reached without further objective or finding progress.")
+                self.limitations.append("Decepticon stopped without further objective or finding progress.")
+        elif task.get("disposition") in ("blocked", "budget_exhausted"):
+            self.limitations.append("Decepticon search disposition: " + task["disposition"])
         return task
 
     def control(self, task_id, action):
