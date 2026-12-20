@@ -16,7 +16,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 from live_contract import compile_scope, config
-from live_host import Host, command
+from live_host import Host, command, compose_document
 from live_replay import scoped_process
 from live_bundle import publication_directory
 from live_supervisor import ownership, recover_orphans
@@ -25,6 +25,41 @@ from live_supervisor import ownership, recover_orphans
 @unittest.skipUnless(platform.system() == "Linux" and os.environ.get("VULNOPS_LIVE_HOST_TEST") == "1",
                      "requires explicit VULNOPS_LIVE_HOST_TEST=1 on the installed Linux host")
 class LiveEngineHost(unittest.TestCase):
+    def test_decepticon_preserves_controller_history_after_worker_compaction(self):
+        spec = compose_document()["services"]["decepticon"]
+        python, flag, startup, *args = spec["command"]
+        self.assertIn("--no-reload", args)
+        # Execute the shipped startup code with a fake task in place of the API server.
+        fixture = """
+from types import SimpleNamespace
+from langchain_core.runnables import RunnableLambda
+from langchain_core.messages import AIMessage
+import langgraph_cli.cli
+
+def child(state):
+    assert not private.intersection(state) and state["plan_revision"] == 5
+    return {"messages": [AIMessage(content="evidence recorded")], "subagent_transcripts": {"test": []},
+            "_summarization_event": {"cutoff_index": 489}, "_summarization_session_id": "worker"}
+
+private = {"_summarization_event", "_summarization_session_id"}
+
+def check():
+    worker = {"name": "test", "description": "test", "runnable": RunnableLambda(child)}
+    agent = middleware_slots._make_subagent(backend=None, subagents=[worker])
+    parent = {"plan_revision": 5, "_summarization_event": {"cutoff_index": 25}, "_summarization_session_id": "parent"}
+    runtime = SimpleNamespace(state=parent, tool_call_id="fixture", config={})
+    result = agent.tools[0].func(description="fixture", subagent_type="test", runtime=runtime)
+    assert not private.intersection(result.update)
+    assert result.update["messages"] and "subagent_transcripts" in result.update
+    print("isolated")
+
+langgraph_cli.cli.cli = check
+"""
+        result = command(["docker", "run", "--rm", "--pull", "never", "--network", "none", "--cap-drop=ALL",
+                          "-e", "LITELLM_LOCAL_MODEL_COST_MAP=True", "--entrypoint", python, spec["image"],
+                          flag, fixture + startup])
+        self.assertIn("isolated", result.stdout.splitlines())
+
     def test_scoped_host_transport_and_cleanup(self):
         self.assertEqual(os.geteuid(), 0, "run the host transport test through sudo")
         host = Host()
@@ -111,6 +146,7 @@ assert int(caps, 16) == 0
 print(json.dumps({'allowed': True, 'excluded': True, 'undeclared': True, 'private_state_hidden': True, 'capabilities': 0}))
 """ % ([f"http://{address}:{port}/" for port in ports], str(ROOT / ".harness"), str(sentinel),
        str(ROOT / ".harness/scope-transport-write-denied")))
+            os.chown(helper, owner.st_uid, owner.st_gid)
             with ownership(data, recover=lambda previous: recover_orphans(host, previous), lease_seconds=120):
                 code, output = scoped_process(data, host, ["python3", str(helper)], timeout=30)
             self.assertEqual(code, 0, output.decode(errors="replace"))

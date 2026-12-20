@@ -81,6 +81,11 @@ does not establish an exploit.
 ARTEX and AntiFox renew an expired local API session on HTTP 401 and retry
 the rejected call once. Login failures and access denials remain errors.
 
+Decepticon 2.2.2 starts the pinned LangGraph server with automatic code reload
+off. Its worker factory keeps each worker's summary and session ID private.
+Specialist results and transcripts still return to the controller. A summary
+offset from a longer worker conversation can otherwise hide new tool results.
+
 Decepticon can resume a native graph recursion failure or its explicit
 unfinished OPPLAN checkpoint after measurable progress. The adapter keeps the
 original run ID, thread and active search. It resumes the loaded plan at the

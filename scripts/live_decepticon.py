@@ -16,6 +16,22 @@ SERVICES = ("decepticon", "decepticon-sandbox", "decepticon-skillogy", "deceptic
 SECRETS = ("DECEPTICON_PG_PASSWORD", "DECEPTICON_NEO_PASSWORD", "DECEPTICON_PROXY_TOKEN", "DECEPTICON_SALT")
 
 
+# Decepticon 2.2.2 builds SubAgentMiddleware directly. Deep Agents 0.7.32
+# otherwise merges a worker's summary offset into the controller's shorter
+# history. Keep both summary fields local to their own message lists.
+CONTROLLER = """from functools import partial
+from langgraph_cli.cli import cli
+from decepticon.agents import middleware_slots
+from deepagents.middleware.summarization import SUMMARIZATION_EVENT_KEY, SUMMARIZATION_SESSION_ID_KEY
+
+middleware_slots.SubAgentMiddleware = partial(
+    middleware_slots.SubAgentMiddleware,
+    private_state_keys=frozenset({SUMMARIZATION_EVENT_KEY, SUMMARIZATION_SESSION_ID_KEY}),
+)
+cli()
+"""
+
+
 def engagement(data):
     return "vulnops-" + data["run"] + "-decepticon"
 
@@ -101,7 +117,8 @@ def add_services(doc, base, state, data=None):
              "SANDBOX_URL": "http://decepticon-sandbox:9999"},
             volumes=mounts + [root + "/langgraph:/app/.langgraph_api"],
             # Keep the pinned image's 10 jobs. Its CLI falls back to one if omitted.
-            command=["langgraph", "dev", "--host", "127.0.0.1", "--port", "2024", "--no-browser",
+            # Run the API in this interpreter so every graph uses the configured factory.
+            command=["python", "-c", CONTROLLER, "dev", "--no-reload", "--host", "127.0.0.1", "--port", "2024", "--no-browser",
                      "--n-jobs-per-worker", "10", "--allow-blocking"],
             depends_on={"decepticon-litellm": ready, "decepticon-skillogy": ready,
                         "decepticon-sandbox": {"condition": "service_started"}},
