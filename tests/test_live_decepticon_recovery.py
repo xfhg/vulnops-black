@@ -84,7 +84,7 @@ class DecepticonRecovery(unittest.TestCase):
         self.error.update(error="SearchContractError", message=message)
         values = self.state["values"]
         self.assertEqual(self.client.task(self.root)["status"], "failed")
-        values.update(search_state=json.dumps({"status": "searching"}), search_receipt="existing")
+        values.update(search_state=json.dumps({"status": "searching", "thread_id": self.thread, "run_id": self.root}), search_receipt="existing")
         self.assertEqual(self.client.task(self.root)["status"], "failed")
         values.pop("search_receipt")
         with patch.dict(self.error, message="Review current OPPLAN before finalization"):
@@ -95,6 +95,34 @@ class DecepticonRecovery(unittest.TestCase):
         self.run["status"] = "error"
         self.assertEqual(self.client.task(self.root)["status"], "failed")
         self.runs.create.assert_awaited_once()
+
+    def test_continue_loaded_plan_without_repeated_bootstrap(self):
+        leaf, search = str(uuid4()), str(uuid4())
+        session = dict(thread_id=self.thread, run_id=search, status="searching", reviewed_task_ids=["a"])
+        values = self.state["values"]
+        values.update(plan_revision=8, search_state=json.dumps(session),
+                      objectives=[dict(id=leaf, title="untrusted content", status="in-progress")])
+        self.assertEqual(self.client.task(self.root)["status"], "running")
+        child = self.runs.create.await_args.kwargs
+        self.assertEqual(child["config"]["configurable"]["search_run_id"], search)
+        self.assertEqual(list(child["input"]), ["messages"])
+        prompt = child["input"]["messages"][0]["content"]
+        self.assertIn("revision 8 is already loaded", prompt)
+        self.assertIn("get_objective for " + leaf, prompt)
+        self.assertNotIn("untrusted content", prompt)
+        self.run["status"] = "error"
+        values.update(plan_revision=9, messages=[{"name": "load_opplan"}] * 109)
+        self.assertEqual(self.client.task(self.root)["status"], "failed")
+        session["reviewed_task_ids"].append("b")
+        values.update(search_state=json.dumps(session), objectives=[dict(id=leaf, status="pending")])
+        self.assertEqual(self.client.task(self.root)["status"], "running")
+        self.assertIn("Start with list_objectives", self.runs.create.await_args.kwargs["input"]["messages"][0]["content"])
+        self.run["status"] = "error"
+        for changed in ({"thread_id": "other"}, {"run_id": ""}, {"status": "terminal"}):
+            values["search_state"] = json.dumps({**session, **changed})
+            with self.assertRaisesRegex(ValueError, "unbound or closed"):
+                self.client.task(self.root)
+        self.assertEqual(self.runs.create.await_count, 2)
 
     def test_completed_search_requires_native_receipt(self):
         self.run["status"] = "success"

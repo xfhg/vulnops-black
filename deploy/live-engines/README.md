@@ -83,7 +83,9 @@ the rejected call once. Login failures and access denials remain errors.
 
 Decepticon can resume a native graph recursion failure or its explicit
 unfinished OPPLAN checkpoint after measurable progress. The adapter keeps the
-original run ID and thread. Cancellation follows the active run. A repeated
+original run ID, thread and active search. It resumes the loaded plan at the
+active objective or asks for the next ready objective. Repeated plan reads
+do not count as progress. Cancellation follows the active run. A repeated
 checkpoint without progress, another error or an interrupt stops recovery.
 An active search needs a terminal receipt for the same thread and search.
 A blocked search or an exhausted native budget remains visible in the report.

@@ -174,15 +174,25 @@ async def continue_exhausted(sdk, api, current, run):
             or roe.get("engagement_name") != NAME or not roe["machine_enforcement"]["in_scope"]
             or any(t.get("interrupts") for t in state.get("tasks", []))):
         raise ValueError("unbound or interrupted Decepticon engagement")
-    if unfinished and (not values.get("search_state") or values.get("search_receipt")):
+    settings = {"engagement_name": NAME, "workspace_path": "/workspace", "scan_mode": "standard"}
+    session = json.loads(values.get("search_state") or "{}")
+    if values.get("search_receipt") or (unfinished and not session):
         return current
+    if session:
+        if session.get("thread_id") != thread or not session.get("run_id") or session.get("status") != "searching":
+            raise ValueError("unbound or closed Decepticon search")
+        # Otherwise a new human turn can be treated as a read-only conversation.
+        settings["search_run_id"] = session["run_id"]
     reports = native_reports(values)
-    # Only new closed objectives or finding milestones count. New messages,
-    # timestamps and repeated edits to a blocked draft do not count.
-    progress = [sum(o.get("status") == "completed" for o in values.get("objectives", [])),
+    # Count native milestones. Reloading a plan or editing the same draft is not progress.
+    objectives = values.get("objectives", [])
+    progress = [sum(o.get("status") == "completed" for o in objectives),
                 len(reports), sum(r["verdict"] == "verified" for r in reports),
-                sum(r["status"] == "complete" for r in reports)]
+                sum(r["status"] == "complete" for r in reports),
+                len(set(session.get("reviewed_task_ids", [])))]
     previous = (run.get("metadata") or {}).get("vulnops_progress", [0] * len(progress))
+    if len(previous) == 4:  # Older continuations did not count reviewed specialist tasks.
+        previous = [*previous, 0]
     if not any(n > old for n, old in zip(progress, previous, strict=True)):
         return {**current, "stalled": True}
     # Same input as EngagementClient.send_message, with durable lineage on
@@ -194,10 +204,16 @@ async def continue_exhausted(sdk, api, current, run):
                "with pinned artifact links. Call review_search for the current plan revision, then "
                "finalize_search with the supported disposition. Check the returned search receipt "
                "before replying. Correct any rejection. Preserve drafts and verdicts if blocked.")
+    if objectives and values.get("plan_revision"):
+        active_goal = next((o for o in objectives if o.get("status") == "in-progress"), None)
+        first = (f"get_objective for {UUID(active_goal['id'])}" if active_goal else "list_objectives")
+        message += (f" OPPLAN revision {int(values['plan_revision'])} is already loaded. "
+                    f"Do not call load_opplan. Start with {first}. Use review_search with the current "
+                    "revision and next ready objective ID while work remains.")
     child = await sdk.runs.create(
         thread, assistant_id="decepticon", multitask_strategy="reject",
         input={"messages": [{"role": "user", "content": message}]},
-        config={"configurable": {"engagement_name": NAME, "workspace_path": "/workspace", "scan_mode": "standard"}},
+        config={"configurable": settings},
         metadata={"vulnops_root": current["id"], "vulnops_parent": active,
                   "vulnops_progress": [max(n, old) for n, old in zip(progress, previous, strict=True)]})
     if (child["thread_id"] != thread or child["run_id"] == active or

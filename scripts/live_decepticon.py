@@ -167,7 +167,10 @@ class Decepticon:
         # v2.2.2 writes commit_opplan's optional name into the active session.
         # A descriptive title there would break the launcher's binding on the next step.
         intent += (f" The launcher fixed engagement_name to {name}. Keep it unchanged. "
-                   "Omit engagement_name when calling commit_opplan. Use objective titles for descriptions.")
+                   "Omit engagement_name when calling commit_opplan. Use objective titles for descriptions. "
+                   "Use load_opplan only to bind /workspace at bootstrap. It returns a count, not the plan. "
+                   "Use list_objectives for the next ready objective and get_objective for details. "
+                   "After each specialist return review_search with the current revision and next ready leaf.")
         task = self.call("start", name=name, targets=[e["url"] for e in data["endpoints"]],
                          instruction=intent + " Respect plan/roe.json and these exact destinations and ports: "
                          + json.dumps(data["scope"]) + " Use the native artifact registry for each finding. Keep the assigned"
