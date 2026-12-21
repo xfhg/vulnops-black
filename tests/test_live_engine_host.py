@@ -33,7 +33,7 @@ class LiveEngineHost(unittest.TestCase):
         fixture = """
 from types import SimpleNamespace
 from langchain_core.runnables import RunnableLambda
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, convert_to_messages
 import langgraph_cli.cli
 
 def child(state):
@@ -51,6 +51,19 @@ def check():
     result = agent.tools[0].func(description="fixture", subagent_type="test", runtime=runtime)
     assert not private.intersection(result.update)
     assert result.update["messages"] and "subagent_transcripts" in result.update
+    budget = step_budget.StepBudgetMiddleware(total_steps=400)
+    history = [AIMessage(content="previous")] * 400
+    request = SimpleNamespace(state={"messages": history})
+    assert "HARD STOP" in budget._budget_note(request)
+    history.extend(convert_to_messages([{"role": "user", "content": "resume",
+                                         "additional_kwargs": {"vulnops_resume": True}}]))
+    assert budget._budget_note(request) is None and len(history) == 401
+    history.extend([AIMessage(content="next")] * 318)
+    assert budget._budget_note(request) is None
+    history.append(HumanMessage(content="internal", additional_kwargs={"decepticon_internal": True}))
+    assert "320 of 400" in budget._budget_note(request)
+    history.extend([AIMessage(content="last")] * 80)
+    assert "HARD STOP" in budget._budget_note(request) and len(history) == 800
     print("isolated")
 
 langgraph_cli.cli.cli = check

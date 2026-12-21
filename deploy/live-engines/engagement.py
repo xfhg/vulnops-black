@@ -209,10 +209,11 @@ async def continue_exhausted(sdk, api, current, run):
         first = (f"get_objective for {UUID(active_goal['id'])}" if active_goal else "list_objectives")
         message += (f" OPPLAN revision {int(values['plan_revision'])} is already loaded. "
                     f"Do not call load_opplan. Start with {first}. Use review_search with the current "
-                    "revision and next ready objective ID while work remains.")
+                    "revision and next ready objective ID while work remains. Dispatch that objective "
+                    "with task. Finish outstanding verification and reporting before closing the search.")
     child = await sdk.runs.create(
         thread, assistant_id="decepticon", multitask_strategy="reject",
-        input={"messages": [{"role": "user", "content": message}]},
+        input={"messages": [{"role": "user", "content": message, "additional_kwargs": {"vulnops_resume": True}}]},
         config={"configurable": settings},
         metadata={"vulnops_root": current["id"], "vulnops_parent": active,
                   "vulnops_progress": [max(n, old) for n, old in zip(progress, previous, strict=True)]})

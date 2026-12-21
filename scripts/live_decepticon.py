@@ -20,14 +20,31 @@ SECRETS = ("DECEPTICON_PG_PASSWORD", "DECEPTICON_NEO_PASSWORD", "DECEPTICON_PROX
 # otherwise merges a worker's summary offset into the controller's shorter
 # history. Keep both summary fields local to their own message lists.
 CONTROLLER = """from functools import partial
+from types import SimpleNamespace
 from langgraph_cli.cli import cli
+from langchain_core.messages import HumanMessage
 from decepticon.agents import middleware_slots
+from decepticon.middleware import step_budget
 from deepagents.middleware.summarization import SUMMARIZATION_EVENT_KEY, SUMMARIZATION_SESSION_ID_KEY
 
 middleware_slots.SubAgentMiddleware = partial(
     middleware_slots.SubAgentMiddleware,
     private_state_keys=frozenset({SUMMARIZATION_EVENT_KEY, SUMMARIZATION_SESSION_ID_KEY}),
 )
+
+# LangGraph renews the step budget for a new run on an existing thread.
+# Count only that run for the warning. Keep the actual checkpoint intact.
+class StepBudgetMiddleware(step_budget.StepBudgetMiddleware):
+    def _budget_note(self, request):
+        messages = request.state.get("messages") or []
+        for i in reversed(range(len(messages))):
+            m = messages[i]
+            if isinstance(m, HumanMessage) and m.additional_kwargs.get("vulnops_resume") is True:
+                request = SimpleNamespace(state={"messages": messages[i:]})
+                break
+        return super()._budget_note(request)
+
+step_budget.StepBudgetMiddleware = StepBudgetMiddleware
 cli()
 """
 
@@ -187,7 +204,9 @@ class Decepticon:
                    "Omit engagement_name when calling commit_opplan. Use objective titles for descriptions. "
                    "Use load_opplan only to bind /workspace at bootstrap. It returns a count, not the plan. "
                    "Use list_objectives for the next ready objective and get_objective for details. "
-                   "After each specialist return review_search with the current revision and next ready leaf.")
+                   "After each specialist return review_search with the current revision and next ready leaf. "
+                   "Dispatch that leaf with task. A report alone leaves the search open. "
+                   "Reconcile every objective and obtain the finalize_search receipt before replying.")
         task = self.call("start", name=name, targets=[e["url"] for e in data["endpoints"]],
                          instruction=intent + " Respect plan/roe.json and these exact destinations and ports: "
                          + json.dumps(data["scope"]) + " Use the native artifact registry for each finding. Keep the assigned"

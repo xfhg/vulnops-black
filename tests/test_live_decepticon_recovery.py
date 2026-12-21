@@ -106,6 +106,7 @@ class DecepticonRecovery(unittest.TestCase):
         child = self.runs.create.await_args.kwargs
         self.assertEqual(child["config"]["configurable"]["search_run_id"], search)
         self.assertEqual(list(child["input"]), ["messages"])
+        self.assertEqual(child["input"]["messages"][0]["additional_kwargs"], {"vulnops_resume": True})
         prompt = child["input"]["messages"][0]["content"]
         self.assertIn("revision 8 is already loaded", prompt)
         self.assertIn("get_objective for " + leaf, prompt)

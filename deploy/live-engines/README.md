@@ -85,6 +85,9 @@ Decepticon 2.2.2 starts the pinned LangGraph server with automatic code reload
 off. Its worker factory keeps each worker's summary and session ID private.
 Specialist results and transcripts still return to the controller. A summary
 offset from a longer worker conversation can otherwise hide new tool results.
+On a supervised continuation the step warning counts messages from that
+continuation. LangGraph starts a new run on the same thread. The full history,
+native warning thresholds and native recursion limit remain in effect.
 
 Decepticon can resume a native graph recursion failure or its explicit
 unfinished OPPLAN checkpoint after measurable progress. The adapter keeps the
