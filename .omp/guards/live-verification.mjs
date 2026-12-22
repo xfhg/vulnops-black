@@ -44,7 +44,7 @@ export function installLiveVerification(pi, sessionState, parseArgs) {
     active = undefined;
   };
   pi.registerCommand("verify-live", {
-    description: "Verify findings directly. Use --check for HTTP status only, --case ID to focus on one finding, or --engine artex|antifox|decepticon|both for investigation.",
+    description: "Verify findings directly. Use --check for HTTP status only, --case ID to focus on one finding, or --engine artex|antifox|strix|both for investigation.",
     handler: async (args, ctx) => {
       // Handle a reachability check here. Sending a user message starts inference.
       if (!args.includes("--check")) return pi.sendUserMessage(("verify-live " + args).trim());
@@ -64,7 +64,7 @@ export function installLiveVerification(pi, sessionState, parseArgs) {
     },
   });
   pi.registerCommand("scan-live", {
-    description: "Discover live weaknesses with AntiFox (default), ARTEX, Decepticon, or both. Options: --engine artex|antifox|decepticon|both, --scope file.",
+    description: "Discover live weaknesses with AntiFox (default), ARTEX, Strix, or both. Options: --engine artex|antifox|strix|both, --scope file.",
     handler: async (args) => pi.sendUserMessage(("scan-live " + args).trim()),
   });
 
@@ -94,10 +94,10 @@ export function installLiveVerification(pi, sessionState, parseArgs) {
         const flag = equal < 0 ? raw : raw.slice(0, equal);
         const value = equal < 0 ? parsed[++i] : raw.slice(equal + 1);
         if (!(["--engine", "--scope"].includes(flag) || (!discovery && flag === "--case")) || seen.has(flag) || !value || value.startsWith("--")) throw new Error("invalid or duplicate " + flag);
-        if (flag === "--engine" && !(discovery ? ["artex", "antifox", "decepticon", "both"] : ["direct", "artex", "antifox", "decepticon", "both"]).includes(value)) throw new Error("invalid live engine");
+        if (flag === "--engine" && !(discovery ? ["artex", "antifox", "strix", "both"] : ["direct", "artex", "antifox", "strix", "both"]).includes(value)) throw new Error("invalid live engine");
         seen.add(flag); options.push(flag, value);
       }
-      if (positions.length > (discovery ? 0 : 2)) throw new Error(discovery ? "usage: /scan-live [--engine artex|antifox|decepticon|both] [--scope file]" : "usage: /verify-live [audit-directory [advantage-directory]] [--case ID] [--engine direct|artex|antifox|decepticon|both] [--scope file]");
+      if (positions.length > (discovery ? 0 : 2)) throw new Error(discovery ? "usage: /scan-live [--engine artex|antifox|strix|both] [--scope file]" : "usage: /verify-live [audit-directory [advantage-directory]] [--case ID] [--engine direct|artex|antifox|strix|both] [--scope file]");
       if (!discovery && !positions.length && baseline) positions.push(baseline);
       const script = path.join(root, discovery ? "scripts/live-assessment.py" : "scripts/live-verification.py");
       const prepared = await pi.exec("python3", [script, "prepare", ...positions, ...options], { cwd: root });

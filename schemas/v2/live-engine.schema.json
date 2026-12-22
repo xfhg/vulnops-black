@@ -47,7 +47,7 @@
           "enum": [
             "artex",
             "antifox",
-            "decepticon"
+            "strix"
           ]
         },
         "version": {
@@ -69,7 +69,6 @@
         "model": {
           "type": "string"
         },
-        "thread_id": {"type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"},
         "task_id": {
           "type": [
             "string",
@@ -146,22 +145,22 @@
       "properties": {
         "id": {
           "type": "string",
-          "pattern": "^((artex|antifox):[1-9][0-9]*:[1-9][0-9]*|decepticon:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:[0-9a-f]{64})$"
+          "pattern": "^((artex|antifox):[1-9][0-9]*:[1-9][0-9]*|strix:[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}:vuln-[0-9]{4,})$"
         },
         "engine": {
           "enum": [
             "artex",
             "antifox",
-            "decepticon"
+            "strix"
           ]
         },
         "task_id": {
           "type": "string",
-          "pattern": "^([1-9][0-9]*|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$"
+          "pattern": "^([1-9][0-9]*|[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12})$"
         },
         "finding_id": {
           "type": "string",
-          "pattern": "^([1-9][0-9]*|[0-9a-f]{64})$"
+          "pattern": "^([1-9][0-9]*|vuln-[0-9]{4,})$"
         },
         "title": {
           "type": "string",

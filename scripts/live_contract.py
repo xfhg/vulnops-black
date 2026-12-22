@@ -20,7 +20,7 @@ from remediation_common import atomic_json
 
 ROOT = Path(__file__).resolve().parents[1]
 PAIR = ("artex", "antifox")
-ENGINES = (*PAIR, "decepticon")
+ENGINES = (*PAIR, "strix")
 DEFAULTS = {"default_engine": "antifox", "scope": "context/live-scope.json", "timeout_seconds": 0,
             "min_free_disk_gib": 0, "poll_seconds": 5}
 NEVER = tuple(ipaddress.ip_network(x) for x in ("169.254.169.254/32", "fd00:ec2::254/128"))
@@ -141,7 +141,7 @@ def config(root=ROOT, values=None):
         raise ValueError("unknown harness.live option")
     out = {**DEFAULTS, **values}
     if out["default_engine"] not in (*ENGINES, "both"):
-        raise ValueError("harness.live.default_engine must be artex, antifox, decepticon, or both")
+        raise ValueError("harness.live.default_engine must be artex, antifox, strix, or both")
     for key in ("timeout_seconds", "min_free_disk_gib", "poll_seconds"):
         minimum = 1 if key == "poll_seconds" else 0
         if type(out[key]) is not int or out[key] < minimum:
@@ -158,7 +158,7 @@ def selected_engines(value):
         return [value]
     if value == "direct":
         return []
-    raise ValueError("engine must be direct, artex, antifox, decepticon, or both")
+    raise ValueError("engine must be direct, artex, antifox, strix, or both")
 
 
 def host_name(raw):

@@ -19,7 +19,7 @@ from urllib.request import urlopen
 
 from live_gateway import audit_gateway
 from live_api import Artex, AntiFox, APIError, check_gateway
-import live_decepticon as dc
+import live_strix
 from live_contract import ROOT, NEVER, atomic_json, checked_json, digest, locks, resolve, safe_text, validate_compiled
 
 STATE = Path("/var/lib/vulnops-live")
@@ -29,7 +29,7 @@ BRIDGE = "vnlive0"
 PROJECT = "vulnops-live"
 PREFIX = "vulnops-artex-task-"
 GATEWAY_KEYS = ("LIVE_LLM_BASE_URL", "LIVE_LLM_MODEL", "LIVE_LLM_API_KEY")
-SECRET_KEYS = ("ARTEX_ADMIN_PASSWORD", "ANTIFOX_ADMIN_PASSWORD", "ARTEX_PG_PASSWORD", "ANTIFOX_PG_PASSWORD", "ARTEX_RUNNER_TOKEN", *dc.SECRETS)
+SECRET_KEYS = ("ARTEX_ADMIN_PASSWORD", "ANTIFOX_ADMIN_PASSWORD", "ARTEX_PG_PASSWORD", "ANTIFOX_PG_PASSWORD", "ARTEX_RUNNER_TOKEN")
 
 
 def command(argv, *, env=None, data=None, check=True, timeout=120):
@@ -113,7 +113,7 @@ def gateway(values, *, required=True):
     return {key: values[key] for key in GATEWAY_KEYS}
 
 
-def compose_document(state=STATE, pins=None, data=None):
+def compose_document(state=STATE, pins=None):
     pins = pins or locks()
     state = str(Path(state))
     logging = {"driver": "local", "options": {"max-size": "20m", "max-file": "3"}}
@@ -162,7 +162,6 @@ def compose_document(state=STATE, pins=None, data=None):
         healthcheck={"test": ["CMD", "curl", "-fsS", "http://127.0.0.1:8787/api/health"], "interval": "5s", "timeout": "3s", "retries": 30})
     services["antifox"] = app
     doc = {"name": PROJECT, "services": services, "networks": {"artex-private": {"internal": True}, "antifox-private": {"internal": True}, "egress": {"external": True, "name": NETWORK}}}
-    doc = dc.add_services(doc, base, state, data)
     for network in doc["networks"].values():
         if network.get("internal"):
             network["driver_opts"] = {"com.docker.network.bridge.gateway_mode_" + family: "isolated"
@@ -170,7 +169,7 @@ def compose_document(state=STATE, pins=None, data=None):
     return doc
 
 
-def nft_rules(scope=None, infrastructure=(), protected=(), *, exists=False, decepticon=False):
+def nft_rules(scope=None, infrastructure=(), protected=(), *, exists=False, controller=None):
     if scope is not None:
         validate_compiled(scope)
     def rules(rows, verdict):
@@ -185,24 +184,27 @@ def nft_rules(scope=None, infrastructure=(), protected=(), *, exists=False, dece
     deny = [{"networks": [str(net)], "protocol": p, "ports": [[1, 65535]]} for net in NEVER for p in ("tcp", "udp")]
     reserved = [{"networks": [str(net)], "protocol": p, "ports": [[1, 65535]]} for net in protected for p in ("tcp", "udp")]
     blocked = rules(deny, "drop") + rules(scope["exclusions"] if scope else [], "drop")
-    outgoing = blocked + rules(() if decepticon else infrastructure, "accept") + rules(reserved, "drop")
+    outgoing = blocked + rules(infrastructure, "accept") + rules(reserved, "drop")
     outgoing += rules(scope["targets"] if scope else [], "accept") + ["    counter drop"]
-    proxy = blocked + rules(infrastructure if decepticon else (), "accept") + ["    counter drop"]
     lines = (["delete table inet vulnops_live"] if exists else []) + ["table inet vulnops_live {",
-        "  chain provider {", *proxy, "  }", "  chain forward {",
-        "    type filter hook forward priority -10; policy accept;",
-        f'    iifname "{dc.PROVIDER_BRIDGE}" jump provider', f'    iifname != "{BRIDGE}" return', *outgoing, "  }",
-        "  chain input {", "    type filter hook input priority -10; policy accept;",
-        f'    iifname != {{ "{BRIDGE}", "{dc.PROVIDER_BRIDGE}" }} return',
-        "    ct direction reply ct state established,related accept",
-        f'    iifname "{dc.PROVIDER_BRIDGE}" jump provider', *outgoing, "  }", "}"]
+        "  chain forward {", "    type filter hook forward priority -10; policy accept;",
+        f'    iifname != "{BRIDGE}" return', *outgoing, "  }", "  chain input {",
+        "    type filter hook input priority -10; policy accept;", f'    iifname != "{BRIDGE}" return',
+        "    ct direction reply ct state established,related accept", *outgoing, "  }"]
+    if controller is not None:
+        # Positive UID matches only. Orphan TCP retransmissions can lack skuid.
+        prefix = f"    meta skuid {live_strix.UID} "
+        lines.extend(["  chain output {", "    type filter hook output priority -30; policy accept;",
+                      *(prefix + rule.strip() for rule in rules(controller, "accept")),
+                      prefix + "counter reject", "  }"])
+    lines.append("}")
     return "\n".join(lines) + "\n"
 
 
 def close_firewall():
     """Works before Docker starts, including on host boot."""
     exists = command(["nft", "list", "table", "inet", "vulnops_live"], check=False).returncode == 0
-    rules = nft_rules(exists=exists)
+    rules = nft_rules(exists=exists, controller=[] if (STATE / live_strix.ACTIVE).exists() else None)
     command(["nft", "--check", "-f", "-"], data=rules)
     command(["nft", "-f", "-"], data=rules)
 
@@ -213,7 +215,7 @@ class Host:
         self.pins = locks()
         self.values = read_env(env_file)
         self.compose_path = self.state / "compose.json"
-        self.decepticon_active = False
+        self.strix = None
 
     def environment(self):
         values = {**os.environ, **self.values}
@@ -260,16 +262,6 @@ class Host:
             (self.state / directory).mkdir(parents=True, exist_ok=True, mode=0o700)
         private_json(self.compose_path, compose_document(self.state, self.pins))
 
-    def prepare_decepticon(self, data=None):
-        run = data["run"] if data else "bootstrap"
-        if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,80}", run):
-            raise ValueError("unsafe Decepticon run")
-        directory = self.state / "decepticon" / run
-        (directory / "workspace/plan").mkdir(parents=True, mode=0o700, exist_ok=True)
-        # Keep the protected source outside the writable engagement mount.
-        private_json(directory / "roe.json", dc.roe(data) if data else {})
-        private_json(self.compose_path, compose_document(self.state, self.pins, data))
-
     def ensure_network(self):
         result = command(["docker", "network", "inspect", NETWORK], check=False)
         if result.returncode:
@@ -282,8 +274,7 @@ class Host:
 
     def protected_networks(self):
         out = []
-        for name in (NETWORK, PROJECT + "_artex-private", PROJECT + "_antifox-private",
-                     PROJECT + "_dc-provider", PROJECT + "_dc-core", PROJECT + "_dc-sandbox"):
+        for name in (NETWORK, PROJECT + "_artex-private", PROJECT + "_antifox-private"):
             result = command(["docker", "network", "inspect", name], check=False)
             if result.returncode == 0:
                 out += [ipaddress.ip_network(row["Subnet"], strict=False) for row in json.loads(result.stdout)[0].get("IPAM", {}).get("Config", []) if row.get("Subnet")]
@@ -313,14 +304,18 @@ class Host:
 
     def firewall(self, scope=None, *, provider=False, dns=False):
         exists = command(["nft", "list", "table", "inet", "vulnops_live"], check=False).returncode == 0
-        text = nft_rules(scope, self.infrastructure(gateway_access=provider) if provider or dns else (), self.protected_networks(), exists=exists,
-                         decepticon=self.decepticon_active)
+        controller = None
+        if (self.strix and self.strix.permissions) or (self.state / live_strix.ACTIVE).exists():
+            controller = self.strix.permissions if self.strix and provider else []
+        # While Strix runs, no gateway or DNS egress from the sandbox.
+        infra = self.infrastructure(gateway_access=provider) if controller is None and (provider or dns) else ()
+        text = nft_rules(scope, infra, self.protected_networks(), exists=exists, controller=controller)
         command(["nft", "--check", "-f", "-"], data=text)
         command(["nft", "-f", "-"], data=text)
 
     def client(self, engine):
-        if engine == "decepticon":
-            return dc.Decepticon(self)
+        if engine == "strix":
+            return live_strix.Strix(self)
         def setup():
             text = self.compose("logs", "--no-color", "--tail", "500", "artex").stdout
             tokens = re.findall(r"Setup token for the /setup page:\s*([0-9a-f]{32})", text)
@@ -331,6 +326,8 @@ class Host:
         return cls(f"http://127.0.0.1:{port}", self.values[engine.upper() + "_ADMIN_PASSWORD"], setup_token=setup)
 
     def is_running(self, engine):
+        if engine == "strix":
+            return (self.state / live_strix.ACTIVE).exists()
         return bool(command(["docker", "ps", "-q", "--filter", "label=com.docker.compose.project=" + PROJECT,
                              "--filter", "label=com.docker.compose.service=" + engine]).stdout.strip())
 
@@ -343,22 +340,20 @@ class Host:
 
     def start(self, engine):
         self.assert_no_foreign_workers()
-        self.decepticon_active = engine == "decepticon"
         self.firewall()
-        if not self.decepticon_active:
-            # Decepticon already wrote its run-specific mounts during preparation.
-            self.configure_files()
-        # On a cold disk the six Decepticon services also initialize two databases.
-        startup = 480 if engine == "decepticon" else 180
-        self.compose("up", "-d", "--wait", "--wait-timeout", str(startup), engine, timeout=startup + 60)
+        if engine == "strix":
+            self.ensure_network()
+            self.strix = self.client(engine)
+            self.strix.health()
+            return self.strix
+        self.configure_files()
+        self.compose("up", "-d", "--wait", "--wait-timeout", "180", engine, timeout=240)
         client = self.client(engine)
         # ARTEX exposes its build identity only to an authenticated session.
         client.authenticate()
         health = client.health()
         if str(health.get("version", "")).lstrip("v") != self.pins[engine]["version"].lstrip("v"):
             raise RuntimeError(f"{engine} health version differs from the integration lock")
-        if engine == "decepticon":
-            return client
         tasks = client.tasks()
         for task in tasks:
             client.pause(task["id"])
@@ -412,13 +407,19 @@ class Host:
             self.firewall()
         except Exception as exc:
             errors.append(safe_text(str(exc), 300))
+        if engine == "strix":
+            (client or self.strix or self.client(engine)).close()
+            self.strix = None
+            self.firewall()
+            if errors:
+                raise RuntimeError("live-engine cleanup failed: " + "; ".join(errors))
+            return
         if client and task_id:
             try:
                 client.pause(task_id)
             except Exception:
                 pass  # Container termination below establishes the cleanup result.
-        names = {"artex": ["artex", "artex-runner", "artex-db"], "antifox": ["antifox", "antifox-db"],
-                 "decepticon": dc.SERVICES}[engine]
+        names = {"artex": ["artex", "artex-runner", "artex-db"], "antifox": ["antifox", "antifox-db"]}[engine]
         try:
             self.compose("stop", "-t", "20", *names, timeout=90)
         except Exception:
@@ -441,8 +442,6 @@ class Host:
                     errors.append("ARTEX task containers remain")
             except Exception as exc:
                 errors.append(safe_text(str(exc), 300))
-        if engine == "decepticon":
-            self.decepticon_active = False
         if errors:
             raise RuntimeError("live-engine cleanup failed: " + "; ".join(errors))
 
@@ -486,6 +485,7 @@ class Host:
             tmp.replace(path)
         if command(["docker", "compose", "version", "--short"]).stdout.strip().lstrip("v") != pin["version"].lstrip("v"):
             raise RuntimeError("a different Compose plugin takes precedence over the pinned installation")
+        live_strix.install(self.state, self.pins["strix"], offline=offline)
         self.install_units()
         command(["systemctl", "enable", "--now", "docker"], timeout=60)
         self.ensure_network()
@@ -508,7 +508,7 @@ class Host:
             if (image["Os"], image["Architecture"]) != ("linux", "amd64"):
                 raise RuntimeError("incorrect image platform: " + name)
             sizes[name] = image["Size"]
-            if not name.startswith("decepticon") and pin.get("revision") and image.get("Config", {}).get("Labels", {}).get("org.opencontainers.image.revision") != pin["revision"]:
+            if name != "strix" and pin.get("revision") and image.get("Config", {}).get("Labels", {}).get("org.opencontainers.image.revision") != pin["revision"]:
                 raise RuntimeError(name + " image revision differs from lock")
         return {"free_disk_gib": self.disk_check(), "expanded_image_bytes": sizes,
                 "compose": command(["docker", "compose", "version", "--short"]).stdout.strip()}

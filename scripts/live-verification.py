@@ -324,6 +324,9 @@ def finish(root, run, *, bundle=None, host=None, cancelled=lambda: False):
             stage_sidecars(staged, data, bundle, results)
             lines.extend(["", "Engine evidence: [receipts](engine-runs.json), [observations](observations.json), [reviews](engine-reviews.json), [case replays](case-replays.json), [metrics](metrics.json)."])
             lines.extend(["", *map(prose, data["limitations"])])
+            if bundle.get("browser"):
+                from live_browser import summary
+                lines.extend(["", summary(bundle["browser"])])
         (staged / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     return out / "report.md"
 
@@ -334,7 +337,7 @@ if __name__ == "__main__":
     start = sub.add_parser("prepare")
     start.add_argument("audit", type=Path, nargs="?")
     start.add_argument("advantage", type=Path, nargs="?")
-    start.add_argument("--engine", choices=("direct", "artex", "antifox", "decepticon", "both"), default="direct")
+    start.add_argument("--engine", choices=("direct", "artex", "antifox", "strix", "both"), default="direct")
     start.add_argument("--scope", type=Path)
     start.add_argument("--case", dest="case_id")
     sub.add_parser("finish").add_argument("run")

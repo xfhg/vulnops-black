@@ -219,7 +219,7 @@ test -z "$VULNOPS_LIVE_HOST_CARGO_HOME"
         self.assertEqual(self.prepare()["sources"], [str(self.audit), str(self.adv)])
 
     def test_engine_intake_uses_completed_audit_with_one_target_file(self):
-        for engine in ("artex", "antifox", "decepticon"):
+        for engine in ("artex", "antifox", "strix"):
             with self.subTest(engine=engine), patch.dict(os.environ, {"VULNOPS_APPLICATION_NAME": ""}):
                 prepared = live.prepare(self.root, engine=engine)
                 data = json.loads(Path(prepared["input"]).read_text())
@@ -231,7 +231,7 @@ test -z "$VULNOPS_LIVE_HOST_CARGO_HOME"
                 self.assertFalse((self.root / "context/live-scope.json").exists())
 
     def test_investigation_only_admits_selected_eligible_case(self):
-        for engine in ("direct", "artex", "antifox", "decepticon", "both"):
+        for engine in ("direct", "artex", "antifox", "strix", "both"):
             with self.subTest(engine=engine), patch.dict(os.environ, {"VULNOPS_APPLICATION_NAME": ""}):
                 prepared = live.prepare(self.root, engine=engine, case_id="advantage:AF-001")
                 data = json.loads(Path(prepared["input"]).read_text())
@@ -268,7 +268,7 @@ test -z "$VULNOPS_LIVE_HOST_CARGO_HOME"
         self.assertEqual(run["sources"], [str(self.audit)])
         self.assertEqual(run["case_count"], 0)
         put(self.config, {"endpoints": [{"service": "shop", "url": "https://offline.invalid/"}]})
-        for engine in ("artex", "antifox", "decepticon", "both"):
+        for engine in ("artex", "antifox", "strix", "both"):
             with patch.dict(os.environ, {"VULNOPS_APPLICATION_NAME": ""}), patch("socket.getaddrinfo", side_effect=AssertionError):
                 empty = live.prepare(self.root, engine=engine)
             self.assertEqual(empty["case_count"], 0)

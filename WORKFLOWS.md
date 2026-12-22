@@ -81,7 +81,7 @@ completed reports, use `/verify-live "audit directory" "Advantage directory"`.
 Direct verification is the default. For a finding that needs more investigation,
 use `/verify-live --engine artex --case audit:F-001` with the selected case ID.
 The [live engines](deploy/live-engines/README.md) also support `antifox`,
-`decepticon` and `both`. Omitting `--case` selects all eligible cases.
+`strix` and `both`. Omitting `--case` selects all eligible cases.
 The session finds the completed audit and
 linked Advantage investigation. All three engines use the audit lead's model
 and OMP login. Only `context/target.json` needs live configuration. The gateway
@@ -105,7 +105,7 @@ original publications.
 ## Live discovery
 
 Use `/scan-live` in a prepared Linux OMP session for AntiFox. Use
-`--engine artex` or `--engine decepticon` for a separate investigation. A completed audit is optional. For discovery without source,
+`--engine artex` or `--engine strix` for a separate investigation. A completed audit is optional. For discovery without source,
 set `application` in `context/target.json` or use the first service as its ID.
 Engine runs derive the network scope from the listed hosts, protocols and
 ports. Discovered destinations outside this scope remain unexecuted leads.
@@ -123,6 +123,11 @@ Engine findings require an independently executed VulnOps replay before they
 receive a decisive outcome. The immutable bundle is published under
 `scans/<application>/live-assessments/<run>/`. It contains JSON, Markdown,
 execution receipts, replay evidence, metrics, and source-review leads.
+
+On engine-backed runs, publication also checks rendered search inputs in a
+fresh, scoped Firefox profile. Review `browser-pass.json` for the control,
+execution marker and replay ID or the reason a check remained inconclusive.
+Authenticated and custom inputs need separate scoped browser helpers.
 
 The controller saves independently reproduced blind findings first. Then it
 checks gaps against observed workflows or a trusted scenario inventory.

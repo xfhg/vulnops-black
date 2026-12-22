@@ -16,7 +16,8 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 from live_contract import compile_scope, config
-from live_host import Host, command, compose_document
+from live_host import Host, command
+import live_strix
 from live_replay import scoped_process
 from live_bundle import publication_directory
 from live_supervisor import ownership, recover_orphans
@@ -25,53 +26,26 @@ from live_supervisor import ownership, recover_orphans
 @unittest.skipUnless(platform.system() == "Linux" and os.environ.get("VULNOPS_LIVE_HOST_TEST") == "1",
                      "requires explicit VULNOPS_LIVE_HOST_TEST=1 on the installed Linux host")
 class LiveEngineHost(unittest.TestCase):
-    def test_decepticon_preserves_controller_history_after_worker_compaction(self):
-        spec = compose_document()["services"]["decepticon"]
-        python, flag, startup, *args = spec["command"]
-        self.assertIn("--no-reload", args)
-        # Execute the shipped startup code with a fake task in place of the API server.
-        fixture = """
-from types import SimpleNamespace
-from langchain_core.runnables import RunnableLambda
-from langchain_core.messages import AIMessage, convert_to_messages
-import langgraph_cli.cli
-
-def child(state):
-    assert not private.intersection(state) and state["plan_revision"] == 5
-    return {"messages": [AIMessage(content="evidence recorded")], "subagent_transcripts": {"test": []},
-            "_summarization_event": {"cutoff_index": 489}, "_summarization_session_id": "worker"}
-
-private = {"_summarization_event", "_summarization_session_id"}
-
-def check():
-    worker = {"name": "test", "description": "test", "runnable": RunnableLambda(child)}
-    agent = middleware_slots._make_subagent(backend=None, subagents=[worker])
-    parent = {"plan_revision": 5, "_summarization_event": {"cutoff_index": 25}, "_summarization_session_id": "parent"}
-    runtime = SimpleNamespace(state=parent, tool_call_id="fixture", config={})
-    result = agent.tools[0].func(description="fixture", subagent_type="test", runtime=runtime)
-    assert not private.intersection(result.update)
-    assert result.update["messages"] and "subagent_transcripts" in result.update
-    budget = step_budget.StepBudgetMiddleware(total_steps=400)
-    history = [AIMessage(content="previous")] * 400
-    request = SimpleNamespace(state={"messages": history})
-    assert "HARD STOP" in budget._budget_note(request)
-    history.extend(convert_to_messages([{"role": "user", "content": "resume",
-                                         "additional_kwargs": {"vulnops_resume": True}}]))
-    assert budget._budget_note(request) is None and len(history) == 401
-    history.extend([AIMessage(content="next")] * 318)
-    assert budget._budget_note(request) is None
-    history.append(HumanMessage(content="internal", additional_kwargs={"decepticon_internal": True}))
-    assert "320 of 400" in budget._budget_note(request)
-    history.extend([AIMessage(content="last")] * 80)
-    assert "HARD STOP" in budget._budget_note(request) and len(history) == 800
-    print("isolated")
-
-langgraph_cli.cli.cli = check
-"""
-        result = command(["docker", "run", "--rm", "--pull", "never", "--network", "none", "--cap-drop=ALL",
-                          "-e", "LITELLM_LOCAL_MODEL_COST_MAP=True", "--entrypoint", python, spec["image"],
-                          flag, fixture + startup])
-        self.assertIn("isolated", result.stdout.splitlines())
+    def test_strix_controller_isolated_version(self):
+        host = Host()
+        pin = host.pins["strix"]
+        host.client("strix").health()
+        with tempfile.TemporaryDirectory(dir="/var/tmp") as tmp:
+            work = Path(tmp)
+            work.chmod(0o711)
+            (work / "data").mkdir(mode=0o700)
+            os.chown(work / "data", live_strix.UID, live_strix.UID)
+            for item in ("api.sock", "hosts", "instructions"):
+                (work / item).touch(mode=0o600)
+                os.chown(work / item, live_strix.UID, live_strix.UID)
+            live_strix.extract(host.state, pin, work / "strix")
+            args = live_strix.controller_args(work, [])
+            args.insert(args.index("bwrap") + 1, "--unshare-net")
+            args[args.index("/strix", args.index("--chdir")) + 1:] = ["--version"]
+            env = dict(PATH="/usr/bin:/bin", USER="vulnops-strix", HOME="/home", TMPDIR="/tmp", LANG="C.UTF-8",
+                       STRIX_TELEMETRY="0", STRIX_NO_UPDATE_CHECK="1", LITELLM_LOCAL_MODEL_COST_MAP="True")
+            result = command(args, env=env)
+            self.assertIn(pin["version"].lstrip("v"), result.stdout)
 
     def test_scoped_host_transport_and_cleanup(self):
         self.assertEqual(os.geteuid(), 0, "run the host transport test through sudo")

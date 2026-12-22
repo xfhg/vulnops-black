@@ -315,7 +315,10 @@ def normalized(engine, task_id, finding_id, row, detail, traffic):
         except ValueError:
             pass
     claim = row.get("summary") or row.get("name") or row.get("vulnclass") or "Engine finding"
-    if engine != "decepticon":
+    if engine == "strix":
+        if not re.fullmatch(r"[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}", task_id) or not re.fullmatch(r"vuln-[0-9]{4,}", finding_id):
+            raise ValueError("invalid Strix finding identity")
+    else:
         task_id, finding_id = identifier(task_id), identifier(finding_id)
     return {"id": f"{engine}:{task_id}:{finding_id}", "engine": engine,
             "task_id": str(task_id), "finding_id": str(finding_id), "title": safe_text(row.get("enr_name") or row.get("name") or claim),

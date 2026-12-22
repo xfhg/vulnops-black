@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from importlib.metadata import PackageNotFoundError, version
 import importlib.util
 import json
 import os
@@ -41,12 +42,20 @@ def doctor(host):
             revision = row.get("Config", {}).get("Labels", {}).get("org.opencontainers.image.revision")
             images[name] = {"installed": True, "expanded_bytes": row["Size"],
                             "platform_matches": (row["Os"], row["Architecture"]) == ("linux", "amd64")}
-            if name.startswith("decepticon"):
+            if name == "strix":
+                from live_strix import installed
+                images[name]["cli_installed"] = installed(host.state, pin)
                 # The release images can inherit the base image's revision label.
                 images[name]["digest_matches"] = any(ref.endswith("@" + pin["image"].split("@")[1]) for ref in row["RepoDigests"])
             else:
                 images[name]["revision_matches"] = not pin.get("revision") or pin["revision"] == revision
-    return {"platform": platform.system() + "/" + platform.machine(), "compose": command(["docker", "compose", "version", "--short"]).stdout.strip(),
+    try:
+        selenium = version("selenium")
+    except PackageNotFoundError:
+        selenium = None
+    return {"browser": {"firefox": os.access("/usr/lib/firefox/firefox", os.X_OK),
+                        "geckodriver": os.access("/usr/bin/geckodriver", os.X_OK), "selenium": selenium},
+            "platform": platform.system() + "/" + platform.machine(), "compose": command(["docker", "compose", "version", "--short"]).stdout.strip(),
             "gateway_configured": gateway(host.values, required=False) is not None, "images": images,
             "model_source": "external" if any(host.values.get(k) for k in GATEWAY_KEYS) else "audit",
             "free_disk_gib": host.disk_check(), "firewall_present": command(["nft", "list", "table", "inet", "vulnops_live"], check=False).returncode == 0,
@@ -60,7 +69,7 @@ def main(argv=None):
     for action in ("doctor", "firewall-closed", "gateway-check"):
         sub.add_parser(action)
     sub.add_parser("bootstrap").add_argument("--engine", choices=(*ENGINES, "both"), default="both")
-    for action in ("run", "finish", "shell", "replay"):
+    for action in ("run", "finish", "shell", "replay", "browser"):
         p = sub.add_parser(action)
         p.add_argument("--input", type=Path, required=True)
         if action == "shell":
@@ -106,8 +115,6 @@ def main(argv=None):
                     client = None
                     try:
                         host.disk_check()
-                        if engine == "decepticon":
-                            host.prepare_decepticon()
                         client = host.start(engine)
                         row = {"engine": engine, "checked_at": now(), "version": client.health().get("version"),
                                "revision": host.pins[engine]["revision"], "authenticated": True, "stored_task_count": len(client.tasks())}
@@ -139,7 +146,7 @@ def main(argv=None):
                 result = {"run": args.run, "cancelled": signalled, "cleanup": "complete"}
         else:
             data = prepared(args.input)
-            lease = 2100 if args.action in {"shell", "replay"} else 0 if args.action == "finish" else None
+            lease = 2100 if args.action in {"shell", "replay"} else 0 if args.action in {"finish", "browser"} else None
             with ownership(data, recover=lambda old: recover_orphans(host, old), lease_seconds=lease):
                 if args.action == "run":
                     result = execute(data, host, cancelled=cancelled)
@@ -153,8 +160,14 @@ def main(argv=None):
                     from live_replay import replay
                     result = replay(data, host, args.helper, cancelled=cancelled)
                 else:
+                    from live_browser import browser_pass
                     from live_bundle import load_records
+                    browser = browser_pass(data, host, cancelled=cancelled)
+                    if args.action == "browser":
+                        return print_result(browser)
                     bundle = load_records(data, host.state)
+                    if browser:
+                        bundle["browser"] = browser
                     module = load_program("live-verification" if data["mode"] == "verify" else "live-assessment")
                     report = module.finish(ROOT, data["run"], bundle=bundle, host=host, cancelled=cancelled)
                     print(report)

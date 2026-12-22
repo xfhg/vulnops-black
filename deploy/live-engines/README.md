@@ -2,7 +2,7 @@
 
 ## After an audit
 
-On a prepared host, sign in once for audits. ARTEX, AntiFox and Decepticon
+On a prepared host, sign in once for audits. ARTEX, AntiFox and Strix
 reuse that OMP login, the `audit_lead` model and its reasoning effort. Their
 requests count against the same account's usage limits.
 
@@ -31,7 +31,7 @@ select a legacy scope. Do not combine `--check` with engine or case selection.
 ID shown in the report.
 
 ```text
-/verify-live --engine decepticon --case audit:F-001
+/verify-live --engine strix --case audit:F-001
 ```
 
 Use `artex` or `antifox` to select another engine. Case IDs begin with
@@ -59,9 +59,23 @@ all resolved addresses match the approved scope. It leaves redirects, tool
 permissions, changed addresses, previous denials and revoked pins to the
 operator. ARTEX keeps its target gate enabled.
 
-Use `/scan-live --engine decepticon` for discovery. Without source, specify
+Use `/scan-live --engine strix` for discovery. Without source, specify
 `application` in the same file or give the first service a valid application ID.
 `both` runs ARTEX and then AntiFox.
+
+## Browser verification
+
+The final publication step opens a fresh Firefox profile for each declared
+HTTP or HTTPS starting page after successful engine cleanup. The probe tries
+the first visible, read-only search control. It submits plain text first,
+then tests whether an inert local marker can run in the rendered page.
+It restricts page requests to same-origin GETs. Results and replay IDs are
+in `browser-pass.json`, separate from engine findings. A missing input,
+blocked page or absent marker gives no assurance that other fields are safe.
+
+Use a separate scoped browser helper for authenticated flows and other
+application-specific controls. Direct checks, reachability checks and
+verification with no eligible cases skip the automatic browser pass.
 
 ## Engine completion
 
@@ -81,26 +95,12 @@ does not establish an exploit.
 ARTEX and AntiFox renew an expired local API session on HTTP 401 and retry
 the rejected call once. Login failures and access denials remain errors.
 
-Decepticon 2.2.2 starts the pinned LangGraph server with automatic code reload
-off. Its worker factory keeps each worker's summary and session ID private.
-Specialist results and transcripts still return to the controller. A summary
-offset from a longer worker conversation can otherwise hide new tool results.
-On a supervised continuation the step warning counts messages from that
-continuation. LangGraph starts a new run on the same thread. The full history,
-native warning thresholds and native recursion limit remain in effect.
-
-Decepticon can resume a native graph recursion failure or its explicit
-unfinished OPPLAN checkpoint after measurable progress. The adapter keeps the
-original run ID, thread and active search. It resumes the loaded plan at the
-active objective or asks for the next ready objective. Repeated plan reads
-do not count as progress. Cancellation follows the active run. A repeated
-checkpoint without progress, another error or an interrupt stops recovery.
-An active search needs a terminal receipt for the same thread and search.
-The adapter explains the native hypothesis and attack plan status values
-at startup and on continuation. Decepticon decides the disposition and
-validates the evidence. A rejected report cannot establish a blocker.
-A blocked search or an exhausted native budget remains visible in the report.
-Independent replay is required even for findings the engine marked verified.
+Strix runs the pinned CLI in non-interactive deep mode. A completed run
+requires its final report, consistent native run and finding records, and
+a matching exit status. Exit code 2 is normal when the CLI reports findings.
+The supervisor preserves partial leads after a failure when they can be
+validated. It cleans up the run's sandbox on cancellation or recovery.
+An interrupted Strix run is never silently restarted.
 
 A zero `deadline_unix` in a receipt means the supervisor has no deadline.
 Existing receipts retain their original deadlines. On upgrade, VulnOps
@@ -139,14 +139,18 @@ run. An external gateway must support Chat Completions and function calls.
 
 ## Host preparation
 
-The [image lock](images.lock.json) pins twelve Linux AMD64 images and Compose.
-The [Decepticon release](https://github.com/BitterSecurity/Decepticon/releases/tag/v2.2.2)
-supplies four images. Its PostgreSQL and Neo4j dependencies have separate pins.
-The supervisor checks the pinned digest and platform, then checks the installed
-LangGraph package version. It uses the native client inside the container.
-No Decepticon service publishes a host port. No Decepticon container mounts the
-Docker socket. A separate proxy network keeps gateway credentials out of the
-target sandbox. The read-only engagement rules and host firewall enforce scope.
+The [image lock](images.lock.json) pins seven Linux AMD64 images, Compose
+and the [Strix CLI](https://github.com/usestrix/strix/releases/tag/v1.8.1).
+The installer verifies the CLI archive by SHA-256. Keep its verified copy
+at `/var/lib/vulnops-live/strix.tar.gz` for offline use. The Strix controller
+runs under a dedicated unallocated UID (50491) inside Bubblewrap. It can
+reach the selected gateway and its own intercept proxy. A per-run Docker
+endpoint can create the pinned sandbox on the filtered network. The sandbox
+receives no provider credentials, host mounts or published ports.
+
+For browser verification install Firefox, geckodriver and Python Selenium
+4.46 or newer on the host. The doctor command reports their availability.
+Missing browser support leaves the check unresolved.
 
 On EC2, restrict systemd-networkd's physical network match to `Driver=ena`
 to avoid claiming Docker bridges. On a new connected host, run the following
@@ -155,7 +159,7 @@ once. On a preloaded image, use `install --offline` during provisioning.
 ```sh
 sudo python3 /opt/vulnops/scripts/live-engines.py install
 sudo python3 /opt/vulnops/scripts/live-engines.py bootstrap --engine both
-sudo python3 /opt/vulnops/scripts/live-engines.py bootstrap --engine decepticon
+sudo python3 /opt/vulnops/scripts/live-engines.py bootstrap --engine strix
 sudo python3 /opt/vulnops/scripts/live-engines.py doctor
 ```
 
@@ -169,7 +173,7 @@ then creates or resumes its recorded task. A cleanup failure stops the sequence.
 
 The installed firewall unit runs before Docker. The recovery timer checks for
 a dead supervisor or an explicit deadline every 30 seconds. Recovery touches only this
-integration's Compose services, ARTEX task containers, replay containers and
+integration's Compose services, ARTEX workers, Strix sandboxes, replay containers and
 firewall table. Existing host firewall tables stay in place. To cancel a known
 run or recover after an interrupted host session:
 

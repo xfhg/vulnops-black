@@ -67,7 +67,7 @@ configuration, identity and deployment relationships.
 | `remediations/` | Published patch bundles and receipts. |
 | Configured LLM service | Receives required prompt/source context; local scanners do not make model analysis local. |
 | Host workflow collector | Receives lifecycle metadata through a nonblocking local FIFO. The service owns its spool, AWS credentials and S3 retries. [Host setup](offline.md#workflow-logging) |
-| `/var/lib/vulnops-live/` | Private native ARTEX, AntiFox and Decepticon task, traffic and transcript storage, plus supervisor receipts. The engine APIs are loopback-only. |
+| `/var/lib/vulnops-live/` | Private native ARTEX, AntiFox and Strix task, traffic and transcript storage, plus supervisor receipts. The engine APIs are loopback-only. |
 | Target execution | Disabled by default; available only through explicitly enabled, functional safe containment. |
 
 Ordinary and Advantage investigation stay offline except for the configured LLM endpoint.
@@ -80,11 +80,15 @@ each observation to the responding service.
 Engine runs and direct probes with exclusions or an explicit or legacy scope
 use a compiled LiveScope and the separate `inet vulnops_live`
 nftables table. ARTEX retains its runner sandbox. AntiFox executes in its
-own container. Decepticon uses its native engagement client in LangGraph.
-Only its sandbox has target access. Its LiteLLM proxy connects to the gateway.
-Each engagement has separate storage and a read-only scope. A continuation
-uses the original thread and is permitted only after a graph recursion error
-and measurable progress. Cancellation targets the active child run.
+own container. Strix uses an unprivileged CLI controller in Bubblewrap
+with a run-specific Docker endpoint and a separate target sandbox. The
+controller reaches only the model gateway and the intercept proxy. A matching
+native report and independently replayed evidence are required to credit
+an engine finding. Recovery cleans up interrupted sandboxes.
+
+The browser pass runs through the scoped replay worker after engine cleanup.
+It publishes its own results in `browser-pass.json`. These receipts cannot
+be used to give an engine discovery credit.
 
 Before guided replay, the supervisor saves a private digest of the blind
 results and scenario inventory. Publication checks that snapshot and the

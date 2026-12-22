@@ -34,7 +34,7 @@ spawn only their declared workers with bounded concurrency.
    Every explicit Advantage invocation instead investigates fresh current source.
 3. Keep durable audit artifacts under `scans/`, linked remediation bundles under
    `remediations/`, and runtime state under `.harness/` or `work/`. Explicit
-   ARTEX, AntiFox and Decepticon runs keep their native persistent state under
+   ARTEX, AntiFox and Strix runs keep their native persistent state under
    `/var/lib/vulnops-live/` (Section 8.2).
 4. Keep ordinary and Advantage audits offline except for the configured LLM
    endpoint. Explicit live verification and discovery use the operator's controlled
@@ -1103,7 +1103,7 @@ starts no engine and cannot resolve a security finding. Never escalate a
 failed health check to an autonomous investigation automatically.
 
 In a prepared Linux OMP session, use `/verify-live [audit-directory [advantage-directory]]
-[--engine direct|artex|antifox|decepticon|both] [--case <id>] [--scope <file>]`
+[--engine direct|artex|antifox|strix|both] [--case <id>] [--scope <file>]`
 or ask `verify the environment-dependent findings`. The session hook selects the
 associated completed ordinary audit or the newest completed ordinary audit for
 the current application. It includes the newest linked non-actions Advantage
@@ -1137,12 +1137,14 @@ helpers under `scans/<application>/live-verifications/<run>/`.
 `direct` remains the default. Reserve named engines for an explicit investigation.
 Use `--case audit:F-001` with the requested case ID to limit work to a single
 eligible finding. For engine-backed verification, and for discovery
-with `/scan-live [--engine artex|antifox|decepticon|both] [--scope <file>]`, follow
+with `/scan-live [--engine artex|antifox|strix|both] [--scope <file>]`, follow
 `.omp/main/vulnops-live-engines.md`. Discovery defaults to AntiFox and does not
 require a completed source audit. Use the prepared immutable input; never widen
 its scope. Derive LiveScope from `context/target.json` endpoints and optional exclusions.
 Keep explicit `--scope` and existing legacy `context/live-scope.json` permissions.
-Leave out-of-scope discoveries unexecuted. Select Decepticon explicitly.
+Leave out-of-scope discoveries unexecuted. Select Strix explicitly.
+Check rendered inputs with fresh scoped browser sessions. Keep results from
+the automatic search check in `browser-pass.json` separate from engine credit.
 
 The privileged supervisor owns native task creation, the host-wide lock,
 polling, collection, cancellation and cleanup. It closes target egress

@@ -7,7 +7,7 @@ destinations and ports. Its writable directory is this run's probe workspace.
 Use the native editor for files there. Treat out-of-scope assets as unexecuted
 leads. Do not edit the prepared input or obtain a wider scope on your own.
 
-For `artex`, `antifox`, `decepticon`, or `both`, first run the literal Bash command
+For `artex`, `antifox`, `strix`, or `both`, first run the literal Bash command
 `live-engines` with `timeout: 0`. The deterministic supervisor owns engine
 authentication, task creation, collection and cleanup. Wait for the engine to
 finish. A first response from the target does not establish completion. Read
@@ -15,6 +15,13 @@ finish. A first response from the target does not establish completion. Read
 traffic and transcripts remain in the engine's own persistent store. A failed
 engine can still return useful partial observations. Do not rerun it to bypass
 a recorded permission decision or an explicit operator deadline.
+
+During independent verification, check how the page renders each relevant
+input, including fragment-driven views, authenticated forms and cart fields.
+Use fresh scoped browser sessions and an inert control. An API response
+alone cannot establish browser safety. Publication also runs a read-only
+Firefox check of accessible search controls on declared web endpoints.
+Keep the automatic `helpers/browser/` receipts separate from engine results.
 
 Independently author a sanitized helper under `helpers/` for every decisive
 effect. The helper must test the actual starting access, security decision,

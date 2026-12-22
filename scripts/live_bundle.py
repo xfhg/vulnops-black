@@ -59,6 +59,8 @@ def check_replays(data, bundle, ids, outcome, scripts, response_urls):
         row = bundle["replays"].get(rid)
         if row is None:
             raise ValueError("unknown replay receipt: " + rid)
+        if row["script"].startswith("helpers/browser/"):
+            raise ValueError("the automatic browser pass cannot receive engine credit")
         if row["script"] not in scripts:
             raise ValueError("replay helper is not attached to its result")
         _, content = helper_bytes(data["workspace"], row["script"])
@@ -138,7 +140,7 @@ def verify_reviews(data, results, bundle):
 
 def discovery_reviews(data, results, bundle):
     known = {row["id"] for row in bundle["observations"]}
-    seen, finding_ids, reviews = set(), set(), []
+    seen, finding_ids, used, reviews = set(), set(), set(), []
     for row in results:
         checked_publication(row, "live-engine.schema.json", "discovery")
         if row["id"] in finding_ids:
@@ -150,6 +152,9 @@ def discovery_reviews(data, results, bundle):
         seen.update(ids)
         row["response_urls"] = list(dict.fromkeys(public_url(url) for url in row["response_urls"]))
         check_replays(data, bundle, row["replays"], row["outcome"], row["scripts"], row["response_urls"])
+        if used.intersection(row["replays"]):
+            raise ValueError("a replay cannot prove separate findings, group observations sharing the same effect")
+        used.update(row["replays"])
         for source in row["source_locations"]:
             p = Path(source.split(":", 1)[0])
             if p.is_absolute() or ".." in p.parts or not source or "\\" in source:
@@ -252,13 +257,15 @@ def metrics(data, bundle, results):
     return {"accepted_findings": len(accepted), "engine_elapsed_seconds": round(elapsed, 2), "model_usage": usage,
             "duplicate_observations": duplicates,
             "failed_reproductions": sum(row["exit_code"] != 0 or row["result"]["outcome"] != "reproduced" for row in bundle["replays"].values()
-                                        if not row["script"].startswith("helpers/guided/")),
+                                        if not row["script"].startswith(("helpers/guided/", "helpers/browser/"))),
             **operator, "pilot_result": "success" if reduced or operator["material_findings_missed_by_direct"] else "not_met" if assessed else "pending"}
 
 
 def stage_sidecars(staged, data, bundle, results):
     for row in bundle["reviews"]:
         checked_publication(row, "live-engine.schema.json", "review")
+    if bundle.get("browser"):
+        atomic_json(staged / "browser-pass.json", bundle["browser"])
     atomic_json(staged / "scope.json", data["scope"])
     atomic_json(staged / "engine-runs.json", {"schema_version": "2.0", "run": data["run"], "scope_sha256": data["scope"]["sha256"], "receipts": bundle["receipts"]})
     atomic_json(staged / "observations.json", bundle["observations"])

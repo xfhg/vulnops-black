@@ -28,7 +28,6 @@ import live_bundle as bundle
 import live_contract as contract
 import live_handoff as handoff
 import live_host as host_module
-import live_decepticon as dc
 import live_replay as replay
 import live_supervisor as supervisor
 from live_intake import input_record
@@ -278,8 +277,6 @@ class FakeHost:
         return 20
     def firewall(self, scope=None, **options):
         self.events.append(("firewall", "open" if scope else "provider" if options.get("provider") else "closed"))
-    def prepare_decepticon(self, data):
-        self.events.append(("decepticon", "prepare"))
     def start(self, engine):
         self.events.append((engine, "start"))
         self.running.add(engine)
@@ -304,11 +301,9 @@ class ScopeAndDeployment(unittest.TestCase):
                                         "exclusions": [{**target, "ports": [8443]}, {**target, "protocol": "udp"}]})
         self.assertTrue(contract.url_allowed(scope, "https://192.0.2.10"))
         self.assertFalse(contract.url_allowed(scope, "https://192.0.2.10:8443"))
-        self.assertEqual(dc.roe({"scope": scope, "run": "test"})["machine_enforcement"],
-                         {"in_scope": ["192.0.2.10"], "out_of_scope": []})
         self.assertEqual({r["action"] for r in contract.intercept_rules(scope)}, {"allow"})
         nets = host_module.compose_document()["networks"]
-        for name in ("artex-private", "antifox-private", "dc-core", "dc-sandbox"):
+        for name in ("artex-private", "antifox-private"):
             for family in ("ipv4", "ipv6"):
                 self.assertEqual(nets[name]["driver_opts"]["com.docker.network.bridge.gateway_mode_" + family], "isolated")
 
@@ -346,7 +341,7 @@ class ScopeAndDeployment(unittest.TestCase):
                       {"url": "udp://192.0.2.11:6550", "service": "events"}]
             target = {"endpoints": routes, "exclusions": [{"host": "192.0.2.11", "protocol": "udp", "ports": [6550]}]}
             put(root / "context/target.json", target)
-            run = assessment.prepare(root, "decepticon")
+            run = assessment.prepare(root, "strix")
             data = json.loads(Path(run["input"]).read_text())
             self.assertEqual(data["application"], "shop")
             self.assertEqual(data["endpoints"], routes[:1])
@@ -362,31 +357,7 @@ class ScopeAndDeployment(unittest.TestCase):
                 {"cidr": "192.0.2.0/24", "protocol": "tcp", "ports": [443]}],
                 "exclusions": [{"host": "192.0.2.10", "protocol": "tcp", "ports": [443]}]})
             with self.assertRaisesRegex(ValueError, "no starting route"):
-                assessment.prepare(root, "decepticon")
-
-    def test_decepticon_uses_separate_proxy_and_read_only_roe(self):
-        with tempfile.TemporaryDirectory() as temp:
-            data = make_data(temp, engine="decepticon")
-            doc = host_module.compose_document(temp, data=data)
-            self.assertEqual(contract.selected_engines("both"), ["artex", "antifox"])
-            self.assertEqual(contract.selected_engines("decepticon"), ["decepticon"])
-            self.assertEqual(dc.roe(data)["machine_enforcement"]["in_scope"], ["192.0.2.0/24"])
-            for name in dc.SERVICES:
-                service = doc["services"][name]
-                self.assertNotIn("ports", service)
-                self.assertNotIn("docker.sock", str(service))
-                self.assertEqual(service["pull_policy"], "never")
-                self.assertRegex(service["image"], r"@sha256:[a-f0-9]{64}$")
-                self.assertEqual("LIVE_LLM_API_KEY" in str(service), name == "decepticon-litellm")
-                if name in {"decepticon", "decepticon-sandbox"}:
-                    self.assertIn(":/workspace/plan/roe.json:ro", str(service))
-            gateway = [{"networks": ["198.51.100.10/32"], "protocol": "tcp", "ports": [[443, 443]]}]
-            rules = host_module.nft_rules(data["scope"], gateway, decepticon=True)
-            proxy, rest = rules.split("chain forward")
-            self.assertIn("198.51.100.10/32", proxy)
-            self.assertNotIn("198.51.100.10/32", rest)
-            self.assertIn("192.0.2.0/24", rest)
-            self.assertNotIn("192.0.2.0/24", proxy)
+                assessment.prepare(root, "strix")
 
     def test_large_scope_still_enforces_the_last_exclusion(self):
         endpoints = [{"service": "api", "url": f"https://192.0.2.1:{port}"} for port in range(1000, 1300)]
@@ -440,8 +411,9 @@ class ScopeAndDeployment(unittest.TestCase):
         self.assertFalse(any("BUDGET" in key or "NOISE_PROFILE" in key for key in env))
         for service in doc["services"].values():
             self.assertFalse({"cpus", "mem_limit", "pids_limit"} & service.keys())
-        args = doc["services"]["decepticon"]["command"]
-        self.assertEqual(args[args.index("--n-jobs-per-worker") + 1], "10")
+        self.assertNotIn("strix", doc["services"])
+        self.assertRegex(pins["strix"]["image"], r"@sha256:[0-9a-f]{64}$")
+        self.assertRegex(pins["strix"]["sha256"], r"^[0-9a-f]{64}$")
         for name in ("artex-db", "antifox-db", "artex-runner"):
             self.assertNotIn("ports", doc["services"][name])
         for service in doc["services"].values():
@@ -485,7 +457,7 @@ class AuditGateway(unittest.TestCase):
 
     def test_empty_verification_never_opens_model_access(self):
         with tempfile.TemporaryDirectory() as temp:
-            data = make_data(temp, engine="decepticon")
+            data = make_data(temp, engine="strix")
             data["mode"] = "verify"
             host = FakeHost(temp, data)
             with patch.object(host, "model_access") as access, self.assertRaisesRegex(ValueError, "no eligible"):
@@ -712,29 +684,6 @@ class Adapters(unittest.TestCase):
                     body = next(row[3] for row in service.requests if row[:2] == ("POST", "/api/tasks"))
                     self.assertFalse({"timeout_seconds", "plan_quiet_mode", "coverage_enabled", "seed_first_intent"} & body.keys())
 
-    def test_decepticon_imports_markdown_after_large_graph_and_rejects_symlinks(self):
-        import runpy
-        from unittest.mock import MagicMock
-        modules = {name: MagicMock() for name in (
-            "decepticon.mcp_server.config", "decepticon.mcp_server.engagements", "langgraph_sdk",
-            "decepticon.middleware.kg_internal.store", "decepticon.tools.reporting.kg_adapter",
-            "decepticon.tools.research.sarif_export")}
-        modules["decepticon.middleware.kg_internal.store"].KGStore.from_env.return_value.execute_read.return_value = [{"n": 0}]
-        graph = [{"properties": {"security-severity": "3"}, "message": {"text": "test"}, "ruleId": str(i)} for i in range(129)]
-        modules["decepticon.tools.research.sarif_export"].export_findings_to_sarif.return_value = {"runs": [{"results": graph}]}
-        with patch.dict(sys.modules, modules), patch.dict(os.environ, DECEPTICON_RUNTIME_ENGAGEMENT="fixture"), \
-                tempfile.TemporaryDirectory() as temp:
-            collect = runpy.run_path(str(ROOT / "deploy/live-engines/engagement.py"))["findings"]
-            directory = Path(temp)
-            note = "# Test\n" + "x" * 14000
-            (directory / "FIND-1.md").write_text(note)
-            (directory / "FIND-2.md").symlink_to(directory / "FIND-1.md")
-            with patch.dict(collect.__globals__, Path=lambda path: directory):
-                result = collect({}, contract.DEFAULT_ARTIFACT_LIMIT)
-            self.assertEqual(len(result["findings"]), 130)
-            self.assertEqual(result["findings"][-1]["summary"], note)
-            self.assertIn("Skipped an unsafe or oversized finding file.", result["limitations"])
-
     def test_collect_preserves_late_rows_and_full_redacted_text(self):
         rows = [{"id": i, "summary": "x" * 13000 + " end"} for i in range(1, 132)]
         client = api.Artex("http://fixture.invalid", "test")
@@ -941,41 +890,28 @@ class Supervisor(unittest.TestCase):
         self.assertEqual(pin.call_count, 3)
         self.assertLess(self.clock.value, 4)
 
-    def test_decepticon_native_ids_cleanup_and_replay_boundary(self):
-        self.data["engine"] = "decepticon"
-        adapter = self.host.clients["decepticon"] = dc.Decepticon(self.host)
-        run_id = "f36359a4-12ad-470a-b929-768de1377847"
-        thread_id = "3199a747-f654-449d-b003-677cd299aaf2"
-        calls = []
-        def native(op, **args):
-            calls.append(op)
-            if op == "tasks":
-                return []
-            if op == "start":
-                self.assertEqual(args["targets"], [self.host.endpoint])
-                self.assertEqual(args["name"], dc.roe(self.data)["engagement_name"])
-                self.assertIn(args["name"], args["instruction"])
-                self.assertIn("Omit engagement_name when calling commit_opplan", args["instruction"])
-                return {"id": run_id, "thread_id": thread_id}
-            self.assertEqual(args, {"id": run_id, "thread_id": thread_id})
-            if op == "collect":
-                return {"usage": {"input_tokens": 50}, "limitations": [], "findings": [
-                    {"name": "Peer access", "summary": "Check the fixture", "severity": "medium",
-                     "enr_target": self.host.endpoint + "?private=hidden"}]}
-            return {"status": "completed"}
-        adapter.call = native
-        self.execute()
+    def test_strix_native_ids_cleanup_and_replay_boundary(self):
+        self.data.update(engine="strix", run="20261222T145900Z-a123456789ab")
+        run = self.data["run"]
+        client = self.host.clients["strix"]
+        row = api.normalized("strix", run, "vuln-0001", {"summary": "Check the fixture",
+                             "enr_target": self.host.endpoint + "?private=hidden"}, {}, [])
+        with patch.object(client, "create", return_value=run) as create, patch.object(client, "collect", return_value=[row]):
+            client.native = {"status": "running"}
+            with patch.object(client, "tasks", return_value=[]):
+                self.execute()
+                self.execute()
+                create.assert_called_once()
         receipts, rows = self.records()
-        self.assertEqual(receipts[0]["thread_id"], thread_id)
-        self.assertEqual(receipts[0]["task_id"], run_id)
-        self.assertEqual(receipts[0]["usage"]["input_tokens"], 50)
+        self.assertEqual(receipts[0]["task_id"], run)
         self.assertEqual(receipts[0]["cleanup"], "complete")
         self.assertNotIn("private=hidden", json.dumps(rows))
-        self.assertEqual(rows[0]["id"], "decepticon:" + run_id + ":" + rows[0]["finding_id"])
+        self.assertEqual(rows[0]["id"], "strix:" + run + ":vuln-0001")
         self.assertEqual(bundle.load_records(self.data, self.host.state)["replays"], {})
-        self.execute()
-        self.assertEqual(calls, ["tasks", "start", "status", "cancel", "collect"])
         self.assertEqual(self.host.running, set())
+        for key in ("../escape", "vuln-01", "vuln-0001/../../id"):
+            with self.assertRaises(ValueError):
+                api.normalized("strix", run, key, {}, {}, [])
 
     def records(self):
         return supervisor.private_records(self.data, self.host.state)
@@ -1177,6 +1113,9 @@ class ReplayPublication(unittest.TestCase):
             records = bundle.load_records(data, host.state)
             with self.assertRaisesRegex(ValueError, "independent replay"):
                 bundle.discovery_reviews(data, [{**row, "replays": []}], records)
+            split = [{**row, "id": f"LF-{i:03d}", "observations": [oid]} for i, oid in enumerate(row["observations"], 1)]
+            with self.assertRaisesRegex(ValueError, "separate findings"):
+                bundle.discovery_reviews(data, split, records)
             original = helper.read_bytes(); helper.write_text("print('changed')\n")
             with self.assertRaisesRegex(ValueError, "executed bytes"):
                 bundle.discovery_reviews(data, [row], records)

@@ -63,7 +63,7 @@ def input_record(root, mode, engine, scope_path, declared, *, target=None, appli
     settings = config(root)
     engine = engine or settings["default_engine"]
     if not selected_engines(engine) and mode != "verify":
-        raise ValueError("discovery requires artex, antifox, decepticon, or both")
+        raise ValueError("discovery requires artex, antifox, strix, or both")
     scope = load_scope(root, scope_path, target=target, application=application)
     if application is not None and application != scope["application"]:
         raise ValueError("LiveScope.application differs from the selected source application: " + application)

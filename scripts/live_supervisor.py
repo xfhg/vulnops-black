@@ -175,10 +175,6 @@ def recover_orphans(host, previous=None):
                         raise ValueError("multiple native tasks claim the interrupted run")
                     if matches:
                         task_id = receipt["task_id"] = str(matches[0]["id"])
-                if engine == "decepticon" and receipt and task_id and client.thread_id:
-                    if receipt.get("thread_id", client.thread_id) != client.thread_id:
-                        raise ValueError("Decepticon recovery thread mismatch")
-                    receipt["thread_id"] = client.thread_id
                 for task in tasks:
                     if str(task.get("id")) == task_id:
                         native_status = task.get("status")
@@ -288,8 +284,6 @@ def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
 
         try:
             host.disk_check(data["live_config"]["min_free_disk_gib"])
-            if engine == "decepticon":
-                host.prepare_decepticon(data)
             client = host.start(engine)
             profile_id = client.configure(g)
             expected_name = "vulnops-" + data["run"] + "-" + engine
@@ -301,8 +295,6 @@ def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
             expired = monotonic() >= deadline
             if tasks:
                 receipt["task_id"] = str(tasks[0]["id"])
-                if engine == "decepticon" and receipt.get("thread_id", client.thread_id) != client.thread_id:
-                    raise ValueError("stored Decepticon thread changed")
             if cancelled() or expired:
                 receipt["status"] = "cancelled" if cancelled() else "timeout"
             else:
@@ -315,8 +307,6 @@ def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
                 else:
                     receipt["task_id"] = client.create(data, profile_id)
                 receipt["status"] = "running"
-            if engine == "decepticon" and receipt["task_id"]:
-                receipt["thread_id"] = client.thread_id
             atomic_json(receipt_path, receipt)
             if receipt["status"] == "running":
                 transition("live", data["run"], phase=engine, status="running")

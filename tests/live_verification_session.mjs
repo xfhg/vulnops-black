@@ -73,7 +73,7 @@ try {
   process.env.VULNOPS_LIVE_HOST_HOME = hostDir;
   const url = "http://127.0.0.1:" + server.address().port + "/api/order";
   await writeFile(path.join(root, "context/target.json"), JSON.stringify({endpoints: [{url, repo: "shop"}]}));
-  await selected.handler("--check --engine decepticon", ctx);
+  await selected.handler("--check --engine strix", ctx);
   assert.equal(notices.at(-1).level, "error");
   assert.deepEqual(traffic, []);
   await selected.handler("--check", ctx);
