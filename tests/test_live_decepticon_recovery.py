@@ -38,7 +38,7 @@ class DecepticonRecovery(unittest.TestCase):
         self.run = {"run_id": self.root, "thread_id": self.thread, "status": "error", "metadata": {}}
         self.state = {"values": {"objectives": [{"status": "completed"}],
                                  "engagement_name": "fixture", "workspace_path": "/workspace"}}
-        api = modules["decepticon.mcp_server.engagements"].EngagementClient.return_value
+        self.api = api = modules["decepticon.mcp_server.engagements"].EngagementClient.return_value
         api.list_engagements = AsyncMock(return_value=[SimpleNamespace(engagement_name="fixture", thread_id=self.thread)])
         api.get_state = AsyncMock(return_value=self.state)
         api.latest_run = AsyncMock(side_effect=lambda thread: self.run)
@@ -124,6 +124,19 @@ class DecepticonRecovery(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "unbound or closed"):
                 self.client.task(self.root)
         self.assertEqual(self.runs.create.await_count, 2)
+
+    def test_start_and_continuation_explain_native_closure_without_setting_the_verdict(self):
+        self.api.list_engagements.return_value = []
+        self.api.start = AsyncMock(return_value=SimpleNamespace(thread_id=self.thread, run_id=self.root))
+        self.client.call("start", name="fixture", targets=["https://example.test"], instruction="Investigate.")
+        initial = self.api.start.await_args.kwargs["instruction"]
+        self.assertTrue(initial.startswith("Investigate."))
+        self.assertEqual(self.client.task(self.root)["status"], "running")
+        resume = self.runs.create.await_args.kwargs["input"]["messages"][0]["content"]
+        for instruction in (initial, resume):
+            for term in ("search_exhausted", "metadata.status", "refuted", "blocked", "independently_verified"):
+                self.assertIn(term, instruction)
+        self.assertNotIn("search_receipt", self.state["values"])
 
     def test_completed_search_requires_native_receipt(self):
         self.run["status"] = "success"

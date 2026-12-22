@@ -96,6 +96,9 @@ active objective or asks for the next ready objective. Repeated plan reads
 do not count as progress. Cancellation follows the active run. A repeated
 checkpoint without progress, another error or an interrupt stops recovery.
 An active search needs a terminal receipt for the same thread and search.
+The adapter explains the native hypothesis and attack plan status values
+at startup and on continuation. Decepticon decides the disposition and
+validates the evidence. A rejected report cannot establish a blocker.
 A blocked search or an exhausted native budget remains visible in the report.
 Independent replay is required even for findings the engine marked verified.
 

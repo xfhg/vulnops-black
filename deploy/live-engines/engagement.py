@@ -14,6 +14,15 @@ from langgraph_sdk import get_client
 
 NAME = os.environ["DECEPTICON_RUNTIME_ENGAGEMENT"]
 URL = "http://127.0.0.1:2024"
+# v2.2.2 accepts free-form artifact metadata but checks these exact values
+# only at finalize_search. Its rejection message omits the accepted values.
+SEARCH_CONTRACT = (
+    " Pass approved access procedures to specialists without passing credentials. "
+    "For search_exhausted, commit each hypothesis and attack_plan with metadata.status "
+    "of refuted, blocked or independently_verified as supported by evidence. "
+    "Document alternative paths. Keep unresolved work open. A rejected finalization "
+    "is not evidence of a blocked objective. Preserve the actual finding verdicts."
+)
 STATUS = {"pending": "running", "running": "running", "success": "completed", "error": "failed",
           "timeout": "timeout", "interrupted": "paused", "cancelled": "cancelled", "canceled": "cancelled"}
 
@@ -213,7 +222,8 @@ async def continue_exhausted(sdk, api, current, run):
                     "with task. Finish outstanding verification and reporting before closing the search.")
     child = await sdk.runs.create(
         thread, assistant_id="decepticon", multitask_strategy="reject",
-        input={"messages": [{"role": "user", "content": message, "additional_kwargs": {"vulnops_resume": True}}]},
+        input={"messages": [{"role": "user", "content": message + SEARCH_CONTRACT,
+                             "additional_kwargs": {"vulnops_resume": True}}]},
         config={"configurable": settings},
         metadata={"vulnops_root": current["id"], "vulnops_parent": active,
                   "vulnops_progress": [max(n, old) for n, old in zip(progress, previous, strict=True)]})
@@ -247,7 +257,7 @@ async def main(request):
             raise ValueError("missing or mismatched scope")
         if await api.list_engagements(limit=1):
             raise RuntimeError("refusing duplicate engagement")
-        started = await api.start(targets=request["targets"], instruction=request["instruction"],
+        started = await api.start(targets=request["targets"], instruction=request["instruction"] + SEARCH_CONTRACT,
                                   scan_mode="standard", engagement_name=NAME, assistant="decepticon")
         return {"id": started.run_id, "thread_id": started.thread_id}
     thread = request["thread_id"]
