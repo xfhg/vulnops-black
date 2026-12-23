@@ -43,8 +43,8 @@ remain distinct outcomes; none implies clean coverage.
 |---|---|---|
 | Ordinary audit | Discover and assess attack paths in the current application source namespace. | Reviewed assessment under `scans/`; accepted unfinished work can resume. |
 | Advantage | Investigate from a completed ordinary audit plus authorized current source or patch views. | A separate linked assessment; every explicit investigation invocation starts fresh. |
-| Live verification | Test environment-dependent cases from a completed ordinary audit and a linked Advantage investigation when available. | A separate report records observations on the tested lab deployment and links them to the original verdicts. |
-| Live discovery | Discover runtime weaknesses within an explicit LiveScope, with optional source context. | Independent VulnOps replay controls runtime acceptance; source-review leads acquire source authority only after fresh review in a later audit. |
+| Live verification | Test environment-dependent cases from a completed ordinary audit and a linked Advantage investigation when available. An explicit `--from-audit` engine request also includes confirmed findings. | A separate report records observations on the tested lab deployment and links them to the original verdicts. |
+| Live discovery | Discover runtime weaknesses within a compiled network scope, with an optional link to a source report. | Independent VulnOps replay controls runtime acceptance. A later audit must review each lead against current source. |
 | Remediation | Produce production patches from eligible accepted findings and supported exact-source authority. | A separate `remediations/` bundle; it does not alter the assessment or apply patches. |
 
 Each workflow requires its own explicit request. Completing one never launches
@@ -70,57 +70,198 @@ configuration, identity and deployment relationships.
 | `/var/lib/vulnops-live/` | Private native ARTEX, AntiFox and Strix task, traffic and transcript storage, plus supervisor receipts. The engine APIs are loopback-only. |
 | Target execution | Disabled by default; available only through explicitly enabled, functional safe containment. |
 
-Ordinary and Advantage investigation stay offline except for the configured LLM endpoint.
-Explicit post-audit live verification uses the Linux host network to test
-the application in its controlled lab, starting from `context/target.json`.
-Bubblewrap gives the probe a writable workspace and mounts the checkout and
-imported reports read-only. The probe can use the invoking account's host tools
-and follow the finding across lab services. The linked follow-up attributes
-each observation to the responding service.
-Engine runs and direct probes with exclusions or an explicit or legacy scope
-use a compiled LiveScope and the separate `inet vulnops_live`
-nftables table. ARTEX retains its runner sandbox. AntiFox executes in its
-own container. Strix uses an unprivileged CLI controller in Bubblewrap
-with a run-specific Docker endpoint and a separate target sandbox. The
-controller reaches only the model gateway and the intercept proxy. A matching
-native report and independently replayed evidence are required to credit
-an engine finding. Recovery cleans up interrupted sandboxes.
-
-An explicit `--from-audit` investigation reads validated ordinary and linked
-Advantage findings. All adapters receive the same scope, endpoints, objective
-and sanitized evidence. Source IDs preserve attribution. No controller adds
-a testing recipe or replies to an engine on the operator's behalf.
-A browser-dependent finding can use an independent scoped replay.
-
-Before guided replay, the supervisor saves a private digest of the blind
-results and scenario inventory. Publication checks that snapshot and the
-archived replay receipts, then writes a separate `coverage.json`. Guided
-evidence cannot support blind findings or change the blind score.
-
-The default gateway starts as the non-root audit operator and uses
-`omp auth-gateway stdio` with the audit home. The host exposes one authenticated
-Chat Completions route on the live bridge. The model and reasoning effort come
-from `llm.routing.audit_lead`. Each invocation gets a random port and bearer token.
-Closing the supervisor pipe ends access. Provider credentials stay in OMP.
-A complete external gateway override retains the previous deployment behavior.
-
-All three keep native data in private persistent stores. A host-wide lock
-and verified cleanup serialize engine and replay work. Engines use their native
-budgets and worker counts. Concurrent model calls share the audit gateway,
-which matches each reply to its request ID. A zero deadline in the receipt
-means the supervisor waits for a native terminal state or cancellation.
-Native confirmations are candidates until VulnOps executes a separate replay.
-The publisher preserves the existing three verification
-outcomes and adds provenance and replay evidence. The audit operator owns the
-published tree. AntiFox native reports for accepted node IDs stay in private
-storage. The probe sandbox mounts system tools, the prepared input and its own
-workspace. It cannot read the operator's home or OMP login.
-Advisory snapshots are prepared before the audit. Egress policy and enforced OS isolation
-are separate settings; policy-only mode is not a network sandbox.
+Ordinary and Advantage investigation stay offline except for the configured LLM
+endpoint. Advisory snapshots are prepared before the audit. Egress policy and
+enforced OS isolation are separate settings. Policy-only mode leaves network
+enforcement to the host.
 
 Current inventory governs new work. Retained evidence keeps its producing attempt
 and assessed source scope. Source changes neither erase accepted checkpoints nor
 make historical conclusions apply to the new checkout.
+
+## Live verification and discovery
+
+The operator declares starting routes in `context/target.json`. Source reports
+supply claims to investigate. Live tests establish what the deployed service
+actually permits. The original source verdict stays intact.
+
+See the [live workflows](WORKFLOWS.md#choose-a-live-command) for
+command selection, the [operator guide](deploy/live-engines/README.md) for host
+preparation and [Live benchmark evidence](deploy/live-engines/BENCHMARKS.md)
+for measured coverage, time, resource use and qualification limits.
+
+### Entry points and permissions
+
+The [OMP command handler](.omp/guards/live-verification.mjs) binds the request
+to its main session. Each path uses a different level of host access.
+
+| Request | Execution boundary |
+|---|---|
+| `/verify-live --check` | The HTTP client connects to an approved address, preserves the host name and TLS identity and follows no redirects. It returns status and timing without a model turn, gateway, engine or finding verdict. |
+| `/verify-live` | Direct probes run in Bubblewrap with the checkout and imported reports mounted read-only and a writable probe workspace. Without exclusions or a scope file they retain the invoking account's host tools, filesystem access outside those mounts and host network access. |
+| Direct verification with exclusions or a scope file | The scoped runner gives probes a filtered network namespace, system tools, read-only prepared input and a writable workspace. It does not mount the operator's home, audit login or source tree. |
+| Explicit engine verification or `/scan-live` | The supervisor enforces the compiled network scope. Discovery defaults to AntiFox and needs no source checkout. `both` runs ARTEX followed by AntiFox. Strix runs separately. |
+
+The default verification set contains environment-dependent ordinary and
+linked Advantage cases plus supported SAST candidates still awaiting a final
+disposition. `--case` selects one eligible ID. With zero eligible cases VulnOps
+publishes immediately without DNS resolution or engine startup. With
+`--from-audit`, an explicitly selected engine also receives confirmed
+findings. Intake checks the repository, completed publications,
+baseline link and available review bindings. It uses corrected final findings
+and verifies unresolved Advantage reviews against their recorded dossiers.
+
+Each adapter receives the same objective, scope and endpoints. The full audit
+handoff adds selected cases with source IDs, prerequisites, locations, traces,
+impact limits, dependency details and proof references when available. The
+engine chooses its own tests. The assignment excludes the checkout, generated
+examples, scenario inventories and other engines' findings. Discovery may link
+an audit for navigation but sends no cases. Neither report text nor an engine
+request can expand the network scope.
+
+### Scoped execution
+
+The diagram shows the engine path. The supervisor grants the engine and the
+independent replay helper access to the authorized network at separate times.
+
+```mermaid
+flowchart TD
+    T[Target file and optional scope] --> S[Compiled destinations and exclusions]
+    S --> F[Host firewall]
+    S --> A[Engine assignment]
+    C[Reviewed source cases] -. verification only .-> A
+    A --> E[Selected engine]
+    E -->|model requests| G[Temporary audit gateway]
+    G --> O[OMP as audit operator]
+    E -->|target traffic| F
+    F --> L[Authorized lab services]
+    E --> N[Native observations and execution receipt]
+    N -->|after cleanup| R[Independent replay helper]
+    R -->|target traffic| F
+    N --> P[Publisher checks private records]
+    R -->|replay receipt| P
+    P --> V[Linked verification report]
+    P --> D[Discovery report and coverage]
+    D -. leads for review .-> H[Next source audit]
+```
+
+The [scope compiler](scripts/live_contract.py) resolves names at intake and
+records the approved addresses, TCP or UDP transport, ports and exclusions.
+An explicit `--scope` takes precedence over a configured or existing legacy
+scope file. A legacy allowlist replaces the one derived from endpoints.
+Target exclusions still apply. URL paths are starting routes. The network
+filter operates on addresses, transport and ports. Callbacks need their own
+permission.
+
+The privileged [supervisor](scripts/live_supervisor.py) validates the prepared
+run, paths and scope digest. It closes target egress before starting a stack,
+pauses old tasks and verifies task ownership before opening access. The
+`inet vulnops_live` nftables table filters the dedicated Docker bridge. It
+blocks metadata addresses and exclusions first, permits required infrastructure
+traffic such as DNS and the model gateway, protects internal service networks
+and drops traffic outside the remaining allowlist. Other host tables stay in
+place. Strix uses a separate output rule for its controller UID. Its target
+sandbox receives pinned host mappings and no DNS or model gateway exception.
+
+### Runtime components and credentials
+
+The [Linux AMD64 image lock](deploy/live-engines/images.lock.json) pins seven
+image digests. Four serve ARTEX, one supplies AntiFox, one supplies the Strix
+sandbox and PostgreSQL 16.16-alpine supplies two separate databases. Compose
+5.8.1 and the Strix 1.8.1 CLI archive have independent download checksums.
+Offline installation requires these cached artifacts. The
+[offline tool lock](config/offline-pack.linux_amd64.lock.json) pins OMP and its
+native module at 19.7.0. Host preparation requires Docker, systemd, nftables,
+Bubblewrap, namespace utilities and administrative access.
+
+| Component | Trust boundary and completion |
+|---|---|
+| ARTEX 0.7.1 | The API binds to `127.0.0.1:8787`. The trusted private runner has the host Docker socket. Workers require a sandbox and egress proxy. The target gate can approve an isolated request only for a matching task, declared TCP endpoint and approved addresses. Redirects, changed addresses, prior refusals and tool permissions require review. A blocked planner or required operator decision remains visible as a limitation. |
+| AntiFox 2.1.0 | The API binds to `127.0.0.1:8797`. The service uses direct egress through the firewall and offline npm. Only mapped, independently reproduced finding IDs qualify for a native DOCX. Export can restart the service with model access and target egress closed. The original stays private. An export failure leaves replay outcomes intact. |
+| Strix 1.8.1 | The non-interactive CLI runs as UID 50491 in Bubblewrap. A per-run Docker interface restricts image, network, container identity and operations. The controller can reach the model gateway and its intercept proxy. The sandbox has no host mounts, published ports or provider credentials. Completion requires matching instructions, targets, native records, final Markdown and exit status 2 with findings or 0 without. Missing native coverage is a limitation. Incomplete native coverage fails the task. |
+
+The [installer](scripts/live_host.py) generates service credentials in
+root-owned `/etc/vulnops-live/engines.env` with mode `0600`. Both REST engines
+disable external web search and model pooling, enable traffic capture and
+renew an expired local API session on HTTP 401 before retrying the call once.
+
+The default [gateway](scripts/live_gateway.py) starts as the non-root audit
+operator and uses `omp auth-gateway stdio` with the audit home. It checks the
+exact model in `llm.routing.audit_lead` and verifies support for `persistent`
+when requested. A tool call tests actual access before engine startup. A random
+bridge port and temporary bearer expose only Chat Completions for that model
+with the selected reasoning effort. Concurrent replies match by request ID.
+Closing the supervisor pipe ends access. Provider credentials and refresh stay
+in OMP. Usage counts against the audit account. A separate external gateway
+requires all three `LIVE_LLM_*` values. Partial overrides fail closed.
+
+### Receipts and independent proof
+
+The supervisor keeps native records and receipts under `/var/lib/vulnops-live/`.
+The operator can inspect sanitized copies in the probe workspace. Publication
+reads the private records again and checks the [receipt schema](schemas/v2/live-engine.schema.json).
+
+| Record | What the publisher checks |
+|---|---|
+| `engine-runs.json` and `observations.json` | Run, engine, task and finding identities, prepared input and scope hashes, observation count and digest. Receipts also record image, model, timing, usage, limitations and cleanup state. |
+| `replays/` | Each replay binds its run, input and scope to the helper's SHA-256, exit status, response URLs and result. The runner checks the helper before and after execution. Publication checks the archived and referenced helper bytes against the receipt. |
+| `engine-reviews.json` and verification's `case-replays.json` | Each source case has one disposition. Decisive reviews must agree with the case and cite its proof. Unreviewed observations remain unresolved. One receipt cannot prove separate effects. |
+
+Decisive scoped results require successful independent replays covering every
+claimed responding URL in scope. A demonstrated effect is `reproduced`. A
+control that refutes the claim yields `contradicted`. Missing access, timeouts
+and inconclusive evidence leave the result `unresolved`. Publication never
+launches a browser. A scoped helper can test rendered behavior explicitly.
+
+The [publisher](scripts/live_bundle.py) stages sanitized evidence under the
+audit operator's identity and renames the completed directory into
+`scans/<app>/live-verifications/<run>/` or `scans/<app>/live-assessments/<run>/`.
+The report links its results to responding services. `metrics.json` separates
+reported engine usage and elapsed time from optional operator measurements.
+Raw traffic, credentials and native documents stay out of the published tree.
+
+### Discovery coverage and source feedback
+
+Discovery records its original findings before checking remaining scenarios.
+The first guided replay freezes hashes of the prepared input, blind results,
+scenario definitions and finding links. The [coverage ledger](scripts/live_coverage.py)
+checks those hashes and requires a distinct replay for each decisive effect.
+Guided checks and browser scenarios require fresh-session evidence and a
+control. `coverage.json` separates blind and guided demonstrations from tests
+without reproduction, blocked, excluded and untested scenarios. Guided
+evidence cannot change the blind score.
+
+Discovery exports reproduced and unresolved leads, including unreviewed
+observations and unexecuted assets, in `source-review-leads.json`. Before
+ThreatModel, the next fresh audit checks each lead's application, run and
+report digest and snapshots the set in `sast/live-source-leads.json`. Resume
+keeps that snapshot. A scheduled lead needs current source references and
+registered questions. The hunt plan sends it only to packets with matching
+questions. A `not_applicable` review requires source evidence. A
+`source_unavailable` review preserves the gap. A runtime lead alone carries
+no source-finding authority.
+
+### Shutdown and recovery
+
+A host lock and a lease recording PID and process start time serialize scoped
+work. The supervisor leaves scheduling and worker counts to each engine. A
+zero deadline waits for native completion, cancellation or failure. Explicit
+deadlines persist in receipts. Provider limits and host capacity still apply.
+Individual operations have separate safeguards. The gateway admits requests
+up to 8 MiB. The default artifact limit is 16 MiB. A recorded replay helper
+has five minutes and 128 KiB of captured output.
+
+The supervisor closes target egress before collection and retains valid
+partial observations when possible. It stops services and removes owned
+workers, sandboxes and probe containers. Cleanup failure blocks the next
+engine. Normal shutdown preserves private databases, logs and receipts.
+
+The firewall service runs before Docker. After the initial boot delay, the
+[recovery timer](deploy/live-engines/vulnops-live-recover.timer) checks every
+30 seconds for a dead supervisor or an expired explicit lease. Cancellation
+checks the run identity before signalling its owner. Recovery closes egress,
+reconciles task identities and records incomplete work. An interrupted Strix
+run cannot silently restart.
 
 ## Ordinary audit flow
 
@@ -519,6 +660,10 @@ provider readiness are distinct; preparation is documented in [offline.md](offli
 | Advantage plans, passes and review | [`advantage_config.py`](scripts/advantage_config.py), [`build-advantage-plan.py`](scripts/build-advantage-plan.py), [`build-advantage-wave.py`](scripts/build-advantage-wave.py), [`advantage_pipeline.py`](scripts/advantage_pipeline.py) |
 | Supplementary evidence/cohorts | [`gap_exploration_contract.py`](scripts/gap_exploration_contract.py), [`gap_dossier.py`](scripts/gap_dossier.py) |
 | Actions, reports and retained publication | [`advantage_actions.py`](scripts/advantage_actions.py), [`advantage_reporting.py`](scripts/advantage_reporting.py), [`advantage_publication.py`](scripts/advantage_publication.py), [`report_bundle.py`](scripts/report_bundle.py) |
+| Live intake and permissions | [OMP guard](.omp/guards/live-verification.mjs), [`live-verification.py`](scripts/live-verification.py), [`live-assessment.py`](scripts/live-assessment.py), [`live_intake.py`](scripts/live_intake.py), [`live_contract.py`](scripts/live_contract.py), [`live_check.py`](scripts/live_check.py) |
+| Live host and engine lifecycle | [`live-engines.py`](scripts/live-engines.py), [`live_host.py`](scripts/live_host.py), [`live_gateway.py`](scripts/live_gateway.py), [`live_supervisor.py`](scripts/live_supervisor.py) |
+| Engine adapters | [`live_api.py`](scripts/live_api.py), [`live_artex.py`](scripts/live_artex.py), [`live_strix.py`](scripts/live_strix.py), [`live_strix_docker.py`](scripts/live_strix_docker.py) |
+| Runtime proof and source feedback | [`live_replay.py`](scripts/live_replay.py), [`live_bundle.py`](scripts/live_bundle.py), [`live_coverage.py`](scripts/live_coverage.py), [`live_handoff.py`](scripts/live_handoff.py) |
 | References and attribution | [`evidence_refs.py`](scripts/evidence_refs.py), [`model_routing.py`](scripts/model_routing.py), [`model_identity.py`](scripts/model_identity.py) |
 | Navigation and experiments | [`setup-codegraph.sh`](scripts/setup-codegraph.sh), [`codegraph_contract.py`](scripts/codegraph_contract.py), [`run-investigation-experiment.py`](scripts/run-investigation-experiment.py), [`run-safe-reproduction.sh`](scripts/run-safe-reproduction.sh) |
 | Production patches | [`build-remediation-plan.py`](scripts/build-remediation-plan.py), [`publish-remediation-patch.py`](scripts/publish-remediation-patch.py), [`validate-remediation.py`](scripts/validate-remediation.py) |

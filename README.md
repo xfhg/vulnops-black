@@ -4,18 +4,18 @@
 
 # VulnOps V5.X.BlackArchLinux
 
-VulnOps is an AI-driven Red Team platform that audits application source and independently reviews its findings. Each report shows the attacker’s starting access, the conditions required, the potential impact, and the code or control changes that break the attack path.
+VulnOps audits application source, tests findings against authorized services and independently verifies what a live engine can demonstrate. Each report shows the attacker’s starting access, the conditions required, the potential impact, and the code or control changes that break the attack path.
 
 | Workflow | Use it for | Entry point |
 |---|---|---|
 | [Ordinary audit](#ordinary-red-team-audit) | Assess an application or resume unfinished work | `./run.sh` |
 | [Advantage](#advantage-audit) | Investigate further using a completed audit as intelligence | `./advantage.sh` |
-| [Live verification](#live-verification) | Test environment-dependent audit and Advantage findings across the target lab's services | `/verify-live` in OMP. [Setup and examples](WORKFLOWS.md#live-verification-after-publication) |
-| [Live discovery](WORKFLOWS.md#live-discovery) | Discover and independently replay weaknesses in an explicitly scoped lab | `/scan-live` in OMP. [Engine installation](deploy/live-engines/README.md) |
+| [Live verification](#live-verification) | Reproduce audit and Advantage findings on approved services | `/verify-live` in OMP. [Setup and examples](WORKFLOWS.md#live-verification-after-publication) |
+| [Live discovery](#live-discovery) | Discover and independently replay weaknesses in an explicitly scoped lab | `/scan-live` in OMP. [Engine installation](deploy/live-engines/README.md) |
 | [Remediation](#production-remediation) | Generate production patches in a separate execution | `./remediate.sh` |
 | [VulnOps @stake](#vulnops-stake) | Explore completed reports, code references and repair instructions | [Viewer guide](stake/README.md) |
 
-[Master Red Team workflow](#master-workflow)
+[Master Red Team workflow](#master-workflow) · [Engine selection](#engine-selection-and-containment) · [Benchmark evidence](deploy/live-engines/BENCHMARKS.md)
 
 ## Checkout prerequisites
 
@@ -198,6 +198,8 @@ Only new roots, new chains and expanded impact count as additional outcomes. Bas
 
 ## Live verification
 
+Start with direct verification for an open finding. Select an engine when it needs to investigate a path across the deployed services. For availability alone, use `/verify-live --check`.
+
 ```mermaid
 ---
 config:
@@ -214,7 +216,7 @@ config:
 ---
 flowchart TB
     accTitle: Post-audit live verification
-    accDescr: An explicit request selects environment-dependent cases. Eligible cases receive lab outcomes. Zero eligible cases produce an empty linked report.
+    accDescr: An explicit request selects unresolved cases and can include confirmed findings. Eligible cases receive lab outcomes. Zero eligible cases produce an empty linked report.
     L0["`**Request live verification**
 Select completed assessments`"]
     L1["`**Final Verification findings**
@@ -222,8 +224,10 @@ Ordinary or linked Advantage`"]
     L2["`**Ordinary ThreatHunter cases**
 Source-reviewed and still undecided`"]
     Q{"`**Any eligible cases?**`"}
+    PROOF["`**Review the evidence**
+Independently replay decisive engine claims`"]
     LAB["`**Live red-team verification**
-Controlled lab services`"]
+Direct or selected engine`"]
     OUTCOME["`**Case outcome**
 Reproduced · Contradicted · Unresolved`"]
     EMPTY["`**Empty follow-up**
@@ -234,42 +238,101 @@ report.md and results.json`"]
     L0 --> L1 & L2
     L1 --> Q
     L2 --> Q
-    Q -->|Yes| LAB --> OUTCOME --> REPORT
+    Q -->|Yes| LAB --> PROOF --> OUTCOME --> REPORT
     Q -->|No| EMPTY --> REPORT
 
     classDef stage fill:#18181b,stroke:#71717a,color:#fff
     classDef output fill:#18181b,stroke:#ff1d58,color:#fff
-    class L0,L1,L2,Q,LAB,OUTCOME,EMPTY stage
+    class L0,L1,L2,Q,LAB,PROOF,OUTCOME,EMPTY stage
     class REPORT output
 ```
 
-Live verification accepts two kinds of cases after publication.
+On the prepared Linux host, add the approved services to **`context/target.json`** once. All three engines use the existing audit model, reasoning effort and OMP sign-in. Service secrets are generated on the host. Keep provider credentials out of the endpoint file.
 
-- A finding from an ordinary audit or linked non-actions Advantage assessment with the verdict `needs_environment`.
-- A source-reviewed ordinary ThreatHunter case marked `environment_required` and still undecided by Final Verification.
+```json
+{
+  "endpoints": [
+    {"service": "frontend", "url": "https://app.lab.example"},
+    {"service": "api", "url": "https://api.lab.example"}
+  ]
+}
+```
 
-A decisive result records the responding service’s URL or socket peer. [Report location](WORKFLOWS.md#live-verification-after-publication)
+| What you need to know | Command in OMP | What runs |
+| --- | --- | --- |
+| Is the service responding? | `/verify-live --check` | One GET per eligible HTTP(S) URL. No redirects, inference or containers. |
+| Can I settle an open source finding directly? | `/verify-live` | Direct probes against the lab. No autonomous engine. |
+| Does one case require investigation? | `/verify-live --engine artex --case audit:F-001` | A single eligible case. Substitute its actual report ID. |
+| Can an engine resolve the remaining cases? | `/verify-live --engine antifox` | All eligible cases that still need the environment. |
+| Which reviewed findings can an engine demonstrate on the deployment? | `/verify-live --engine strix --from-audit` | Also includes confirmed findings and their supporting source evidence. |
+| What can an engine discover on its own? | `/scan-live` | AntiFox by default. No completed source audit required. |
 
-On a prepared host, list authorized remote endpoints in `context/target.json`.
-Use **`/verify-live --check`** in OMP for a quick HTTP status check with no
-model calls or engine startup. After the audit, run **`/verify-live`** for
-direct verification. VulnOps selects the completed audit and linked Advantage
-investigation.
+Select `artex`, `antifox` or `strix` for any single-engine investigation or discovery. Select `both` for ARTEX followed by AntiFox. Strix runs separately. Each workflow requires an explicit request. An empty verification publishes a linked report without starting an engine.
 
-If a finding needs deeper investigation, use
-`/verify-live --engine strix --case audit:F-001` with its actual case ID.
-ARTEX, AntiFox and Strix share the existing audit model and OMP sign-in.
-[Target configuration](deploy/live-engines/README.md)
+### How the audit reaches the engines
 
-`/verify-live` defaults to direct host probes. `/scan-live` defaults to AntiFox and
-can run before a source audit. `both` runs ARTEX first, then AntiFox. VulnOps
-replays claimed effects independently. To give the engine the reviewed
-findings from both publications, including confirmed cases, use
-`/verify-live --engine strix --from-audit`. The engine chooses its own tests.
-The follow-up coverage pass records
-missed scenarios in `coverage.json` without adding them to the blind score. AntiFox's English DOCX
-stays in private engine storage. The next source audit
-reviews discovery leads against current source. [Live-engine workflow](WORKFLOWS.md#live-discovery)
+VulnOps selects the completed ordinary audit and its linked Advantage investigation. Standard verification takes `needs_environment` findings and reviewed ThreatHunter cases marked `environment_required` that still lack a final decision. Use `--from-audit` with an explicit engine to include confirmed cases.
+
+| Step | Evidence passed forward |
+| --- | --- |
+| 1 · Select | Check the application, publication identity, baseline link and review records. Retain the source ID, run, status and any linked baseline IDs. |
+| 2 · Prepare | With `--from-audit`, collect starting access, affected components, source locations, trust decisions, conditions, impact and remaining proof from the selected reports. Preserve verified dependency and reproduction references where available. |
+| 3 · Investigate | The selected engine receives the same structured assignment as its peers. It chooses the tools and attack path. The adapter supplies no benchmark checklist, example payloads or scripted worker replies. |
+| 4 · Review | Stop the stack and examine its observations. Independently test each decisive claim with a control. Record the responding URL or socket peer. |
+| 5 · Publish | Mark every case **reproduced**, **contradicted** or **unresolved**. Preserve the original source reports and write `report.md` and `results.json` under `scans/<app>/live-verifications/<run>/`. |
+
+### Engine selection and containment
+
+| Engine | Runtime on BlackArch | What to inspect |
+| --- | --- | --- |
+| [ARTEX](https://github.com/BaaRai/ARTEX) 0.7.1 | Planner, private runner, sandboxed workers, egress proxy and a dedicated database | Target permissions, traffic-bound findings and outstanding operator decisions. |
+| [AntiFox](https://github.com/AntiFox-AI/antifox) 2.1.0 | Investigation service, captured traffic and a separate database | Task observations and replayed effects. The native DOCX remains in private storage. |
+| [Strix](https://github.com/usestrix/strix) 1.8.1 | Unprivileged non-interactive CLI with a per-run Docker interface and a pinned sandbox | Native finding records, final report, run identity and coverage gaps. |
+
+The supervisor verifies the audit gateway and issues temporary access to the chosen model. It runs one stack at a time and closes target access during cleanup. No default scan timer, token allocation or worker count is imposed by VulnOps. Native engine settings, explicit operator limits, model quotas and available resources still apply. The session can consume substantial quota.
+
+**Network boundary.** Engine runs enforce approved destinations, protocols, ports and exclusions. URL paths are starting routes. Direct probes retain host network access unless a scope file or exclusions activate the scoped runner. A status check cannot establish a vulnerability. Publishing a report starts no browser. An analyst can request scoped browser replay for a claim that depends on a rendered effect.
+
+[Prepare the host](deploy/live-engines/README.md#host-preparation) · [Verification workflow](WORKFLOWS.md#live-verification-after-publication) · [Trust boundaries](ARCHITECTURE.md#live-verification-and-discovery) · [Image pins](deploy/live-engines/images.lock.json)
+
+## Live discovery
+
+Use `/scan-live --engine strix` or another engine to explore approved services without supplying source findings. The operator can start with endpoints alone. A later source audit can use the resulting leads.
+
+```mermaid
+flowchart TB
+    accTitle: Runtime discovery and source review
+    accDescr: Discovery starts from approved services. A reviewed lead needs current source evidence before it enters the hunt plan.
+    S["Approved endpoints"] --> E["Native engine discovery"]
+    E --> R["Review leads and replay effects"]
+    R --> P["Discovery report and coverage"]
+    R -. "Freeze blind results" .-> G["Separate checks for remaining scenarios"]
+    G --> P
+    P -. "Next source audit" .-> T["ThreatModel checks current source"]
+    T --> H["Supported hunt questions"]
+    T --> U["Inapplicable or source unavailable"]
+    classDef stage fill:#18181b,stroke:#71717a,color:#fff
+    classDef output fill:#18181b,stroke:#ff1d58,color:#fff
+    class S,E,R,T stage
+    class P,G,H,U output
+```
+
+The publication under `scans/<app>/live-assessments/<run>/` contains observations, independent replay evidence, `metrics.json`, `coverage.json` and `source-review-leads.json`. Blind results and scenario definitions are frozen before guided checks. Later checks receive separate credit. Source reviewers must trace a lead in the current checkout before scheduling a hunt. Runtime evidence alone cannot create a source finding.
+
+### Measured discovery outcomes
+
+Historical BlackArch trials used GPT-6.3 Astra persistent and the existing audit login. Each fraction counts distinct checklist effects that an engine reported and an independent test reproduced. Related effects can share a finding. Combined results count each effect once.
+
+| Engine | WebGoat 2026.5 | Engine time | Juice Shop 20.5.0 | Engine time |
+| --- | ---: | ---: | ---: | ---: |
+| ARTEX | 96 / 155 | 3h 53m 09s | 12 / 29 | 1h 23m 02s |
+| AntiFox | 60 / 155 | 1h 55m 03s | 18 / 29 | 1h 50m 40s |
+| Strix | 27 / 155 | 51m 10s | 15 / 29 | 31m 51s |
+| **Combined** | **122 / 155** | | **20 / 29** | |
+
+Nine Juice Shop effects required guided checks across all three runs. In a separate availability test, ten HTTP checks took a median of **166 ms** in the handler and started zero containers. Use the availability path for status checks. The discovery trials used different builds and state. They cannot establish production recall or the value of an audit-assisted run.
+
+[Full results, replay matrix, token use and limitations](deploy/live-engines/BENCHMARKS.md) · [Discovery workflow](WORKFLOWS.md#live-discovery) · [Cancellation and recovery](deploy/live-engines/README.md#host-preparation)
 
 ## Production remediation
 
@@ -401,7 +464,7 @@ config:
 ---
 flowchart TB
     accTitle: Master Red Team workflow
-    accDescr: The ordinary audit publishes the baseline for optional Advantage work. Published assessments supply eligible cases for live verification, authorized findings for remediation and evidence for the @stake viewer.
+    accDescr: The ordinary audit publishes the baseline for optional Advantage work. Published assessments supply eligible cases for live verification, authorized findings for remediation and evidence for the @stake viewer. Discovery can supply leads for a new source audit.
     O["`**Ordinary Red Team audit**
 01–09 · Reviewed assessment`"]
     A["`**Advantage audit**
@@ -415,6 +478,9 @@ Patch bundle or manual prerequisites`"]
     W["`**VulnOps @stake**
 Attack, code and repair maps`"]
 
+    D["`**Live discovery**
+Approved services and independent replay`"]
+    D -. "Review leads in next audit" .-> O
     O -. "Request + current source" .-> A
     O --> PUB
     A --> PUB
@@ -424,6 +490,6 @@ Attack, code and repair maps`"]
 
     classDef stage fill:#18181b,stroke:#71717a,color:#fff
     classDef output fill:#18181b,stroke:#ff1d58,color:#fff
-    class O,A stage
+    class O,A,D stage
     class PUB,L,M,W output
 ```

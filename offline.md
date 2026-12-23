@@ -184,6 +184,15 @@ Ordinary incomplete work can resume; every explicit Advantage invocation starts
 fresh. See [README.md](README.md) for workflow selection, authentication alternatives,
 follow-on actions and separate production remediation.
 
+## Live runtime on BlackArch
+
+The Linux audit bundle includes the controller code, the [workflows](WORKFLOWS.md), the [operator guide](deploy/live-engines/README.md) and [benchmark evidence](deploy/live-engines/BENCHMARKS.md). The engine cache is provisioned separately on Linux AMD64. macOS can run source audits. The engine supervisor and its host firewall require Linux.
+
+1. Install the audit package and verify OMP 19.7.0 and its matching Linux native module. When preparing a sealed image, allow the embedded OMP runtime to extract before recording the final inventory. Repeat the verification on a clean boot.
+2. Stage the seven [pinned images](deploy/live-engines/images.lock.json), Compose v5.8.1 and the verified Strix v1.8.1 CLI archive. An offline host must already have these assets. Follow the [host installation and bootstrap procedure](deploy/live-engines/README.md#host-preparation).
+3. Preserve a clean image boundary. Exclude provider logins, internal service secrets, machine identities, target source, endpoint files, audits and private engine state from reusable images. Generate service secrets per host. Sign in once as the audit operator.
+4. Verify all images locally, bootstrap the REST engines and Strix, then confirm the stacks are stopped and no pulls occurred. Check model access separately. Local image availability cannot establish provider access or success on an application.
+
 For live verification on Linux, supply the lab's `context/target.json` after
 setup. The packer excludes `context/` even with `--include-config`. The installer
 currently treats the endpoint map as an extra file during its inventory check.
@@ -203,8 +212,10 @@ without Bubblewrap. Agent-shell egress follows policy, and the configured LLM is
 the only network service ordinary and Advantage audits require.
 
 Install working Linux Bubblewrap on the host for enforced egress, safe
-reproduction or live probes. Live probes use the host network in either egress
-mode. Codegraph failures allow source-only investigation. Package verification
+reproduction or live probes. Ordinary audit egress policy is independent of
+live permissions. Direct verification without a scope file or exclusions retains
+the host network. Configured scopes and exclusions select the scoped runner.
+Engines and scoped replay use the filtered live network. Codegraph failures allow source-only investigation. Package verification
 still checks its shipped inventory. See
 [ARCHITECTURE.md](ARCHITECTURE.md) for evidence and containment contracts.
 

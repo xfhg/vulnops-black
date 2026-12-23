@@ -1,20 +1,23 @@
 # Security audit workflows
 
-Use this guide to choose the work. [README.md](README.md) provides launch commands;
-[AGENTS.md](AGENTS.md) defines execution procedures and budgets;
-[ARCHITECTURE.md](ARCHITECTURE.md) explains evidence and recovery boundaries.
+Use [the launch guide](README.md) to start a session. See the
+[execution procedures](AGENTS.md) for phase responsibilities and budgets and the
+[architecture](ARCHITECTURE.md) for evidence and recovery boundaries.
 
 | Workflow | Starting point | Result |
 |---|---|---|
-| Ordinary audit | Authorized application source under `target/`. | A reviewed assessment of attacker paths and unresolved obligations. Valid unfinished work can resume. |
-| Advantage | A completed ordinary audit plus authorized current source or patch views. | A separate assessment of new roots, chains, impact expansions and baseline corrections/revalidations. Each invocation starts fresh. |
-| Live verification | A completed ordinary audit, an optional linked Advantage investigation and the controlled lab. | A linked report of findings reproduced, contradicted or unresolved on the tested services. |
-| Live discovery | Explicit live scope and starting routes; a source audit is optional. | Independently replayed runtime findings and leads for fresh source review. |
-| Production remediation | Eligible accepted findings with supported exact-source patch authority. | A separate production patch bundle; no automatic apply, commit or push. |
-| VulnOps @stake | Completed ordinary/Advantage reports. | Read-only exploration of findings, evidence and repairs. See the [viewer guide](stake/README.md). |
+| [Ordinary audit](#ordinary-audit) | Authorized application source under `target/`. | A reviewed assessment of attacker paths and unresolved obligations. Valid unfinished work can resume. |
+| [Advantage](#advantage) | A completed ordinary audit plus authorized current source or patch views. | A separate assessment of new roots, chains, impact expansions and baseline corrections or revalidations. Each invocation starts fresh. |
+| [Live verification](#live-verification-after-publication) | A completed ordinary audit, an optional linked Advantage investigation and the controlled lab. | A linked report of findings reproduced, contradicted or unresolved on the tested services. |
+| [Live discovery](#live-discovery) | Authorized starting routes. A source audit is optional. | Independently replayed runtime findings and leads for fresh source review. |
+| Production remediation | Eligible accepted findings with supported exact-source patch authority. | A separate production patch bundle. Applying, committing and pushing remain separate decisions. |
+| VulnOps @stake | Completed ordinary and Advantage reports. | Read-only exploration of findings, evidence and repairs. See the [viewer guide](stake/README.md). |
 
 Only one assessment workflow may be active in an OMP session. Completing one does
-not launch another. An incomplete audit is not an Advantage baseline.
+not launch another. An incomplete audit is ineligible as an Advantage baseline.
+
+For a running service, [choose a live command](#choose-a-live-command) or
+[read the results](#read-the-live-report).
 
 ## Ordinary audit
 
@@ -22,9 +25,9 @@ not launch another. An incomplete audit is not an Advantage baseline.
 |---|---|
 | Recon | Map projects, entrypoints, identities, assets and trust boundaries. |
 | Tool Collection | Normalize dependency and redacted-secret observations as investigation leads. |
-| ThreatHunter (`sast`) | Trace controlled input through security decisions; challenge candidate root causes. |
+| ThreatHunter (`sast`) | Trace controlled input through security decisions. Challenge candidate root causes. |
 | Campaign Planning | Prioritize concrete objectives and the missing proof for capability transitions. |
-| Intrusion | Establish whether capabilities compose under compatible conditions; follow supported alternatives. |
+| Intrusion | Establish whether capabilities compose under compatible conditions. Follow supported alternatives. |
 | Gap Exploration | Pursue consequential remaining source routes under a separate allocation. |
 | Synthesis | Deduplicate roots and write complete attack dossiers with repair guidance. |
 | Final Verification | Independently challenge access, steps, controls, conditions, impact and the effective dossier. |
@@ -33,7 +36,7 @@ not launch another. An incomplete audit is not an Advantage baseline.
 ## Advantage
 
 Advantage uses the baseline as intelligence. Historical findings, rejected routes
-and unresolved questions guide selection; current applicability still needs proof.
+and unresolved questions guide selection. Current applicability still needs proof.
 Default mode is `deep` and default depth is `full`, independently overridable.
 
 | Mode | Work |
@@ -45,108 +48,293 @@ Default mode is `deep` and default depth is `full`, independently overridable.
 
 Discovery proceeds through Baseline → Planning → Investigation → Gap Exploration →
 Synthesis → Final Verification → Handoff → Report. Handoff performs only selected
-actions; unselected work closes deterministically. Actions-only mode skips the
+actions. Unselected work closes deterministically. Actions-only mode skips the
 five discovery/review phases between Baseline and Handoff.
 
 A new root, chain or impact expansion must establish what the baseline did not.
-Revalidation is a current assessed conclusion, not an additional attacker outcome.
+Revalidation is a current assessment. Count the same attacker outcome once.
 Corrections remain separate and never edit the original audit. A failed or
-interrupted invocation has no resumable investigation checkpoint; see
+interrupted invocation has no resumable investigation checkpoint. See
 [retained publication](ARCHITECTURE.md#entry-and-baseline-selection) for the
 separate, constrained report-only operation.
 
-## Live verification after publication
+## Choose a live command
 
-Live probes need Bubblewrap on the Linux auditor host. In `context/target.json`,
-map starting services by network URL. An optional `repo` names an existing
-directory under `target/`. This example maps an API route and a TCP service.
+Run `./run.sh` on the prepared Linux auditor. Enter one command in the idle
+OMP main session after any active audit or Advantage work has closed.
+
+| What you need | OMP command | What runs |
+|---|---|---|
+| HTTP availability | `/verify-live --check` | One unauthenticated GET per eligible endpoint. No audit, model turn, gateway or engine. |
+| Missing deployment proof | `/verify-live` | Direct probes for all eligible cases. |
+| One case | `/verify-live --case audit:F-001` | Direct probes for the selected case. Substitute its actual ID. |
+| Investigation of one unresolved path | `/verify-live --engine artex --case audit:F-001` | ARTEX investigates that case. |
+| All outstanding cases | `/verify-live --engine antifox` | AntiFox investigates eligible environment-dependent cases. |
+| Reviewed findings including confirmed cases | `/verify-live --engine strix --from-audit` | Strix receives evidence from the audit and its linked investigation when available. |
+| Independent discovery | `/scan-live` | AntiFox by default, without source cases. No checkout or audit required. |
+| A specific discovery engine | `/scan-live --engine strix` | Strix investigates the authorized services. |
+
+Use `artex`, `antifox` or `strix` with either workflow. `--engine both` runs
+ARTEX, cleans up, then runs AntiFox. Select Strix separately. To compare all
+three, run each command separately against equivalent starting conditions.
+See [Live benchmark evidence](deploy/live-engines/BENCHMARKS.md) for measured
+time, model usage, coverage and limitations.
+
+**Check network access before choosing direct probes.** Direct verification
+uses the operator's host network unless a scope file or target exclusion
+activates the scoped runner. Every engine run uses a
+[compiled network scope](ARCHITECTURE.md#live-verification-and-discovery).
+
+```mermaid
+flowchart TD
+    A["Completed ordinary audit"] --> C["Select eligible cases"]
+    A --> X["Optional linked Advantage investigation"] --> C
+    C -->|None| E["Empty linked report"]
+    C -->|Direct| D["Probe the claimed path"]
+    C -->|Engine| V["Investigate selected cases"]
+    V --> R["Review observations and replay effects"]
+    D --> P["Linked verification report"]
+    R --> P
+    T["Approved endpoints"] --> H["HTTP status only"]
+    T --> D
+    T --> S["Compile engine scope"]
+    S --> V
+    S --> B["Discover without audit cases"]
+    B --> I["Independently replay blind findings"]
+    I --> G["Check remaining scenarios separately"]
+    G --> L["Discovery report and source leads"]
+    L --> F["Fresh source review in the next audit"]
+```
+
+The arrows show which inputs each workflow uses. Only an explicit request
+starts a live run. A failed availability check never starts an investigation.
+
+### Prepare the target
+
+Follow the [live engine operator guide](deploy/live-engines/README.md) once
+per host. The installer generates internal credentials. All three engines
+use the audit lead's model, reasoning effort and OMP sign-in by default.
+If needed, sign in with `./run.sh login`. For routine use, list approved
+endpoints in one file, [`context/target.json`](schemas/v2/live-target.schema.json).
 
 ```json
 {
   "endpoints": [
-    {"url": "https://shop.audit.internal/api", "repo": "backend", "service": "orders-api", "context": "Order creation and lookup"},
-    {"url": "tcp://db.audit.internal:5432", "service": "orders-db"}
+    {"service": "frontend", "url": "https://app.lab.example"},
+    {"service": "api", "url": "https://api.lab.example/v1"}
   ]
 }
 ```
 
-For reachability alone, enter `/verify-live --check` in OMP. It sends one
-GET to each in-scope HTTP(S) URL and reports status and time in file order.
-It skips other protocols, follows no redirects and starts no model turn,
-engine or audit. A status check never closes a finding.
+- Give each endpoint a network `url` and a `service`, a `repo` or both. A
+  `repo` names an existing directory under `target/`. Optional `context`
+  describes the service or its authorization boundary. Omit credentials.
+- For discovery without source, set the top-level `application` or use a
+  valid application ID as the first service name. Use the same ID in a
+  later source audit to pick up discovery leads. With source, any explicit
+  `application` must match the inventory's application ID.
+- Include each authorized callback destination. HTTP and WS default to port
+  80, HTTPS and WSS to 443. Supply other ports explicitly, for example
+  `tcp://db.lab.example:5432`. A path is a starting route. The network filter
+  permits the host's approved addresses, transport and port across paths.
 
-For findings, enter `/verify-live` in OMP or start with
-`./run_local.sh "verify the environment-dependent findings"`. To select specific
-completed reports, use `/verify-live "audit directory" "Advantage directory"`.
-Direct verification is the default. For a finding that needs more investigation,
-use `/verify-live --engine artex --case audit:F-001` with the selected case ID.
-The [live engines](deploy/live-engines/README.md) also support `antifox`,
-`strix` and `both`. Omitting `--case` selects all eligible cases.
-The session finds the completed audit and
-linked Advantage investigation. All three engines use the audit lead's model
-and OMP login. Only `context/target.json` needs live configuration. The gateway
-check and cleanup run automatically.
-Only unscoped direct probes can follow arbitrary lab routes. A configured scope
-or any target exclusion applies to direct probes too. The target application
-must match the selected audit.
-Eligible cases are ordinary and linked non-actions Advantage findings marked
-`needs_environment`, plus source-reviewed ordinary SAST cases marked
-`environment_required` that Final Verification has not already decided.
-Use `/verify-live --engine strix --from-audit` to include confirmed findings from
-both publications with their reviewed evidence. This works with any explicit
-engine. Use `--case` to narrow the handoff. No generated test plan is attached.
-With zero eligible cases the command publishes an empty follow-up immediately.
+### Check reachability and scope
 
-The operator's host tools and custom probes can follow redirects, callbacks and
-other services across the lab. A decisive result records the actual response
-URL or socket peer. The publisher attributes it to the most specific matching
-configured route, or to the observed origin when the route cannot be identified.
-Find `report.md`, `results.json` and any attached helpers under
-`scans/<application>/live-verifications/<run>/`. The report links back to the
-original publications.
+`/verify-live --check` connects to the first approved IP for each HTTP(S)
+URL in file order. It preserves the HTTP host and TLS identity, follows no
+redirects and reports status and elapsed time without the response body.
+Only 2xx passes. Other protocols are skipped. The socket timeout is three
+seconds and the command has eight seconds overall. A response establishes
+availability only. Use `/verify-live --check --scope context/live-scope.json`
+to check against a specific scope. No other flags combine with `--check`.
+
+Engine runs and scoped probes pin DNS results and enforce transport, port
+and destination rules. `--scope <file>` takes precedence over a configured
+scope path or an existing `context/live-scope.json`. A
+[scope file](schemas/v2/live-scope.schema.json) replaces the derived
+allowlist. Target `exclusions` still apply. A missing
+explicit file stops the request. Unapproved destinations remain untested.
+
+Direct probes use Bubblewrap on Linux. Without a scope file or exclusions,
+the checkout and imported reports are read-only, but the probe can follow
+other authorized lab services on the host network. To enforce a specific
+allowlist for direct verification, use `/verify-live --scope <file>`.
+
+## Live verification after publication
+
+1. **Complete the ordinary audit.** Run `./run.sh "audit the target repo"`
+   with the authorized checkout under `target/`. Confirm the publication in
+   `scans/<application>/runs/<run>/report/security-report.md`.
+2. **Add Advantage if needed.** Run `./advantage.sh "audit directory"`
+   with the run directory containing `report/`. Use a completed `standard`,
+   `deep` or `diff` investigation linked to that audit. Actions-only runs
+   cannot supply cases.
+3. **Select the reports.** OMP uses the session's selected baseline, otherwise
+   the newest completed ordinary audit for the application. It adds the newest
+   eligible investigation linked to that run. To override selection, use
+   `/verify-live "audit directory" "Advantage directory"`. You can supply just
+   the audit directory and let OMP find its linked investigation.
+4. **Select the work.** Start with `/verify-live` for direct probes. With
+   a global OMP login, you can also start direct probes from the shell with
+   `./run_local.sh "verify the environment-dependent findings"`.
+   Choose a named engine when the path still needs investigation. The original
+   reports stay intact.
+
+### Which cases qualify
+
+| ID prefix | Eligible by default | Added with `--from-audit` |
+|---|---|---|
+| `audit:` | Ordinary findings with verdict `needs_environment`. | Confirmed or verified final findings. |
+| `advantage:` | Linked reviews with status `needs_environment` and matching dossier and review hashes. | Confirmed or verified final findings, including accepted corrections. |
+| `sast:` | Source-reviewed `environment_required` candidates without a final decision. | The same candidates with available supporting evidence. |
+
+Rejected or already accounted-for SAST candidates stay out. Use `--case` with
+one eligible ID to narrow either selection. An ineligible ID fails intake.
+With no eligible cases and no explicit ID, VulnOps immediately publishes an
+empty linked report without resolving target hosts or starting an engine.
+
+### Hand off reviewed evidence
+
+Use one of these commands to give an engine the full set of eligible cases.
+`--from-audit` requires a named engine and also works with `both`.
+
+```text
+/verify-live --engine artex --from-audit
+/verify-live --engine antifox --from-audit
+/verify-live --engine strix --from-audit
+```
+
+VulnOps checks publication completeness, repository identity, the baseline
+link and available review evidence. Corrected final records take precedence
+over earlier synthesis. Each adapter sends the same objective, scope,
+endpoints and selected cases. The evidence depends on the source record.
+
+| Evidence | What it establishes |
+|---|---|
+| Source run, case ID, status, artifact, linked baseline IDs and source view | The exact reviewed claim and its relationship to earlier work. |
+| Attacker access, conditions, intended behavior, affected components and trace | The starting point and the security decision under review. |
+| Root causes, transitions, exploitation narrative, impact and limits | The claimed path and consequences. |
+| Advisory, package, installed version, affected use and reachability | Which dependency and usage the source review assessed. |
+| Review level, validation and reproduction references, missing proof or closure rationale | What the source evidence supports and what remains uncertain. |
+
+The engine chooses its own tools and tests. The handoff excludes the checkout,
+producer identities, raw credentials, generated technical examples, scenario
+lists and prior engine output. Report text cannot expand permissions. A source
+verdict alone earns no runtime credit.
 
 ## Live discovery
 
-Use `/scan-live` in a prepared Linux OMP session for AntiFox. Use
-`--engine artex` or `--engine strix` for a separate investigation. A completed audit is optional. For discovery without source,
-set `application` in `context/target.json` or use the first service as its ID.
-Engine runs derive the network scope from the listed hosts, protocols and
-ports. Discovered destinations outside this scope remain unexecuted leads.
-Explicit `--scope` and existing legacy scope files still work.
+Run `/scan-live` to investigate the authorized surface independently. A
+completed source report may appear as a navigation link in the publication.
+The assignment contains no audit findings or expected scenario list.
 
-One host supervisor owns all three adapters, their private stores,
-cancellation, recovery and cleanup. It uses each engine's native budgets and
-worker settings. `both` runs ARTEX and then AntiFox.
-The supervisor closes target egress before startup, recovers stale work, and
-installs the selected destination and port rules in its own nftables table.
-The temporary gateway runs as the audit operator and closes when engine work ends.
-See the [installation and operator procedure](deploy/live-engines/README.md).
+1. **Blind discovery.** The engine explores the approved endpoints. VulnOps
+   reviews its observations and independently replays claimed effects.
+2. **Coverage review.** The controller inventories security decisions from
+   observed operations and available documentation. The first guided replay
+   freezes the input, blind results, finding links and scenario definitions.
+3. **Remaining scenarios.** Each guided check uses a fresh session and a
+   control. It needs a distinct replay receipt for each decisive effect.
+   Later checks never increase the blind score.
 
-Engine findings require an independently executed VulnOps replay before they
-receive a decisive outcome. The immutable bundle is published under
-`scans/<application>/live-assessments/<run>/`. It contains JSON, Markdown,
-execution receipts, replay evidence, metrics, and source-review leads.
+Read `coverage.json` for effects demonstrated in the blind and guided passes.
+It also records `tested_without_reproduction`, `blocked`, `excluded` and
+`untested`. Missing inventory means coverage is unknown. A single finding
+can demonstrate several effects with separate receipts. Request totals,
+application flags and native coverage gaps measure different things.
 
-The verifier uses a scoped browser session only when the claim depends on
-rendered behavior. Publication does not launch a browser or select inputs.
+### Return discovery leads to source review
 
-The controller saves independently reproduced blind findings first. Then it
-checks gaps derived from observed workflows and available application documentation.
-The first guided replay freezes the findings and scenario list. Read
-`coverage.json` for blind and guided counts, negative results, blocked
-checks, exclusions and untested cases. A missing inventory means coverage
-is unknown. Count effects, not URLs, training grades or lessons.
- Accepted
-AntiFox finding-node IDs can produce an English DOCX in private engine storage.
-An empty selection skips generation. Before a new ThreatModel, the hunt-plan
-builder snapshots the prior leads. Each lead then needs a fresh source-review
-disposition before it can guide a source-backed hunt question.
+Discovery publishes reproduced and unresolved results, unmatched observations
+and unexecuted assets in `source-review-leads.json`. Each lead links to its run
+and the hash of its published results. Before a fresh ThreatModel, the next
+audit snapshots completed same-application leads in `sast/live-source-leads.json`.
+Resuming an audit preserves its original snapshot.
+
+ThreatModel records one disposition per lead in `sast/live-source-lead-reviews.json`.
+
+| Disposition | Required support |
+|---|---|
+| `scheduled` | Current source references and registered questions mapped to the relevant hunt tasks. |
+| `not_applicable` | Current source that establishes why the lead does not apply. |
+| `source_unavailable` | The missing fact and the next step. |
+
+Only scheduled leads enter corresponding task packets. The source audit
+must establish its own findings against current code.
+
+## Follow an engine run
+
+The supervisor checks model access, starts the selected engine and waits
+for a native terminal state, cancellation, an explicit deadline or a failure.
+Target access closes before collection. Cleanup stops the stack and removes
+owned workers and sandboxes. A cleanup failure blocks the next engine.
+
+- ARTEX keeps its target gate enabled. A request that needs an operator
+  decision stays unresolved. VulnOps supplies no invented reply.
+- AntiFox can restart with target access closed to produce a private English
+  DOCX for independently reproduced AntiFox IDs. An empty selection skips export.
+- The Strix adapter checks the native run, targets, instructions, findings
+  and final report. Exit code 2 is expected with findings. An interrupted
+  scan requires a new explicit request.
+
+Engine runs use native budgets and normally share the audit account's quota.
+Long runs can consume substantial quota and host resources. A zero
+`deadline_unix` means the supervisor has no deadline. The five-second default
+is the polling interval. A failed run can still leave usable observations.
+Inspect its limitations and cleanup status before interpreting results.
+
+To cancel a known run or recover after an interrupted session, follow the
+[operator guide](deploy/live-engines/README.md#host-preparation). Check
+[individual operation limits](ARCHITECTURE.md#shutdown-and-recovery) when
+an HTTP request, model call or replay fails.
+
+## Read the live report
+
+Open the returned `report.md` and its `results.json` in the appropriate directory.
+
+| Workflow | Publication |
+|---|---|
+| Verification | `scans/<application>/live-verifications/<run>/` links decisions to the original reports. |
+| Discovery | `scans/<application>/live-assessments/<run>/` includes coverage and leads for source review. |
+
+Every selected source case receives exactly one outcome. Group cases only
+when they share the same starting access, path, prerequisites and effect.
+
+| Outcome | Interpretation |
+|---|---|
+| `reproduced` | The test demonstrated the claimed effect under the stated conditions. |
+| `contradicted` | The test exercised the relevant path and showed a control or behavior that contradicts the claim. |
+| `unresolved` | Missing access, an unverified responder, a timeout or insufficient evidence prevented a decision. |
+
+For a decisive outcome, check the effective response URL or socket peer.
+VulnOps attributes it to the most specific matching route, otherwise the
+observed origin. Scoped runs require independent replay for each decisive
+result. The controller runs a separately written helper with `live-replay`.
+The receipt binds the input, scope, helper bytes, response URLs, exit status
+and outcome. A failed replay proves nothing. Separate effects need separate
+receipts. Unreviewed engine observations stay unresolved.
+
+Use a scoped browser replay with a fresh session and a control only when
+the claim depends on rendered behavior. Publication never starts a browser.
+
+| Scoped evidence | What to check |
+|---|---|
+| `scope.json`, `engine-runs.json` | Destinations, engine and model identity, task status, limitations and cleanup. |
+| `observations.json`, `engine-reviews.json` | Native claims and their review decisions. |
+| `case-replays.json` | Verification case IDs and matching replay IDs. |
+| `replays/` | Receipts and exact sanitized helpers. |
+| `metrics.json` | Engine time, reported model usage, duplicates, failed reproductions and any measured operator effort. |
+
+Native traffic, transcripts and original documents stay in private storage
+under `/var/lib/vulnops-live/`. Cleanup preserves this evidence. See
+[Live benchmark evidence](deploy/live-engines/BENCHMARKS.md) for guidance
+on comparing independently demonstrated effects and operator effort.
 
 ## Shared evidence rules
 
 Prove attacker access, control, boundary crossing and concrete impact. Chains need
 every transition and compatible prerequisites. Preserve counterevidence and exact
-unknowns; zero confirmed findings does not establish clean coverage. Distinguish
+unknowns. Zero confirmed findings does not establish clean coverage. Distinguish
 source-established behavior from contained observations, and proposed repair
 checks from executed tests.
 

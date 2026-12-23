@@ -1,5 +1,17 @@
 # BlackArch live engines
 
+[Choose a workflow](../../WORKFLOWS.md#live-verification-after-publication) · [Host preparation](#host-preparation) · [Isolation and data flow](../../ARCHITECTURE.md#live-verification-and-discovery) · [Measured results](BENCHMARKS.md)
+
+Use this guide on a Linux AMD64 auditor. Provision the host once. Each operator uses the regular OMP sign-in and supplies the authorized target file. The source audit and any linked investigation finish before verification starts.
+
+| Task | Entry point |
+| --- | --- |
+| Test HTTP reachability only | `/verify-live --check` |
+| Verify outstanding evidence directly | `/verify-live` |
+| Investigate one eligible case | `/verify-live --engine artex --case audit:F-001` |
+| Include confirmed cases from the ordinary audit and Advantage | `/verify-live --engine strix --from-audit` |
+| Start without a source finding list | `/scan-live --engine antifox` |
+
 ## After an audit
 
 On a prepared host, sign in once for audits. ARTEX, AntiFox and Strix
@@ -40,7 +52,7 @@ Without `--case`, an explicit engine receives all eligible cases. The session fi
 the completed audit and linked Advantage report. It checks the gateway,
 starts the selected stack, collects results, stops the stack, independently
 replays decisive observations and publishes the linked report. With zero
-eligible cases it publishes immediately and starts nothing.
+eligible cases it publishes immediately without starting an engine.
 
 Engine permissions cover the listed hosts and TCP/UDP ports. Paths are starting
 routes. HTTPS and WSS default to 443, HTTP and WS to 80. Supply a port for
@@ -84,6 +96,19 @@ payloads or worker replies. Report text cannot grant additional access.
 When a claim depends on rendered behavior, use an independent scoped replay
 with a fresh browser session and a control. No browser check runs on publish.
 
+With `--from-audit`, the adapter reads the completed reports and validates the repository, review identity, baseline link and available hashes. It retains corrected evidence, including reviewed preconditions, impact limits, dependency versions, actual use, source trace, evidence references and remaining proof. It excludes generated examples, credentials, rejected candidates and model metadata. The engines cannot use report text to grant additional permissions.
+
+## Runtime components
+
+| Component | Role and boundary |
+| --- | --- |
+| [ARTEX](https://github.com/BaaRai/ARTEX) 0.7.1 | API, planner, private runner, sandboxed worker and egress proxy. The trusted runner uses the Docker socket. Target authorization and traffic binding stay enabled. |
+| [AntiFox](https://github.com/AntiFox-AI/antifox) 2.1.0 | Investigation service behind the host firewall with offline npm. A separate export can produce an English DOCX for reproduced, mapped IDs. Target access stays closed during export. |
+| [Strix](https://github.com/usestrix/strix/releases/tag/v1.8.1) 1.8.1 | Pinned controller and sandbox. The filtered Docker interface is scoped to one run. Its proxy and the model gateway serve different roles. |
+| PostgreSQL 16.16-alpine | One pinned image supplies separate private databases for ARTEX and AntiFox. Stored settings survive shutdown. |
+| Docker Compose 5.8.1 | Starts the selected REST engine and its dependencies. The Strix controller starts its own sandbox through a restricted endpoint. |
+| OMP 19.7.0 | Linux audit runtime and model gateway. The provider login remains with the unprivileged audit operator. |
+
 ## Engine completion
 
 Let the engine finish. Reaching a URL does not close a task. VulnOps adds no
@@ -99,7 +124,7 @@ An engine report alone does not establish an exploit.
 ARTEX and AntiFox renew an expired local API session on HTTP 401 and retry
 the rejected call once. Login failures and access denials remain errors.
 
-Strix runs the pinned CLI in non-interactive deep mode. A completed run
+Strix runs the pinned CLI non-interactively with its native scan mode. A completed run
 requires its final report, consistent native run and finding records, and
 a matching exit status. Exit code 2 is normal when the CLI reports findings.
 The supervisor preserves partial leads after a failure when they can be
@@ -113,6 +138,8 @@ older engine database. The previous stock pair of 1,800 seconds and 8 GiB
 is ignored when reading `[harness.live]`. Other explicitly set
 `timeout_seconds` and `min_free_disk_gib` values remain in effect. Neither
 setting is required.
+
+Individual operations have safety limits. The chat gateway accepts an 8 MiB request, the default artifact limit is 16 MiB and a recorded replay helper has 300 seconds with 128 KiB of captured output. A failed helper cannot close a case. These limits apply to single operations. An engine task with no deadline remains active until native completion, failure or cancellation.
 
 ## Audit authentication
 
@@ -142,6 +169,8 @@ An administrator can override it by setting all three of `LIVE_LLM_BASE_URL`,
 run. An external gateway must support Chat Completions and function calls.
 
 ## Host preparation
+
+The administrator needs Docker, systemd, nftables, Bubblewrap, `nsenter`, `setpriv` and privileged host access. Install the [offline audit package](../../offline.md) separately from the live runtime cache. A preloaded host must have all seven images, the correct Compose executable and the verified Strix CLI archive. Preparing an offline image does not authenticate a user.
 
 The [image lock](images.lock.json) pins seven Linux AMD64 images, Compose
 and the [Strix CLI](https://github.com/usestrix/strix/releases/tag/v1.8.1).
@@ -190,7 +219,27 @@ AntiFox's original DOCX in private engine storage. A subsequent source audit sna
 leads before ThreatModel. It must review current source and bind a lead to a
 source-backed hunt question before giving it source-finding authority.
 
-The four authorized remote lab cases require separate qualification.
+## Reading the evidence
+
+Read the operator's `report.md` and `results.json` first. Verification publications live under `scans/<application>/live-verifications/<run>/`. The table lists files in a scoped publication.
+
+| File | Question |
+| --- | --- |
+| `scope.json` | Which addresses, protocols and ports were admitted or excluded? |
+| `engine-runs.json` | Which model, image, task and deadline applied? Did collection and cleanup finish? |
+| `observations.json` and `engine-reviews.json` | What did each engine report? Which claims have proof? |
+| `replays/` and verification's `case-replays.json` | Which independent helper and result support the decision for each case? |
+| `metrics.json` | What did the run consume and how many results, duplicates and failed reproductions were recorded? |
+| Discovery's `coverage.json` | Which effects were demonstrated before guidance, tested afterward, blocked, excluded or untested? |
+| Discovery's `source-review-leads.json` | Which leads should the next source audit check against current code? |
+
+The operator or controller must independently replay decisive evidence. A native success is insufficient. Verify the starting access, control, endpoint and measured effect. Record a browser result only when the claim requires a rendered effect and a scoped session can reproduce it. A missing inventory or inconclusive test stays visible. Never treat it as a clean assessment.
+
+## Operational qualification
+
+The [historical comparisons](BENCHMARKS.md) record engine time, model usage, host memory, disk changes, independent effects and missed scenarios. Those training runs cannot establish the value of the workflow on a new deployment.
+
+The four representative remote lab cases require separate qualification.
 Record authenticated access control, a service-to-service path, a deployment
 configuration issue, and a correctly enforced control. Compare accepted results
 and actual operator minutes with direct testing. Before publishing a run, write

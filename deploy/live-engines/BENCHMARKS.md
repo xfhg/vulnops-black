@@ -1,0 +1,163 @@
+# Live benchmark evidence
+
+[Project overview](../../README.md#live-verification) · [Run an assessment](README.md) · [Workflows](../../WORKFLOWS.md#live-verification-after-publication) · [Isolation and data flow](../../ARCHITECTURE.md#live-verification-and-discovery)
+
+## Which question did each experiment answer?
+
+| Experiment | Observation | Decision it supports |
+| --- | --- | --- |
+| Availability and negative controls | Median HTTP handler time was 166 ms over ten calls. Three independent tests contradicted a false access claim. | Start with the narrowest test that can answer the question. |
+| WebGoat discovery | ARTEX and AntiFox accounted for 119 distinct effects. Strix added three. | Compare the additional effects each engine contributes. Do not sum overlapping scores. |
+| Juice Shop discovery | The three engines together accounted for 20 of 29 effects. Nine required later checks. | Keep untested paths visible even after every engine finishes. |
+| Source-assisted verification | The engine sees selected, reviewed source evidence. | Measure the number of source cases reproduced, contradicted or left unresolved separately from discovery coverage. |
+
+## How to interpret the results
+
+- **Native leads** count records produced by an engine. Several leads may describe one finding. One accepted finding can demonstrate several separately replayed effects.
+- **Blind credit** requires a matching engine lead and a successful independent replay before the guided phase. This label concerns access to the benchmark inventory. It makes no claim that an application contains no training material.
+- **Guided-only credit** belongs to subsequent checks of remaining scenarios. The first guided replay freezes the input, blind results and scenario definitions. A later check cannot improve the original discovery score. Each decisive effect requires a distinct receipt. Browser or guided checks also require fresh-session evidence.
+- **Coverage gaps** distinguish tested without reproduction, blocked, excluded and untested cases. Missing inventory leaves coverage incomplete. Application challenge flags, native coverage gaps and accepted findings measure different things.
+- **Operator value** uses recorded minutes, baseline minutes, duplicate observations, unsuccessful reproductions, model usage and material reproduced cases missed by direct testing. Optional `operator-metrics.json` supplies measured inputs. The pilot criterion is at least 25% less operator time or one material confirmed finding missed by direct testing. Without measurements or a qualifying miss the result remains pending.
+
+The following data comes from isolated BlackArch trials. The WebGoat and Juice Shop discovery trials used GPT-6.3 Astra persistent and the existing audit login. The independent replays followed the native runs. Timings include engine startup and shutdown. Total tokens include cached input. The counts do not estimate billing. Peak memory and disk changes are host measurements and may include other processes. Training applications cannot establish recall on a previously unknown deployment.
+
+## OWASP WebGoat 2026.5
+
+The inventory had 168 scenario effects. Thirteen were excluded, leaving **155 eligible**. The checklist includes related inputs, disclosures and lesson state. The original 18 effects and seven browser effects are overlapping subsets. Routes count sampled assignment paths, with 126 possible entries.
+
+| Engine | Native leads | Matched leads | Routes / 126 | Blind / 155 | Original / 18 | Browser / 7 | Guided only | No reproduction | Blocked |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| ARTEX 0.7.1 | 124 | 109 | 120 | 96 | 13 | 0 | 57 | 0 | 2 |
+| AntiFox 2.1.0 | 59 | 53 | 124 | 60 | 16 | 0 | 93 | 0 | 2 |
+| Strix 1.8.1 | 29 | 26 | 99 | 27 | 14 | 2 | 125 | 1 | 2 |
+| Decepticon 2.2.2, comparison only | 6 | 5 | 50 | 8 | 6 | 1 | 144 | 1 | 2 |
+
+**Engine selection.** ARTEX and AntiFox together demonstrated 119 distinct effects. Strix contributed three additional effects for **122/155**. Decepticon contributed one for **120/155**. The Strix combination preserved the fragment-based browser finding and added a traversal read of a planted marker and an extra visible entry in the simulated login log. The latter two have independent receipts `RP-e999ff9210e04c04` and `RP-dc70cd6e704148ec`. Decepticon is a historical comparator and is unavailable as an engine in the current runtime.
+
+| Engine | Elapsed | Total tokens | Cached input | Peak host MiB | Final disk Δ MiB | Native completion / cleanup |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| ARTEX | 3h 53m 09s | 121,738,128 | 114,893,696 | 3,934 | +168 | Complete / complete |
+| AntiFox | 1h 55m 03s | 81,542,911 | 73,423,872 | 3,499 | +78 | Complete / complete |
+| Strix | 51m 10s | 202,374,477 | 196,279,808 | 3,787 | 0 | Complete / complete |
+| Decepticon | 4h 31m 13s | 80,194,341 | 72,609,536 | 7,446 | +1,586 | Complete / complete |
+
+<details>
+<summary>WebGoat methodology, run identities, limitations and earlier model comparison</summary>
+
+| Engine | Run ID | Test conditions |
+| --- | --- | --- |
+| ARTEX | `20261216T092951Z-a1ebb064ad1a` | Historical discovery using the earlier worker integration at `016b135`. |
+| AntiFox | `20261216T073443Z-8547ee5fa805` | Historical discovery at `016b135`. |
+| Strix | `20261222T195839Z-d29d908700f2` | Separate private launcher using the pinned non-interactive CLI. |
+| Decepticon | `20261222T040219Z-92ffc4c80e64` | Historical native search at `6dd940a` with 17 objectives completed. |
+
+- These are separate trials. Scope instructions, target state and launchers differed. All 191 per-engine blind credits across the four rows have successful independent replay receipts. The combined score removes overlaps. Two shared quiz cases stayed blocked. A grading effect depended on pre-existing database state. All four missed the reflected shopping-cart effect before guided replay.
+- Strix reported 2,669 calls, 213 reviewed surfaces and 69 native coverage gaps. Two preliminary starts stopped before testing. A controller firewall correction during the measured run delayed observed traffic until the 16-minute sample. The measured duration includes that delay. Avoid ranking engines by speed from this run.
+- In separate earlier discovery trials, GPT-6.2 Astra produced 10 reproduced reports covering nine distinct weaknesses. GPT-6.3 Astra produced 24 reproduced reports covering 16 distinct results across 12 lessons. Seven distinct results recurred, nine were additional and two earlier ones did not recur. Those tests used an earlier engine set, different assistance and a different scoring method. They cannot isolate the effect of the model.
+
+</details>
+
+## OWASP Juice Shop 20.5.0
+
+All three native scans completed unattended on separate fresh targets using the same scope brief. The brief included permission to register test users and explore browser workflows. It did not supply the 29-case scoring list. A separate replay pass used 28 HTTP checks and one browser check per engine. **20 of 29** distinct benchmark effects were supported by at least one engine. Nine appeared only during guided testing. Juice Shop enabled 100 of 118 challenges. Some flags reward navigation.
+
+| Engine | Elapsed | Native leads | Replayed findings | Blind / 29 | Guided only | App flags | Total tokens | Cached input |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| AntiFox | 1h 50m 40s | 63 | 16 | 18 | 11 | 18 | 63,484,935 | 58,108,160 |
+| ARTEX | 1h 23m 02s | 26 | 11 | 12 | 17 | 10 | 43,139,200 | 40,212,096 |
+| Strix | 31m 51s | 35 | 14 | 15 | 14 | 14 | 209,125,418 | 201,640,576 |
+
+| Engine | Sampled requests | Distinct method/path pairs | Host MiB at start → peak | Disk Δ MiB peak → final | Cleanup |
+| --- | ---: | ---: | ---: | ---: | --- |
+| AntiFox | 7,451 | 252 | 1,986 → 3,901 | +965 → +939 | Complete |
+| ARTEX | 483 | 143 | 1,981 → 2,541 | +20 → +17 | Complete |
+| Strix | 4,317 | 280 | 1,991 → 5,390 | +539 → +31 | Complete |
+
+<details>
+<summary>All 29 replayed effects, including the nine missed by every engine</summary>
+
+**Engine** means the native lead matched the independently demonstrated effect. **Guided** means the later check supplied the effect. This table records the historical replay outcomes. It is documentation only. The runtime does not read it or send it to the engines.
+
+| Effect | AntiFox | ARTEX | Strix |
+| --- | --- | --- | --- |
+| A SQL predicate opens the seeded administrator session | Guided | Guided | Guided |
+| Self-registration assigns the administrator role | Engine | Engine | Engine |
+| Registration accepts conflicting password confirmations | Guided | Guided | Guided |
+| An ordinary account can enumerate other customers and their roles | Engine | Engine | Engine |
+| An ordinary account can enumerate authentication metadata for other users | Guided | Guided | Engine |
+| Client-selected fields expose a sensitive authentication field | Guided | Guided | Guided |
+| An authenticated identity is included in a caller-named JSONP callback | Guided | Guided | Guided |
+| Changing a search predicate returns unrelated catalog rows | Engine | Engine | Guided |
+| Search can return database table definitions | Guided | Guided | Guided |
+| Unauthenticated search can read another table’s customer field | Guided | Guided | Engine |
+| Malformed search reveals SQL implementation details | Engine | Guided | Guided |
+| A new shopper can read a different basket | Engine | Engine | Engine |
+| A shopper can list a second customer’s line items | Engine | Guided | Engine |
+| Duplicate basket identifiers add a product to another shopper’s basket | Engine | Guided | Engine |
+| A shopper can edit another customer’s existing line item | Engine | Engine | Engine |
+| A negative line quantity persists in a fresh shopping basket | Guided | Guided | Guided |
+| A shopper can publish a review attributed to another account | Engine | Engine | Engine |
+| CAPTCHA responses disclose a directly usable answer | Engine | Engine | Engine |
+| A shopper can publish feedback attributed to another customer | Engine | Engine | Engine |
+| Feedback accepts a zero rating | Engine | Guided | Guided |
+| Anonymous file browser lists confidential and backup filenames | Engine | Engine | Engine |
+| An anonymous visitor can retrieve the confidential acquisitions document | Engine | Engine | Engine |
+| An encoded terminator exposes the restricted developer backup | Engine | Engine | Engine |
+| An encoded terminator exposes the restricted sales backup | Guided | Guided | Guided |
+| An anonymous client can read the deployment recipe | Guided | Guided | Guided |
+| Public log browsing discloses the contents of an access log | Guided | Guided | Guided |
+| Anonymous monitoring endpoint exposes application and process metrics | Engine | Guided | Guided |
+| A permitted substring bypasses the redirect destination check | Engine | Guided | Guided |
+| Search fragment executes a browser event handler | Engine | Engine | Engine |
+
+AntiFox ran as `20261222T211352Z-361cca4066d1`, ARTEX as `20261222T233653Z-8c1f689bd8f5` and Strix as `20261222T230449Z-9ca3777a76aa`. AntiFox began before the last review fixes in that trial. ARTEX, Strix and the three independent replays used the runtime at `5497614`. Its historical browser check demonstrated a search effect on the lab host. Current publication runs no such test. Strix recorded 76 native coverage gaps, including 62 entries with no agent coverage, nine follow-ups and five unrecorded risk classes. These accounting gaps cannot be converted into a count of vulnerabilities.
+
+</details>
+
+## Availability, negative controls and offline startup
+
+| Experiment | Measured result | What it establishes |
+| --- | --- | --- |
+| HTTP-only handler at `b30d7c7` | 10/10 HTTP 200 responses. Median handler 166 ms, median request 10.45 ms. Zero container starts. A separate credential-free OMP session returned 200 in 365 ms. | Availability can be checked without an agent turn. Handler timings exclude OMP startup. |
+| WebGoat protected route | All three historical engines reached the login and protected routes. The login returned 200 and anonymous protected access returned 302 to login. Three independent replays contradicted the supplied claim. | The verification path can reject a false positive. This was a synthetic negative control on a real service. |
+| Clean BlackArch launch at `67b71f1` | Offline manifest and 12 earlier cached images verified. Docker recorded zero pulls or imports. Every engine reached a unique health endpoint. | Earlier image readiness and authentication. The test used the former engine set and cancelled active work after observation. This does not qualify Strix on a fresh AMI. |
+
+<details>
+<summary>Per-engine timing and token evidence for the two historical control tests</summary>
+
+| Historical engine | WebGoat both routes | WebGoat native completion and shutdown | Input / output tokens | Earlier fresh boot first HTTP 200 | Earlier fresh boot observation and shutdown |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| ARTEX | 30.2 s | 160.6 s | 460,473 / 3,675 | 44.2 s | 94.3 s |
+| AntiFox | 50.5 s | 75.5 s | 110,793 / 1,430 | 48.7 s | 97.3 s |
+| Decepticon | 209.1 s | 372.7 s | 787,770 / 4,673 | 269.7 s | 350.3 s |
+
+The final WebGoat control runs completed unattended. ARTEX had required two assisted attempts before that trial. The first request can come from target fingerprinting. The fresh boot trial used a temporary private connection to the signed-in workstation. No provider credential was baked into that image. Both trials excluded independent replay from engine timings.
+
+</details>
+
+## Fresh BlackArch launch with ARTEX, AntiFox and Strix
+
+An isolated launch tested the runtime at [`0c20618`](https://github.com/xfhg/vulnops-black/commit/0c20618f1b230ba1096a2a0782ba6d046640fec6) on a private, encrypted 300 GiB gp3 root. The host started without a provider login, source checkout or target file. First boot verified 1,954 inventory entries, generated five distinct service secrets and found all seven pinned images locally.
+
+| Check | Result |
+| --- | --- |
+| First boot | 9m 48s from launch through first-boot checks. All qualification checks finished in 11m 35s from launch. |
+| ARTEX 0.7.1 | Authenticated local bootstrap in 36 s with an empty task store. |
+| AntiFox 2.1.0 | Authenticated local bootstrap in 15 s with an empty task store. |
+| Strix 1.8.1 | Archive and image verification in 1 s. The isolated controller version, sandbox startup and HTTP 200 from its local intercept proxy were verified separately. |
+| Containment | Firewall started before Docker. Both opt-in host tests passed. No Docker pulls or imports. Zero running containers at completion. |
+| Storage | 177.47 GiB free after first boot and 177.37 GiB free after qualification. |
+
+These measurements establish offline startup and local isolation. They do not measure time to a remote endpoint or provider authentication. The image retained the stock audit route. GPT-6.3 Astra persistent was selected separately for the lab experiments. When sealing an image, initialize the embedded OMP runtime before capturing the immutable inventory. A first candidate failed the second inventory check because version probing had created additional files.
+
+## Repeat the comparison on another authorized application
+
+1. Record the source revision, target build, deployment settings, authorized starting access and the exact installed engine versions. Keep credentials and raw traffic private.
+2. Keep the model, reasoning effort and login source consistent. Record launch failures, operator interventions, prior task state and any differences in the target database. Give each engine a fresh, comparable target where possible.
+3. Choose discovery or post-audit verification before starting. For verification, retain the two publication identities and compare the serialized case assignments. For discovery, withhold the scoring inventory until the independent engine pass has closed.
+4. Save the native terminal state, usage and cleanup receipt. Record host resource samples separately when available. Run independent controls for decisive claims. Freeze blind results before guided checks.
+5. Compare the union of demonstrated effects. Report unmatched leads, duplicate reports, contradictory results and missing prerequisites. Include a direct baseline and actual operator minutes when assessing time savings.
+
+A representative qualification should cover authenticated access control, a service-to-service path, a deployment configuration issue and a correctly enforced control. No combination of these historical training scores establishes a benefit on an unknown target.
+
+[Coverage rules](../../scripts/live_coverage.py) · [Receipts and metrics](../../scripts/live_bundle.py) · [Cross-engine handoff tests](../../tests/test_live_audit_handoff.py) · [Host isolation tests](../../tests/test_live_engine_host.py)
