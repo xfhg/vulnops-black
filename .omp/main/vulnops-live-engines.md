@@ -16,21 +16,17 @@ traffic and transcripts remain in the engine's own persistent store. A failed
 engine can still return useful partial observations. Do not rerun it to bypass
 a recorded permission decision or an explicit operator deadline.
 
-During independent verification, check how the page renders each relevant
-input, including fragment-driven views, authenticated forms and cart fields.
-Use fresh scoped browser sessions and an inert control. An API response
-alone cannot establish browser safety. Publication also runs a read-only
-Firefox check of accessible search controls on declared web endpoints.
-Keep the automatic `helpers/browser/` receipts separate from engine results.
+The engine receives the prepared scope and reviewed cases directly. Let it
+choose its own tests. Never append an example, proposed solution, prior engine
+output or a scenario inventory. Use scoped browser replay only for a claim that
+requires rendered behavior. Publishing a result never starts a browser.
 
 Independently author a sanitized helper under `helpers/` for every decisive
 effect. The helper must test the actual starting access, security decision,
 and effect or enforced control. It must print one JSON object and no other
 stdout:
 
-```json
-{"outcome":"reproduced","response_urls":["https://shop.audit.internal/api/orders/fixture"],"observation":"The peer could read the owner's private fixture."}
-```
+The fields are `outcome`, `response_urls` and `observation`.
 
 Run it through `live-replay helpers/check.py` (Python),
 `live-replay helpers/check.sh` (Bash), or an executable helper. The runner records
@@ -46,24 +42,18 @@ For `mode: verify`, add a `replays` array of the exact receipt IDs to each decis
 when the same test proves the same effect. Also write
 `engine-reviews.json` as an array:
 
-```json
-[{"observation_id":"antifox:7:41","cases":["audit:F-001"],"outcome":"reproduced","replays":["RP-0123456789abcdef"]}]
-```
+Each row contains `observation_id`, `cases`, `outcome` and `replays`.
 
 Every accepted observation must map to a prepared case with the same outcome.
 Every decisive case must have a successful independent replay, including a case
-that neither engine reported. The case's `scripts` must include its exact replay
+that no engine reported. The case's `scripts` must include its exact replay
 helper. Publication records the matching receipts in `case-replays.json`.
 Unmapped or unreviewed
 observations remain visible, unresolved leads. A scoped `direct` request uses
 the existing verification results and does not start an external engine.
 
 For `mode: discover`, write `results.json` as an array matching the `discovery`
-definition in `schemas/v2/live-engine.schema.json`:
-
-```json
-[{"id":"LF-001","observations":["artex:7:19","antifox:8:41"],"title":"Cross-tenant order access","severity":"high","outcome":"reproduced","attacker_access":"An ordinary account in a second tenant.","crossed_boundary":"The order owner's tenant boundary.","attack_path":"Create a private fixture as owner, then request it as the peer.","impact":"Disclosure of the owner's private order.","observation":"Both roles could read the same private fixture.","response_urls":["https://shop.audit.internal/api/orders/fixture"],"scripts":["helpers/check.py"],"replays":["RP-0123456789abcdef"],"source_locations":[]}]
-```
+definition in `schemas/v2/live-engine.schema.json`.
 
 Merge duplicate engine observations only when they describe the same attacker
 path and effect. Preserve their original observation IDs. Record all material
@@ -87,12 +77,12 @@ or underscores, and the effective public URL without query or fragment.
 An observed page or assignment alone does not establish a test. With no
 reliable inventory, write `[]` and report incomplete coverage.
 
-```json
-[
-  {"id":"peer-read","source":"Observed orders list","expected":"A peer can read an owner's order","method":"http","url":"https://shop.audit.internal/api/orders/fixture","status":"demonstrated","finding":"LF-001","replay":"RP-0123456789abcdef"},
-  {"id":"cart-render","source":"Observed cart form","expected":"A harmless marker executes in the cart","method":"browser","url":"https://shop.audit.internal/cart","status":"untested"}
-]
-```
+Derive each row from evidence about this application. Distinguish the role,
+operation and security decision. Check whether a proven issue extends to
+related operations, fields, response formats or linked resources observed
+in scope. Record missing access or inconclusive evidence separately.
+Use the fields `id`, `source`, `expected`, `method`, `url` and `status`.
+Use `finding` only for a matched blind result.
 
 Use a separate matching receipt for each effect. A single native finding can
 cover multiple operations only when each operation has its own replay in the
@@ -106,7 +96,7 @@ Use fresh disposable accounts or fresh sessions per scenario. Never reuse
 cookies or profiles across scenarios. Compare a control input with the
 attempted effect. Use an installed browser in the same scoped replay sandbox
 with a new temporary profile for browser behavior. Measure a harmless page
-marker against an inert control. Reflection or a passing grade alone cannot
+marker against an inert control. Reflected text alone cannot
 prove execution. If the browser, access or safe setup is unavailable, record
 `blocked` with a reason. Keep prohibited actions and out-of-scope destinations
 `excluded` with a reason. Leave unattempted cases `untested`.

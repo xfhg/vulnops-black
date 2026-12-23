@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 import re
 
 from advantage_contract import component, inside
-from live_contract import ROOT, atomic_json, config, load_scope, scope_endpoints, selected_engines
+from live_contract import ROOT, atomic_json, config, load_scope, sanitized, scope_endpoints, selected_engines
 from dossier_contract import validate_publication_schema
 from report_bundle import document
 
@@ -55,6 +55,30 @@ def inventory(root, *, optional=False):
             return None
         raise ValueError(result.stderr.strip() or "target inventory failed")
     return json.loads(result.stdout)
+
+
+def report_case(item, finding, run_id, status):
+    """Project reviewed facts, without copying generated examples, secrets or runner state."""
+    fields = ("finding_kind", "category", "severity", "risk_score", "confidence", "attacker", "intended_behavior",
+              "attack_summary", "affected_components", "root_cause", "root_cause_location", "root_causes",
+              "trace", "conditions", "exploitation", "primitive_steps", "transitions", "impact", "impact_limits",
+              "source_refs", "evidence_refs", "independent_verification_ref", "reproduction_ref")
+    item.update(source_run_id=run_id, source_status=status)
+    if status in {"verified", "confirmed"}:
+        item.pop("missing_proof")
+        if finding.get("closure_rationale"):
+            item["closure_rationale"] = finding["closure_rationale"]
+    item.update({k: finding[k] for k in fields if finding.get(k) is not None})
+    for section, allowed in (
+        ("dependency", ("advisory_id", "package", "installed_version", "affected_use", "reachability")),
+        ("verification", ("level", "source_validation_refs", "reproduction_ref")),
+    ):
+        source = finding.get(section)
+        if isinstance(source, dict):
+            facts = {k: source[k] for k in allowed if source.get(k) is not None}
+            if facts:
+                item[section] = facts
+    return sanitized(item)
 
 
 def input_record(root, mode, engine, scope_path, declared, *, target=None, application=None, sources=None, cases=None, source_root=None, limitations=None):

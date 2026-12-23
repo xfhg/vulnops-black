@@ -33,30 +33,45 @@ def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()
 
 
-_SENSITIVE = re.compile(r"(?:password|passwd|secret|api[_-]?key|token|authorization|cookie|credentials?)$", re.I)
-_EMBEDDED = re.compile(r"""(?i)(?:password|passwd|secret|api[_-]?key|token|authorization|cookie|credentials?)["']\s*:""")
+_SECRET_NAME = r"(?:password|passwd|secret|api[_-]?key|token|authorization|cookie|credentials?)"
+_SENSITIVE = re.compile(_SECRET_NAME + r"$", re.I)
+_EMBEDDED = re.compile(_SECRET_NAME + r"""["']\s*:""", re.I)
+_QUOTED_SECRET = re.compile(
+    rf"""({_SECRET_NAME}[ \t]*[=:][ \t]*)(["'])(?:\\.|(?!\2)[^\\])*(?:\2|\\?\Z)""", re.I | re.S)
+# Match any scheme in HTTP transcripts and shell headers. In running text,
+# distinguish quoted credentials from prose such as "missing authorization: ...".
+_AUTH_HEADER = re.compile(
+    r"((?:^|[^\w \t]|-H|header|request|response)[ \t]*authorization[ \t]*:|"
+    r"(?-i:Authorization|AUTHORIZATION)[ \t]*:|"
+    r"authorization[ \t]*:(?=[ \t]*(?:digest|token|apikey)\b))[^\r\n]*",
+    re.I | re.M)
 
 
-def _sanitized(value):
+def sanitized(value):
     if isinstance(value, dict):
-        return {key: "<redacted>" if _SENSITIVE.search(key) else _sanitized(item) for key, item in value.items()}
+        return {key: "<redacted>" if _SENSITIVE.search(key) else sanitized(item) for key, item in value.items()}
     if isinstance(value, list):
-        return [_sanitized(item) for item in value]
+        return [sanitized(item) for item in value]
     if isinstance(value, str):
         if value.lstrip().startswith(("{", "[")):
             try:
-                return _sanitized(json.loads(value))
+                return sanitized(json.loads(value))
             except json.JSONDecodeError:
                 pass
         # A partial JSON document or mixed HTTP transcript cannot be safely split.
         if _EMBEDDED.search(value.replace('\\"', '"')):
             return "<redacted>"
+        value = _QUOTED_SECRET.sub(r"\1<redacted>", value)
+        # A quoted request in a finding can carry inline headers or URL userinfo.
+        value = re.sub(r"(?i)((?:set-)?cookie)[ \t]*:[^\r\n=]*=[^\r\n]*", r"\1: <redacted>", value)
+        value = _AUTH_HEADER.sub(r"\1 <redacted>", value)
+        value = re.sub(r"(://)[^/?#\s@]+@", r"\1<redacted>@", value)
         return _redactor.redact(value)
     return value
 
 
 def safe_text(value, limit=None):
-    value = _sanitized(value)
+    value = sanitized(value)
     text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, sort_keys=True)
     return text.replace("\x00", "")[:limit]
 

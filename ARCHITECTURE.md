@@ -86,9 +86,11 @@ controller reaches only the model gateway and the intercept proxy. A matching
 native report and independently replayed evidence are required to credit
 an engine finding. Recovery cleans up interrupted sandboxes.
 
-The browser pass runs through the scoped replay worker after engine cleanup.
-It publishes its own results in `browser-pass.json`. These receipts cannot
-be used to give an engine discovery credit.
+An explicit `--from-audit` investigation reads validated ordinary and linked
+Advantage findings. All adapters receive the same scope, endpoints, objective
+and sanitized evidence. Source IDs preserve attribution. No controller adds
+a testing recipe or replies to an engine on the operator's behalf.
+A browser-dependent finding can use an independent scoped replay.
 
 Before guided replay, the supervisor saves a private digest of the blind
 results and scenario inventory. Publication checks that snapshot and the

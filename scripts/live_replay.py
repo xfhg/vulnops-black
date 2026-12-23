@@ -128,18 +128,11 @@ def helper_bytes(workspace, name):
     return path, content
 
 
-def replay(data, host, name, *, cancelled=lambda: False, runner=scoped_process, builtin=None):
+def replay(data, host, name, *, cancelled=lambda: False, runner=scoped_process):
     from live_coverage import begin_guided
-    if builtin is not None:
-        # Execute exactly the archived program. Do not import from the writable workspace.
-        path, content = Path(name), builtin
-        argv = ["python3", "-I", "-B", "-c", content.decode()]
-    else:
-        if Path(name).parts[:2] == ("helpers", "browser"):
-            raise ValueError("the browser pass owns this helper path")
-        path, content = helper_bytes(data["workspace"], name)
-        begin_guided(data, host.state, name)
-        argv = ["python3", str(path)] if path.suffix == ".py" else ["/bin/bash", str(path)] if path.suffix == ".sh" else [str(path)]
+    path, content = helper_bytes(data["workspace"], name)
+    begin_guided(data, host.state, name)
+    argv = ["python3", str(path)] if path.suffix == ".py" else ["/bin/bash", str(path)] if path.suffix == ".sh" else [str(path)]
     rid = "RP-" + uuid4().hex[:16]
     started = now()
     code, raw = runner(data, host, argv, timeout=300, cancelled=cancelled)
@@ -155,7 +148,7 @@ def replay(data, host, name, *, cancelled=lambda: False, runner=scoped_process, 
         if result["outcome"] != "unresolved" and (code != 0 or not result["response_urls"]):
             raise ValueError("a decisive replay requires exit 0 and an in-scope response")
         # Hash again after execution to reject a probe that replaced its own code.
-        if builtin is None and helper_bytes(data["workspace"], name)[1] != content:
+        if helper_bytes(data["workspace"], name)[1] != content:
             raise ValueError("replay helper changed during execution")
     except (ValueError, UnicodeDecodeError, KeyError, TypeError) as exc:
         limitation = safe_text(str(exc), 500)

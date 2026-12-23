@@ -44,7 +44,7 @@ export function installLiveVerification(pi, sessionState, parseArgs) {
     active = undefined;
   };
   pi.registerCommand("verify-live", {
-    description: "Verify findings directly. Use --check for HTTP status only, --case ID to focus on one finding, or --engine artex|antifox|strix|both for investigation.",
+    description: "Verify findings directly. Use --check for HTTP status only, --case ID to focus on one finding, or --engine artex|antifox|strix|both for investigation. Add --from-audit to include confirmed findings.",
     handler: async (args, ctx) => {
       // Handle a reachability check here. Sending a user message starts inference.
       if (!args.includes("--check")) return pi.sendUserMessage(("verify-live " + args).trim());
@@ -90,6 +90,10 @@ export function installLiveVerification(pi, sessionState, parseArgs) {
       for (let i = 0; i < parsed.length; i++) {
         const raw = parsed[i];
         if (!raw.startsWith("--")) { positions.push(raw); continue; }
+        if (raw === "--from-audit" && !discovery && !seen.has(raw)) {
+          seen.add(raw); options.push(raw);
+          continue;
+        }
         const equal = raw.indexOf("=");
         const flag = equal < 0 ? raw : raw.slice(0, equal);
         const value = equal < 0 ? parsed[++i] : raw.slice(equal + 1);
@@ -97,7 +101,7 @@ export function installLiveVerification(pi, sessionState, parseArgs) {
         if (flag === "--engine" && !(discovery ? ["artex", "antifox", "strix", "both"] : ["direct", "artex", "antifox", "strix", "both"]).includes(value)) throw new Error("invalid live engine");
         seen.add(flag); options.push(flag, value);
       }
-      if (positions.length > (discovery ? 0 : 2)) throw new Error(discovery ? "usage: /scan-live [--engine artex|antifox|strix|both] [--scope file]" : "usage: /verify-live [audit-directory [advantage-directory]] [--case ID] [--engine direct|artex|antifox|strix|both] [--scope file]");
+      if (positions.length > (discovery ? 0 : 2)) throw new Error(discovery ? "usage: /scan-live [--engine artex|antifox|strix|both] [--scope file]" : "usage: /verify-live [audit-directory [advantage-directory]] [--case ID] [--engine direct|artex|antifox|strix|both] [--from-audit] [--scope file]");
       if (!discovery && !positions.length && baseline) positions.push(baseline);
       const script = path.join(root, discovery ? "scripts/live-assessment.py" : "scripts/live-verification.py");
       const prepared = await pi.exec("python3", [script, "prepare", ...positions, ...options], { cwd: root });

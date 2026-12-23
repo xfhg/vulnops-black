@@ -82,6 +82,20 @@ try {
   assert.match(notices.at(-1).text, /Endpoint 1 HTTP 403/);
   assert.equal(notices.at(-1).level, "warning");
   assert.deepEqual(traffic.splice(0), [["GET", "/api/order", undefined]]);
+  const start = hooks.get("before_agent_start");
+  for (const prompt of ["scan-live --from-audit", "verify-live --from-audit --from-audit", "verify-live --from-audit=false"]) {
+    const invalid = await start({prompt, systemPrompt: []}, ctx);
+    assert.match(invalid.systemPrompt.at(-1), /invalid or duplicate/);
+  }
+  const exec = pi.exec;
+  pi.exec = async (_, args) => {
+    assert.deepEqual(args.slice(1), ["prepare", "--from-audit", "--engine", "strix"]);
+    return {code: 0, stdout: JSON.stringify({case_count: 0, output: root})};
+  };
+  await selected.handler("--from-audit --engine strix", ctx);
+  const empty = await start({prompt: submitted, systemPrompt: []}, ctx);
+  assert.match(empty.systemPrompt.at(-1), /zero eligible cases/);
+  pi.exec = exec;
   await selected.handler("--case audit:F-001", ctx);
   const focused = await hooks.get("before_agent_start")({prompt: submitted, systemPrompt: []}, ctx);
   assert.equal(input?.case_count, 1, focused.systemPrompt.at(-1));

@@ -662,7 +662,7 @@ class Adapters(unittest.TestCase):
                     with self.assertRaisesRegex(RuntimeError, "health version differs"):
                         host.start(engine)
 
-    def test_upgrade_restores_workers_and_new_tasks_keep_engine_defaults(self):
+    def test_startup_leaves_native_scheduling_and_task_defaults_untouched(self):
         with tempfile.TemporaryDirectory() as temp:
             data = make_data(temp)
             data["live_config"] = contract.config(values={})
@@ -670,14 +670,6 @@ class Adapters(unittest.TestCase):
                 with self.subTest(engine=engine), server(engine) as service:
                     client = service.client()
                     client.authenticate()
-                    service.overrides["GET", "/api/settings"] = (200, {"workers": 1, "task_concurrency_enabled": True, "task_concurrency_limit": 1})
-                    client.prepare_settings()
-                    settings = service.requests[-1][3]
-                    self.assertFalse(settings["web_search_enabled"])
-                    self.assertEqual(settings["workers"], 3)
-                    if engine == "artex":
-                        self.assertFalse(settings["task_concurrency_enabled"])
-                    service.overrides["GET", "/api/settings"] = (200, {"workers": 6})
                     client.prepare_settings()
                     self.assertEqual(service.requests[-1][3], {"web_search_enabled": False})
                     client.create(data, 3)
@@ -693,15 +685,41 @@ class Adapters(unittest.TestCase):
         self.assertEqual(len(result), len(rows))
         self.assertTrue(all(row["claim"].endswith(" end") for row in result))
 
-    def test_artex_verification_requests_a_report_even_for_a_negative_result(self):
+    def test_verification_goal_redacts_credentials_without_losing_neighboring_evidence(self):
+        with tempfile.TemporaryDirectory() as temp:
+            data = make_data(temp)
+            title = "Missing authorization: owner checks absent"
+            data.update(mode="verify", cases=[{
+                "title": title,
+                "trace": [
+                    "GET /status HTTP/1.1\r\nAuthorization: Negotiate private-a\r\n"
+                    "X-Request-Id: public-a\r\naUtHoRiZaTiOn: Custom private-b more\r\nAccept: text/plain",
+                    "curl -H 'Authorization: Custom private-c'\nrequest authorization: custom private-f",
+                    'POST password="one, private-d; two" method=update',
+                    r"passwd='it\'s private-e' status=denied",
+                ],
+            }])
+            for adapter in (api.Artex, api.AntiFox):
+                client = adapter("http://fixture.invalid", "test")
+                goal = client.create_body(data, 3)["goal"]
+                self.assertNotIn("private-", goal)
+                case, = json.loads(goal)["cases"]
+                self.assertEqual(case["title"], title)
+                headers, command, form, log = case["trace"]
+                self.assertIn("X-Request-Id: public-a\r\n", headers)
+                self.assertTrue(headers.endswith("\r\nAccept: text/plain"))
+                self.assertEqual(command.count("<redacted>"), 2)
+                self.assertEqual(form, "POST password=<redacted> method=update")
+                self.assertEqual(log, "passwd=<redacted> status=denied")
+
+    def test_artex_verification_keeps_its_target_gate_without_report_coaching(self):
         with tempfile.TemporaryDirectory() as temp:
             data = make_data(temp, "artex")
             client = api.Artex("http://fixture.invalid", "test")
-            self.assertNotIn("Deliver a verification report", client.create_body(data, 3)["goal"])
             data.update(mode="verify", cases=[{"id": "audit:F-1", "claim": "Anonymous access"}])
             body = client.create_body(data, 3)
-            for value in ("audit:F-1", "negative and inconclusive", "assigned worker directory", "python3"):
-                self.assertIn(value, body["goal"])
+            self.assertEqual(json.loads(body["goal"])["cases"], data["cases"])
+            self.assertNotIn("worker directory", body["goal"])
             self.assertTrue(body["target_gate"])
             self.assertEqual(body["intercept_rules"], contract.intercept_rules(data["scope"]))
 
@@ -751,15 +769,14 @@ class Adapters(unittest.TestCase):
                     body = next(row[3] for row in service.requests if row[:2] == ("POST", "/api/tasks"))
                     self.assertEqual(body["timeout_seconds"], 2)
                     self.assertIn("192.0.2.10", body["goal"])
-                    self.assertIn("Revisit gaps", body["goal"])
+                    assignment = json.loads(body["goal"])
+                    self.assertEqual(assignment, {"objective": "Assess the authorized scope and report findings.",
+                                                  "scope": data["scope"], "endpoints": data["endpoints"]})
                     settings = next(row[3] for row in service.requests if row[:2] == ("PUT", "/api/settings"))
                     self.assertTrue(settings["traffic_capture"])
                     self.assertEqual(settings.get("agent_traffic_binding", False), engine == "artex")
                     if engine == "artex":
-                        self.assertIn("report read-back", body["goal"])
                         self.assertTrue(body["target_gate"])
-                        self.assertIn("/workspace", body["goal"])
-                        self.assertIn("declared port", body["goal"])
                         self.assertEqual(body["llm_profile_ids"], [3])
                         self.assertEqual(body["intercept_rules"], contract.intercept_rules(data["scope"]))
                         with self.assertRaises(ValueError): client.control(tid, "rerun")

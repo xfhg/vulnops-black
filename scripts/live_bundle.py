@@ -59,8 +59,6 @@ def check_replays(data, bundle, ids, outcome, scripts, response_urls):
         row = bundle["replays"].get(rid)
         if row is None:
             raise ValueError("unknown replay receipt: " + rid)
-        if row["script"].startswith("helpers/browser/"):
-            raise ValueError("the automatic browser pass cannot receive engine credit")
         if row["script"] not in scripts:
             raise ValueError("replay helper is not attached to its result")
         _, content = helper_bytes(data["workspace"], row["script"])
@@ -257,15 +255,13 @@ def metrics(data, bundle, results):
     return {"accepted_findings": len(accepted), "engine_elapsed_seconds": round(elapsed, 2), "model_usage": usage,
             "duplicate_observations": duplicates,
             "failed_reproductions": sum(row["exit_code"] != 0 or row["result"]["outcome"] != "reproduced" for row in bundle["replays"].values()
-                                        if not row["script"].startswith(("helpers/guided/", "helpers/browser/"))),
+                                        if not row["script"].startswith("helpers/guided/")),
             **operator, "pilot_result": "success" if reduced or operator["material_findings_missed_by_direct"] else "not_met" if assessed else "pending"}
 
 
 def stage_sidecars(staged, data, bundle, results):
     for row in bundle["reviews"]:
         checked_publication(row, "live-engine.schema.json", "review")
-    if bundle.get("browser"):
-        atomic_json(staged / "browser-pass.json", bundle["browser"])
     atomic_json(staged / "scope.json", data["scope"])
     atomic_json(staged / "engine-runs.json", {"schema_version": "2.0", "run": data["run"], "scope_sha256": data["scope"]["sha256"], "receipts": bundle["receipts"]})
     atomic_json(staged / "observations.json", bundle["observations"])

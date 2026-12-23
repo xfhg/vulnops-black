@@ -63,19 +63,26 @@ Use `/scan-live --engine strix` for discovery. Without source, specify
 `application` in the same file or give the first service a valid application ID.
 `both` runs ARTEX and then AntiFox.
 
-## Browser verification
+## Source audit handoff
 
-The final publication step opens a fresh Firefox profile for each declared
-HTTP or HTTPS starting page after successful engine cleanup. The probe tries
-the first visible, read-only search control. It submits plain text first,
-then tests whether an inert local marker can run in the rendered page.
-It restricts page requests to same-origin GETs. Results and replay IDs are
-in `browser-pass.json`, separate from engine findings. A missing input,
-blocked page or absent marker gives no assurance that other fields are safe.
+To include confirmed findings from the completed audit and its linked
+Advantage investigation, run one of these commands.
 
-Use a separate scoped browser helper for authenticated flows and other
-application-specific controls. Direct checks, reachability checks and
-verification with no eligible cases skip the automatic browser pass.
+```text
+/verify-live --engine artex --from-audit
+/verify-live --engine antifox --from-audit
+/verify-live --engine strix --from-audit
+```
+
+The same endpoint scope and reviewed source evidence go to each selected
+engine. This includes stable case IDs, source locations, conditions, impact
+and the supporting evidence available in the reports. `--case` still limits
+the handoff to one finding. The adapter sends no scenario list, example
+payloads or worker replies. Report text cannot grant additional access.
+`/scan-live` starts independent discovery without these findings.
+
+When a claim depends on rendered behavior, use an independent scoped replay
+with a fresh browser session and a control. No browser check runs on publish.
 
 ## Engine completion
 
@@ -85,12 +92,9 @@ The audit gateway matches concurrent responses by request ID. Native engine
 and provider limits still apply. Long runs can consume substantial model
 quota and host resources. Cancel the run if needed.
 
-ARTEX verifies delivery by reading its own report in the worker directory.
-Traffic binding uses captured requests. VulnOps can answer a worker's
-environment question with fixed sandbox instructions. It refuses clear
-out-of-scope target requests. It leaves access decisions to the operator.
-An unresolved approval or a stalled planner is a limitation. A saved report
-does not establish an exploit.
+ARTEX keeps its target gate enabled. A request for operator input stays
+unresolved. The adapter does not invent an answer or choose a worker tool.
+An engine report alone does not establish an exploit.
 
 ARTEX and AntiFox renew an expired local API session on HTTP 401 and retry
 the rejected call once. Login failures and access denials remain errors.
@@ -103,10 +107,10 @@ validated. It cleans up the run's sandbox on cancellation or recovery.
 An interrupted Strix run is never silently restarted.
 
 A zero `deadline_unix` in a receipt means the supervisor has no deadline.
-Existing receipts retain their original deadlines. On upgrade, VulnOps
-restores the pinned ARTEX and AntiFox worker default on stores that still
-have the old single-worker setting. The previous stock pair of 1,800 seconds
-and 8 GiB is ignored when reading `[harness.live]`. Other explicitly set
+Existing receipts retain their original deadlines. VulnOps leaves worker
+and concurrency settings untouched, including any settings saved in an
+older engine database. The previous stock pair of 1,800 seconds and 8 GiB
+is ignored when reading `[harness.live]`. Other explicitly set
 `timeout_seconds` and `min_free_disk_gib` values remain in effect. Neither
 setting is required.
 
@@ -147,10 +151,6 @@ runs under a dedicated unallocated UID (50491) inside Bubblewrap. It can
 reach the selected gateway and its own intercept proxy. A per-run Docker
 endpoint can create the pinned sandbox on the filtered network. The sandbox
 receives no provider credentials, host mounts or published ports.
-
-For browser verification install Firefox, geckodriver and Python Selenium
-4.46 or newer on the host. The doctor command reports their availability.
-Missing browser support leaves the check unresolved.
 
 On EC2, restrict systemd-networkd's physical network match to `Driver=ena`
 to avoid claiming Docker bridges. On a new connected host, run the following

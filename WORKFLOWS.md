@@ -92,6 +92,9 @@ must match the selected audit.
 Eligible cases are ordinary and linked non-actions Advantage findings marked
 `needs_environment`, plus source-reviewed ordinary SAST cases marked
 `environment_required` that Final Verification has not already decided.
+Use `/verify-live --engine strix --from-audit` to include confirmed findings from
+both publications with their reviewed evidence. This works with any explicit
+engine. Use `--case` to narrow the handoff. No generated test plan is attached.
 With zero eligible cases the command publishes an empty follow-up immediately.
 
 The operator's host tools and custom probes can follow redirects, callbacks and
@@ -124,13 +127,11 @@ receive a decisive outcome. The immutable bundle is published under
 `scans/<application>/live-assessments/<run>/`. It contains JSON, Markdown,
 execution receipts, replay evidence, metrics, and source-review leads.
 
-On engine-backed runs, publication also checks rendered search inputs in a
-fresh, scoped Firefox profile. Review `browser-pass.json` for the control,
-execution marker and replay ID or the reason a check remained inconclusive.
-Authenticated and custom inputs need separate scoped browser helpers.
+The verifier uses a scoped browser session only when the claim depends on
+rendered behavior. Publication does not launch a browser or select inputs.
 
 The controller saves independently reproduced blind findings first. Then it
-checks gaps against observed workflows or a trusted scenario inventory.
+checks gaps derived from observed workflows and available application documentation.
 The first guided replay freezes the findings and scenario list. Read
 `coverage.json` for blind and guided counts, negative results, blocked
 checks, exclusions and untested cases. A missing inventory means coverage

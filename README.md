@@ -263,8 +263,9 @@ ARTEX, AntiFox and Strix share the existing audit model and OMP sign-in.
 
 `/verify-live` defaults to direct host probes. `/scan-live` defaults to AntiFox and
 can run before a source audit. `both` runs ARTEX first, then AntiFox. VulnOps
-replays claimed effects independently. Engine-backed reports include a
-Firefox check of eligible search inputs in `browser-pass.json`.
+replays claimed effects independently. To give the engine the reviewed
+findings from both publications, including confirmed cases, use
+`/verify-live --engine strix --from-audit`. The engine chooses its own tests.
 The follow-up coverage pass records
 missed scenarios in `coverage.json` without adding them to the blind score. AntiFox's English DOCX
 stays in private engine storage. The next source audit

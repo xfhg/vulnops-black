@@ -96,9 +96,6 @@ def finish(root, run, bundle, *, host=None, cancelled=lambda: False):
     for name, source in data["sources"].items():
         lines.append("- [" + prose(name) + " source report](" + quote(os.path.relpath(Path(source) / "report/security-report.md", out)) + ")")
     lines += ["", coverage_summary(coverage)]
-    if bundle.get("browser"):
-        from live_browser import summary
-        lines.extend(["", summary(bundle["browser"])])
     if not results:
         lines += ["", "No live finding was accepted for this assessment. Engine observations remain available as leads."]
     helpers = set()

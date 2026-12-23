@@ -17,7 +17,7 @@ from artifact_policy import DEFAULT_ARTIFACT_LIMIT, publication_content_error
 from dossier_contract import dossier_hash, validate_publication_schema
 from remediation_common import atomic_json
 from report_bundle import artifact_value, document, publication_identity, read_publication
-from live_intake import target_config, declared_endpoints, input_record, prepared_reply
+from live_intake import target_config, declared_endpoints, input_record, prepared_reply, report_case
 from live_contract import scope_file, selected_engines
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -80,7 +80,7 @@ def baseline_id(publication):
     return (publication.get("baseline") or {}).get("execution_id") or (publication.get("source") or {}).get("source_run_id")
 
 
-def ordinary_cases(audit):
+def ordinary_cases(audit, *, from_audit=False):
     base, final = Path(audit["scan_base"]), audit["final"]
     cases = []
     claimed = set()
@@ -93,8 +93,10 @@ def ordinary_cases(audit):
         for ref in finding.get("source_refs", []):
             if ref.get("kind") == "sast":
                 claimed.add(ref.get("source_id"))
-        if finding.get("verdict", finding.get("status")) == "needs_environment":
-            cases.append(case("audit", finding, FINAL, finding.get("closure_rationale", "")))
+        status = finding.get("verdict", finding.get("status"))
+        if status == "needs_environment" or (from_audit and status in {"confirmed", "verified"}):
+            cases.append(case("audit", finding, FINAL, finding.get("closure_rationale", ""),
+                              publication=audit if from_audit else None, status=status))
     limitations = []
     if (base / SAST).is_file():
         rows = artifact_value(base, SAST)
@@ -112,26 +114,42 @@ def ordinary_cases(audit):
             if not review or review.get("candidate_id") != row["id"] or review.get("status") not in {"source_verified", "environment_required"}:
                 limitations.append(f"SAST case {row['id']} lacks a supporting source review.")
                 continue
-            cases.append(case("sast", row, SAST, review.get("closure_reason", "")))
+            cases.append(case("sast", row, SAST, review.get("closure_reason", ""),
+                              publication=audit if from_audit else None, status=row["verification_level"]))
     else:
         limitations.append("SAST supporting records are unavailable in the supplied ordinary publication.")
     return cases, limitations
 
 
-def case(kind, row, artifact, reason):
-    return {"id": f"{kind}:{row['id']}", "title": row["title"], "artifact": artifact,
+def case(kind, row, artifact, reason, *, publication=None, status=None):
+    item = {"id": f"{kind}:{row['id']}", "title": row["title"], "artifact": artifact,
             "source_id": row["id"], "missing_proof": reason}
+    if publication:
+        return report_case(item, row, publication["run_id"], status)
+    return item
 
 
-def advantage_cases(publication):
+def advantage_cases(publication, *, from_audit=False):
     base = Path(publication["scan_base"])
-    reviews = [r for r in publication["final"]["reviews"] if r["status"] == "needs_environment"]
+    final = publication["final"]
+    cases = []
+    if from_audit:
+        # The final report contains accepted corrections. Synthesis may be stale.
+        links = {row["finding_id"]: row for row in final.get("links", [])}
+        for row in final["findings"]:
+            status = row.get("verdict", row.get("status"))
+            if status not in {"confirmed", "verified"}:
+                continue
+            item = case("advantage", row, FINAL, "", publication=publication, status=status)
+            link = links.get(row["id"], {})
+            item.update(baseline_ids=link.get("baseline_ids", []), source_view=link.get("source_view"))
+            cases.append(item)
+    reviews = [r for r in final.get("reviews", []) if r["status"] == "needs_environment"]
     if not reviews:
-        return []
+        return cases
     synthesis = document(base, "synthesis/findings.json")
     dossiers = {f["id"]: f for f in synthesis["findings"]}
     links = {row["finding_id"]: row for row in synthesis.get("links", [])}
-    cases = []
     for row in reviews:
         fid = component(row["finding_id"])
         ref = f"final-verification/results/{fid}.json"
@@ -142,15 +160,17 @@ def advantage_cases(publication):
                 or review["dossier_review"]["dossier_sha256"] != dossier_hash(dossiers[fid])
                 or hashlib.sha256((base / ref).read_bytes()).hexdigest() != row["sha256"]):
             raise ValueError(f"{fid} differs from its published Advantage review")
-        item = case("advantage", dossiers[fid], "synthesis/findings.json", review["closure_reason"])
+        item = case("advantage", dossiers[fid], "synthesis/findings.json", review["closure_reason"],
+                    publication=publication if from_audit else None, status=review["status"])
         item.update(review_ref=ref, baseline_ids=links.get(fid, {}).get("baseline_ids", []),
                     source_view=links.get(fid, {}).get("source_view"))
         cases.append(item)
     return cases
 
 
-def prepare(root, audit_path=None, advantage_path=None, *, engine="direct", scope_path=None, case_id=None):
-    selected_engines(engine)
+def prepare(root, audit_path=None, advantage_path=None, *, engine="direct", scope_path=None, case_id=None, from_audit=False):
+    if not selected_engines(engine) and from_audit:
+        raise ValueError("--from-audit requires an explicit live engine")
     session = os.environ.get("VULNOPS_LAUNCHER_SESSION_ID")
     pointer = Path(os.environ.get("VULNOPS_AUDIT_CONTEXT", root / ".harness/audit-context.json"))
     if session and pointer.is_file() and document(pointer.parent, pointer.name).get("launcher_session_id") == session:
@@ -164,19 +184,26 @@ def prepare(root, audit_path=None, advantage_path=None, *, engine="direct", scop
     app = component(inventory["application_id"])
     if target.get("application", app) != app:
         raise ValueError("context/target.json application differs from the selected audit")
+
+    def read_source(path, kind):
+        publication = read_publication(Path(path), expected_kind=kind, require_complete=True, validate_evidence=from_audit)
+        if from_audit and publication["repository"] != inventory["application_name"]:
+            raise ValueError(f"{kind} repository differs from the selected application")
+        return publication
+
     app_root = inside(root, root / "scans" / app)
     audit_path = audit_path or discover(app_root / "runs", "audit")
     if not audit_path:
         raise ValueError("no completed ordinary audit for this application; supply its directory to /verify-live")
-    audit = read_publication(Path(audit_path), expected_kind="audit", require_complete=True)
-    cases, limitations = ordinary_cases(audit)
+    audit = read_source(audit_path, "audit")
     sources = {"audit": audit["scan_base"]}
     advantage_path = advantage_path or discover(Path(audit["scan_base"]).parent, "advantage", audit["run_id"])
-    if advantage_path:
-        followup = read_publication(Path(advantage_path), expected_kind="advantage", require_complete=True)
-        if followup.get("mode") == "actions" or baseline_id(followup) != audit["run_id"]:
-            raise ValueError("select an Advantage investigation linked to this ordinary audit")
-        cases.extend(advantage_cases(followup))
+    followup = read_source(advantage_path, "advantage") if advantage_path else None
+    if followup and (followup.get("mode") == "actions" or baseline_id(followup) != audit["run_id"]):
+        raise ValueError("select an Advantage investigation linked to this ordinary audit")
+    cases, limitations = ordinary_cases(audit, from_audit=from_audit)
+    if followup:
+        cases.extend(advantage_cases(followup, from_audit=from_audit))
         sources["advantage"] = followup["scan_base"]
     if len(cases) != len({c["id"] for c in cases}):
         raise ValueError("duplicate live case in audited inputs")
@@ -324,9 +351,6 @@ def finish(root, run, *, bundle=None, host=None, cancelled=lambda: False):
             stage_sidecars(staged, data, bundle, results)
             lines.extend(["", "Engine evidence: [receipts](engine-runs.json), [observations](observations.json), [reviews](engine-reviews.json), [case replays](case-replays.json), [metrics](metrics.json)."])
             lines.extend(["", *map(prose, data["limitations"])])
-            if bundle.get("browser"):
-                from live_browser import summary
-                lines.extend(["", summary(bundle["browser"])])
         (staged / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     return out / "report.md"
 
@@ -338,6 +362,7 @@ if __name__ == "__main__":
     start.add_argument("audit", type=Path, nargs="?")
     start.add_argument("advantage", type=Path, nargs="?")
     start.add_argument("--engine", choices=("direct", "artex", "antifox", "strix", "both"), default="direct")
+    start.add_argument("--from-audit", action="store_true", help="Include confirmed findings and their source evidence")
     start.add_argument("--scope", type=Path)
     start.add_argument("--case", dest="case_id")
     sub.add_parser("finish").add_argument("run")
@@ -345,7 +370,7 @@ if __name__ == "__main__":
     try:
         if options.action == "prepare":
             print(json.dumps(prepare(ROOT, options.audit, options.advantage, engine=options.engine,
-                                     scope_path=options.scope, case_id=options.case_id)))
+                                     scope_path=options.scope, case_id=options.case_id, from_audit=options.from_audit)))
         else:
             print(finish(ROOT, options.run))
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
