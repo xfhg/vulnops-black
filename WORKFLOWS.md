@@ -207,8 +207,7 @@ Use one of these commands to give an engine the full set of eligible cases.
 VulnOps checks publication completeness, repository identity, the baseline
 link and available review evidence. Corrected final records take precedence
 over earlier synthesis. Each adapter sends the same objective, scope,
-endpoints and selected cases. Declared URLs precede any address quoted
-in the evidence. The prepared input keeps the reviewed evidence below.
+endpoints and selected cases. The prepared input keeps the reviewed evidence below.
 
 | Evidence | What it establishes |
 |---|---|
@@ -218,11 +217,15 @@ in the evidence. The prepared input keeps the reviewed evidence below.
 | Advisory, package, installed version, affected use and reachability | Which dependency and usage the source review assessed. |
 | Review level, validation and reproduction references, missing proof or closure rationale | What the source evidence supports and what remains uncertain. |
 
+The first admitted URL precedes its own service description and any URL
+in the evidence. The engine decides which route to test first.
 For a finding with an attack summary, the native assignment uses that
-summary, unique entrypoints, root causes, conditions and impact. Full paths,
-transitions, review references and step-by-step records remain in the
-local input for independent review. Without a summary the adapter keeps the
-projected case intact. No case count or text length cutoff selects evidence.
+summary, unique entrypoints, root causes, conditions and impact. The local
+input retains component records, individual steps, transitions, exploitation
+details, closure rationale and source validation references. A trace also
+stays local if the case lists root causes. Other evidence and reproduction
+references remain available to the engine. Without a summary the adapter
+sends the entire projected case. No case count or text length limit applies.
 
 The engine chooses its own tools and tests. The handoff excludes the checkout,
 producer identities, raw credentials, generated technical examples, scenario

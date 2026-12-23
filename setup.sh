@@ -170,6 +170,7 @@ PY
 fi
 
 if [ "$COMMAND" = "configure" ]; then
+    mkdir -p -m 700 "${HARNESS_ROOT}/context"
     log "generating harness-local OMP configuration"
     bash "${HARNESS_ROOT}/scripts/bootstrap-omp.sh"
     bash "${HARNESS_ROOT}/scripts/validate-config.sh" --offline

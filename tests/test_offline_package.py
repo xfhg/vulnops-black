@@ -538,10 +538,6 @@ class OfflinePackageTests(unittest.TestCase):
             self.assertNotIn("config.toml", inventory)
             self.assertNotIn("target/input.txt", inventory)
 
-            relocated = base / "relocated"
-            shutil.copytree(package, relocated, symlinks=True)
-            verify_manifest(relocated, relocated / manifest.name)
-
             first = base / "first.tar.gz"
             second = base / "second.tar.gz"
             create_archive(package, first, 1_700_000_000)
@@ -554,9 +550,44 @@ class OfflinePackageTests(unittest.TestCase):
             self.assertFalse(any(Path(member.name).name.startswith("._") for member in members))
             self.assertFalse(any("__pycache__" in Path(member.name).parts for member in members))
 
+            relocated = base / "relocated"
+            safe_extract_tar(first, relocated)
+            verify_manifest(relocated, relocated / manifest.name)
+            self.check_local_live_config(relocated, relocated / manifest.name)
+
             (relocated / "scripts/run.sh").write_text("tampered\n")
             with self.assertRaises(ContractError):
                 verify_manifest(relocated, relocated / manifest.name)
+
+    def check_local_live_config(self, root: Path, manifest: Path) -> None:
+        context = root / "context"
+        target = context / "target.json"
+        scope = context / "live-scope.json"
+        write_json(target, {"endpoints": [{"service": "api", "url": "https://lab.invalid"}]})
+        verify_manifest(root, manifest)
+        write_json(scope, {"application": "api", "targets": [{"host": "lab.invalid", "protocol": "tcp", "ports": [443]}]})
+        write_json(target, {"endpoints": [{"service": "api", "url": "https://lab.invalid/v2"}]})
+        verify_manifest(root, manifest)
+        repacked = root.parent / "repacked.tar.gz"
+        create_archive(root, repacked, 1_700_000_000)
+        with tarfile.open(repacked) as archive:
+            self.assertNotIn("context/target.json", archive.getnames())
+            self.assertNotIn("context/live-scope.json", archive.getnames())
+
+        extra = context / "other.json"
+        write_json(extra, {})
+        with self.assertRaisesRegex(ContractError, "extra: context/other.json"):
+            verify_manifest(root, manifest)
+        extra.unlink()
+        for path in (target, scope, context):
+            with self.subTest(link=path.name):
+                outside = root.parent / path.name
+                path.rename(outside)
+                path.symlink_to(outside)
+                with self.assertRaisesRegex(ContractError, "symlink"):
+                    verify_manifest(root, manifest)
+                path.unlink()
+                outside.rename(path)
 
     def test_package_config_does_not_override_runtime_capabilities(self) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".harness") as temporary_name:

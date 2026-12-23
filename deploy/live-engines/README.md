@@ -86,20 +86,21 @@ Advantage investigation, run one of these commands.
 /verify-live --engine strix --from-audit
 ```
 
-The same endpoint scope and reviewed source evidence go to each selected
-engine. This includes stable case IDs, source locations, conditions, impact
-and the supporting evidence available in the reports. `--case` still limits
-the handoff to one finding. The adapter sends no scenario list, example
-payloads or worker replies. Report text cannot grant additional access.
-`/scan-live` starts independent discovery without these findings.
+Use `--case` to select one eligible finding. With `--from-audit`, VulnOps
+checks the repository, publication, review identity, baseline link and
+available hashes. It uses corrected final records. The first URL in each
+assignment is an admitted endpoint, even if a report quotes a different host.
+
+Each engine gets the same case IDs, conditions, impact and available
+dependency facts. A reviewed attack summary and unique entrypoints stand
+in for detailed step and component records. The local input retains the
+full projected evidence for [independent review](../../WORKFLOWS.md#hand-off-reviewed-evidence).
+There is no scenario list, example payload or scripted worker reply.
+Report text cannot expand permissions. `/scan-live` starts independent
+discovery without these findings.
 
 When a claim depends on rendered behavior, use an independent scoped replay
 with a fresh browser session and a control. No browser check runs on publish.
-
-With `--from-audit`, the adapter reads the completed reports and validates the repository, review identity, baseline link and available hashes. It retains corrected evidence, including reviewed preconditions, impact limits, dependency versions, actual use, source trace, evidence references and remaining proof. It excludes generated examples, credentials, rejected candidates and model metadata. The engines cannot use report text to grant additional permissions.
-The first URL in each native task is the declared endpoint. Native tasks
-use the reviewed attack summary and unique entrypoints where available.
-The local input retains detailed traces and verification records for replay.
 
 ## Runtime components
 
@@ -148,10 +149,12 @@ Individual operations have safety limits. The chat gateway accepts an 8 MiB requ
 
 The supervisor starts a temporary gateway as the audit operator. It checks the
 exact model in OMP's catalog and makes a small tool call before starting an
-engine. Containers get a temporary bearer restricted to that model. OMP keeps
-the provider login and handles refresh. The supervisor closes the gateway on
-completion, failure or cancellation. AntiFox opens a new one only when a
-report needs generation. Direct verification and empty audits skip it.
+engine. The selected REST service or the Strix controller gets a temporary
+bearer restricted to that model. The Strix sandbox receives no bearer.
+OMP keeps the provider login and handles refresh. The supervisor closes
+the gateway on completion, failure or cancellation. It can reopen the gateway
+for an uncached AntiFox report export while target access stays closed.
+Direct verification and empty audits skip the gateway.
 
 The pinned Linux OMP 19.7.0 gateway accepts `persistent` for compatible
 models. For example, an audit route of `openai-codex/gpt-6.3-astra:persistent`
@@ -260,5 +263,5 @@ Replace the null values with actual minutes. The optional finding IDs must refer
 to independently reproduced results in that run. The publisher combines these
 inputs with engine time, model usage, duplicates and failed reproductions in
 `metrics.json`. A 25% reduction in operator time, or one material confirmed
-finding missed by direct testing, meets the pilot criterion. Missing
-measurements remain `pending`.
+finding missed by direct testing, meets the pilot criterion. Without timing
+data or a qualifying missed finding the result stays `pending`.

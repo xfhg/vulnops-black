@@ -141,6 +141,16 @@ python3 "${staging}/scripts/offline_package.py" verify-advantage-sources "$stagi
 log "installing hash-locked platform tools"
 bash "${staging}/scripts/install-tools.sh" --lock "${staging}/config/offline-pack.${PLATFORM}.lock.json" all
 
+# OMP expands a bundled asset beside its binary at first startup.
+# Materialize it before sealing the immutable inventory. Keep user state out.
+(
+    cd "$staging"
+    probe_home="$(mktemp -d)"
+    trap 'rm -rf "$probe_home"' EXIT
+    HOME="$probe_home" PI_CODING_AGENT_DIR="$probe_home/.omp" PI_NATIVES_DIR="$PWD/bins" \
+        bins/omp --no-extensions --help >/dev/null
+)
+
 log "copying the pre-verified hash-locked OSV snapshot"
 python3 "${HARNESS_ROOT}/scripts/osv_snapshot.py" verify \
     --lock "$osv_lock" --cache-root "${HARNESS_ROOT}/.harness/osv-db"
@@ -183,6 +193,8 @@ for binary in omp wraith poltergeist osv-scanner codegraph; do
         || die "relocated ${binary} smoke test failed"
 done
 bash "${smoke_root}/setup.sh" verify
+python3 "${smoke_root}/scripts/offline_package.py" verify-manifest \
+    "$smoke_root" "${smoke_root}/offline-pack-manifest.json"
 
 mv -f "$build_output" "$OUTPUT"
 chunk_dir="${HARNESS_ROOT}/offline/${PLATFORM}"

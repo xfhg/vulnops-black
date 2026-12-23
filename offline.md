@@ -188,16 +188,20 @@ follow-on actions and separate production remediation.
 
 The Linux audit bundle includes the controller code, the [workflows](WORKFLOWS.md), the [operator guide](deploy/live-engines/README.md) and [benchmark evidence](deploy/live-engines/BENCHMARKS.md). The engine cache is provisioned separately on Linux AMD64. macOS can run source audits. The engine supervisor and its host firewall require Linux.
 
-1. Install the audit package and verify OMP 19.7.0 and its matching Linux native module. When preparing a sealed image, allow the embedded OMP runtime to extract before recording the final inventory. Repeat the verification on a clean boot.
+1. Install the audit package and verify OMP 19.7.0 and its matching Linux native module. The packer starts OMP with a temporary home to extract its embedded asset before it records the inventory. It checks the inventory again after launching the relocated tools. Repeat verification on a clean boot when preparing an image.
 2. Stage the seven [pinned images](deploy/live-engines/images.lock.json), Compose v5.8.1 and the verified Strix v1.8.1 CLI archive. An offline host must already have these assets. Follow the [host installation and bootstrap procedure](deploy/live-engines/README.md#host-preparation).
 3. Preserve a clean image boundary. Exclude provider logins, internal service secrets, machine identities, target source, endpoint files, audits and private engine state from reusable images. Generate service secrets per host. Sign in once as the audit operator.
 4. Verify all images locally, bootstrap the REST engines and Strix, then confirm the stacks are stopped and no pulls occurred. Check model access separately. Local image availability cannot establish provider access or success on an application.
 
-For live verification on Linux, supply the lab's `context/target.json` after
-setup. The packer excludes `context/` even with `--include-config`. The installer
-currently treats the endpoint map as an extra file during its inventory check.
-If you rerun `setup.sh`, move the map outside the installation for that command
-and restore it afterward. [Live verification setup and example](WORKFLOWS.md#live-verification-after-publication)
+`setup.sh configure` creates `context/` if it is missing. Add the approved
+endpoints to `context/target.json` as the audit operator. The packer excludes all of `context/`,
+even with `--include-config`. The installed package accepts two local files
+there, `target.json` and the optional legacy `live-scope.json`. Leave the
+legacy file absent to derive permissions from the endpoint map. Both
+files can stay in place during setup checks and subsequent launches.
+Use regular files. Other additions and links outside the package fail
+verification. Older packages need a rebuild to get this inventory policy.
+[Target example and verification workflow](WORKFLOWS.md#live-verification-after-publication)
 
 Reports live in `scans/`, runtime state in `.harness/` or `work/`, and linked
 remediation bundles in `remediations/`. Transfer completed reports with their

@@ -111,19 +111,25 @@ findings. Intake checks the repository, completed publications,
 baseline link and available review bindings. It uses corrected final findings
 and verifies unresolved Advantage reviews against their recorded dossiers.
 
-Each adapter receives the same objective, scope and endpoints. The first
-URL belongs to the declared scope. This matters when an engine extracts a
-starting asset from the first URL in free text. The local input preserves
-the reviewed evidence. When a reviewed attack summary exists, the native
-task carries that summary and unique entrypoints instead of repeating
-the full transition graph and validation records in each planning step.
-The full audit
-handoff adds selected cases with source IDs, prerequisites, locations, traces,
-impact limits, dependency details and proof references when available. The
-engine chooses its own tests. The assignment excludes the checkout, generated
-examples, scenario inventories and other engines' findings. Discovery may link
-an audit for navigation but sends no cases. Neither report text nor an engine
-request can expand the network scope.
+The prepared input binds the selected cases and reviewed evidence to the run.
+All three adapters serialize the same assignment. The first admitted endpoint
+URL precedes its description and any address quoted in a report. An engine
+that extracts the first URL as a starting asset therefore sees an authorized
+destination. The firewall enforces the actual network boundary.
+
+With `--from-audit`, the native task includes source IDs, prerequisites,
+impact limits, dependency facts and evidence references where available.
+A reviewed attack summary and unique entrypoints replace component records,
+detailed steps, transitions and the exploitation narrative in that task.
+Closure rationale and source validation references also stay local. The task
+retains a trace unless it already lists root causes. Cases without a summary
+retain the entire projected record. The local input preserves the detailed
+evidence for review and replay.
+
+The engine chooses its own tests. The assignment excludes the checkout,
+generated examples, scenario inventories and other engines' findings.
+Discovery may link an audit for navigation but sends no cases. Neither
+report text nor an engine request can expand the network scope.
 
 ### Scoped execution
 

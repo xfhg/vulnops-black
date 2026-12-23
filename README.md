@@ -273,10 +273,12 @@ Select `artex`, `antifox` or `strix` for any single-engine investigation or disc
 
 VulnOps selects the completed ordinary audit and its linked Advantage investigation. Standard verification takes `needs_environment` findings and reviewed ThreatHunter cases marked `environment_required` that still lack a final decision. Use `--from-audit` with an explicit engine to include confirmed cases.
 
+Standard engine verification passes each case ID, title, source artifact and missing proof. With `--from-audit`, the handoff works as follows.
+
 | Step | Evidence passed forward |
 | --- | --- |
 | 1 · Select | Check the application, publication identity, baseline link and review records. Retain the source ID, run, status and any linked baseline IDs. |
-| 2 · Prepare | With `--from-audit`, collect starting access, affected components, source locations, trust decisions, conditions, impact and remaining proof from the selected reports. Preserve verified dependency and reproduction references where available. |
+| 2 · Prepare | Collect starting access, affected components, source locations, trust decisions, conditions, impact and remaining proof from the selected reports. Preserve verified dependency and reproduction references where available. |
 | 3 · Investigate | All three clients put approved endpoints first. Each receives the same case IDs and reviewed summaries. Detailed proof records stay available locally. The engine chooses its tools and attack path. The adapter supplies no benchmark checklist, example payloads or scripted worker replies. |
 | 4 · Review | Stop the stack and examine its observations. Independently test each decisive claim with a control. Record the responding URL or socket peer. |
 | 5 · Publish | Mark every case **reproduced**, **contradicted** or **unresolved**. Preserve the original source reports and write `report.md` and `results.json` under `scans/<app>/live-verifications/<run>/`. |

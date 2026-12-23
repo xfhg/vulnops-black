@@ -9,7 +9,22 @@
 | Availability and negative controls | Median HTTP handler time was 166 ms over ten calls. Three independent tests contradicted a false access claim. | Start with the narrowest test that can answer the question. |
 | WebGoat discovery | ARTEX and AntiFox accounted for 119 distinct effects. Strix added three. | Compare the additional effects each engine contributes. Do not sum overlapping scores. |
 | Juice Shop discovery | The three engines together accounted for 20 of 29 effects. Nine required later checks. | Keep untested paths visible even after every engine finishes. |
-| Source-assisted verification | The engine sees selected, reviewed source evidence. | Measure the number of source cases reproduced, contradicted or left unresolved separately from discovery coverage. |
+| NodeGoat source-assisted verification | The two source passes produced 57 reviewed claims. | Score runtime evidence per case, separately from independent discovery. |
+
+## OWASP NodeGoat source audit and live verification
+
+[NodeGoat `c5cb68a`](https://github.com/OWASP/NodeGoat/tree/c5cb68a7084e4ae7dcc60e6a98768720a81841e8) supplied both the source checkout and the application image. The ordinary full audit and the linked deep Advantage investigation completed and passed publication and evidence validation. Both used the existing audit login with a temporary GPT-6.3 Astra persistent route.
+
+| Source pass | Time | Reviewed results | Uncached input | Cached input | Output | Total tokens |
+| --- | ---: | --- | ---: | ---: | ---: | ---: |
+| Ordinary | 3h 13m 48s | 49 confirmed, one medium requiring a deployment | 12,671,205 | 156,490,752 | 2,091,300 | 171,253,257 |
+| Advantage | 1h 39m 31s | Five new chains, two expanded impacts, zero new root causes | 4,704,263 | 61,705,984 | 648,692 | 67,058,939 |
+
+The ordinary confirmations comprised two critical, 16 high, 24 medium and seven low findings. Advantage added three high, two medium and two low findings, all from source. The token figures sum the OMP assistant usage records during each pass. Cached reads are included. These are **57 source claims**, including related effects. The default verification path would take only the outstanding case. Each `--from-audit` assignment included all 57.
+
+Each engine gets a freshly seeded, network-isolated instance with the same code. The run supplies the approved target, authorization boundary and reviewed cases. It supplies no challenge list, target-specific test plan, example payloads or results from other engines. The source reports and the application's own training material are visible to the extent they appear in the case data and service. This tests audit-assisted verification. It cannot measure unaided discovery or establish the improvement over a control without the audit.
+
+**Handoff check.** All three prepared assignments have the same SHA-256 digest, `5eef631986e6ec0343307ad5160847120aa715d1f7cb42a8c6ed317c5a541b78`. A preliminary AntiFox task seeded a loopback address quoted in the evidence and was cancelled before investigation. It is excluded from scoring. The approved URL now comes first and the task carries each reviewed summary once. The serialized assignment is 245,490 bytes versus 1,589,673 bytes with the full graph. The selected case IDs, summaries, source publications and scope stayed identical. The new AntiFox task seeded the declared service and dispatched workers.
 
 ## How to interpret the results
 
