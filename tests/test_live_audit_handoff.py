@@ -89,12 +89,38 @@ class AuditHandoff(unittest.TestCase):
         for key in ("title", "severity", "risk_score", "attacker", "conditions", "trace", "impact", "source_refs"):
             self.assertEqual(first[key], self.original[key])
         self.assertEqual(second["baseline_ids"], ["F-711"])
-        self.assertEqual(second["exploitation"]["steps"][0]["action"], "export")
+        self.assertEqual(second["attack_summary"], self.followup["attack_summary"])
+        self.assertNotIn("exploitation", second)
         self.assertEqual(first["source_status"], "confirmed")
         self.assertNotIn("missing_proof", first)
         for token in ("synthetic example", "not for export", "private-value", "opaque-", str(self.root),
                       "Revisit gaps", "worker directory", "browser", "python3"):
             self.assertNotIn(token, goals[0])
+
+    def test_native_seed_is_the_authorized_route_and_all_reviewed_cases_are_preserved(self):
+        target = json.loads(self.target.read_text())
+        route = target["endpoints"][0]
+        route["context"] = "Source documentation at https://docs.invalid"
+        put(self.target, target)
+        roots = [{"file": "sensor.rs", "line": 8, "mechanism": "No owner check"}]
+        findings = [dict(self.original, id=f"F-{n}", attack_summary=f"Cross-owner read {n}",
+                         conditions=["Local reproduction used http://fixture.invalid"],
+                         root_causes=roots, affected_components=[{"entrypoints": ["read", "read"]}],
+                         transitions=[{"proof": "internal graph " * 1200}]) for n in range(1, 81)]
+        self.publish(self.audit, findings)
+        data = self.prepare("antifox")
+        for client in (AntiFox, Artex):
+            goal = client("http://fixture.invalid", "test").create_body(data, 7)["goal"]
+            self.assertLess(goal.index(route["url"]), goal.index("https://docs.invalid"))
+            self.assertLess(goal.index(route["url"]), goal.index("http://fixture.invalid"))
+            cases = json.loads(goal)["cases"]
+            self.assertEqual([x["id"] for x in cases], [x["id"] for x in data["cases"]])
+            self.assertEqual(cases[79]["attack_summary"], "Cross-owner read 80")
+            self.assertEqual(cases[79]["root_causes"], roots)
+            self.assertEqual(cases[79]["entrypoints"], ["read"])
+            self.assertEqual(cases[79]["conditions"], findings[-1]["conditions"])
+            self.assertNotIn("internal graph", goal)
+            self.assertEqual(data["cases"][79]["transitions"], findings[-1]["transitions"])
 
     def test_full_report_is_explicit_and_never_relaxes_case_selection(self):
         for engine in ("direct", "artex", "antifox", "strix", "both"):

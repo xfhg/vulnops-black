@@ -111,7 +111,13 @@ findings. Intake checks the repository, completed publications,
 baseline link and available review bindings. It uses corrected final findings
 and verifies unresolved Advantage reviews against their recorded dossiers.
 
-Each adapter receives the same objective, scope and endpoints. The full audit
+Each adapter receives the same objective, scope and endpoints. The first
+URL belongs to the declared scope. This matters when an engine extracts a
+starting asset from the first URL in free text. The local input preserves
+the reviewed evidence. When a reviewed attack summary exists, the native
+task carries that summary and unique entrypoints instead of repeating
+the full transition graph and validation records in each planning step.
+The full audit
 handoff adds selected cases with source IDs, prerequisites, locations, traces,
 impact limits, dependency details and proof references when available. The
 engine chooses its own tests. The assignment excludes the checkout, generated

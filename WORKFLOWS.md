@@ -207,7 +207,8 @@ Use one of these commands to give an engine the full set of eligible cases.
 VulnOps checks publication completeness, repository identity, the baseline
 link and available review evidence. Corrected final records take precedence
 over earlier synthesis. Each adapter sends the same objective, scope,
-endpoints and selected cases. The evidence depends on the source record.
+endpoints and selected cases. Declared URLs precede any address quoted
+in the evidence. The prepared input keeps the reviewed evidence below.
 
 | Evidence | What it establishes |
 |---|---|
@@ -216,6 +217,12 @@ endpoints and selected cases. The evidence depends on the source record.
 | Root causes, transitions, exploitation narrative, impact and limits | The claimed path and consequences. |
 | Advisory, package, installed version, affected use and reachability | Which dependency and usage the source review assessed. |
 | Review level, validation and reproduction references, missing proof or closure rationale | What the source evidence supports and what remains uncertain. |
+
+For a finding with an attack summary, the native assignment uses that
+summary, unique entrypoints, root causes, conditions and impact. Full paths,
+transitions, review references and step-by-step records remain in the
+local input for independent review. Without a summary the adapter keeps the
+projected case intact. No case count or text length cutoff selects evidence.
 
 The engine chooses its own tools and tests. The handoff excludes the checkout,
 producer identities, raw credentials, generated technical examples, scenario

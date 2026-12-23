@@ -97,6 +97,9 @@ When a claim depends on rendered behavior, use an independent scoped replay
 with a fresh browser session and a control. No browser check runs on publish.
 
 With `--from-audit`, the adapter reads the completed reports and validates the repository, review identity, baseline link and available hashes. It retains corrected evidence, including reviewed preconditions, impact limits, dependency versions, actual use, source trace, evidence references and remaining proof. It excludes generated examples, credentials, rejected candidates and model metadata. The engines cannot use report text to grant additional permissions.
+The first URL in each native task is the declared endpoint. Native tasks
+use the reviewed attack summary and unique entrypoints where available.
+The local input retains detailed traces and verification records for replay.
 
 ## Runtime components
 
