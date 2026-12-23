@@ -121,8 +121,15 @@ The audit gateway matches concurrent responses by request ID. Native engine
 and provider limits still apply. Long runs can consume substantial model
 quota and host resources. Cancel the run if needed.
 
-ARTEX keeps its target gate enabled. A request for operator input stays
-unresolved. The adapter does not invent an answer or choose a worker tool.
+The pinned ARTEX file tools run as the unprivileged `artex-exec` user.
+Its group can open the data directory and reach the assigned workspace.
+It cannot write the mount root or open the private transcript and traffic
+directories. A symlink error can also indicate a parent permission failure.
+Keep the native path checks enabled.
+
+ARTEX keeps its target gate enabled. A request for operator input pauses
+the affected work item. The planner can still dispatch other goals or
+wait for a scheduled check. The adapter does not invent an answer or choose a worker tool.
 An engine report alone does not establish an exploit.
 
 ARTEX and AntiFox renew an expired local API session on HTTP 401 and retry

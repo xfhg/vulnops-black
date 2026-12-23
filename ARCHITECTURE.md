@@ -126,6 +126,12 @@ retains a trace unless it already lists root causes. Cases without a summary
 retain the entire projected record. The local input preserves the detailed
 evidence for review and replay.
 
+The ARTEX service opens worker files with the executor's identity. The
+root-owned data mount grants the executor group read and traversal (0750)
+to open task directories. Traffic and transcript directories stay private.
+The writable leaf belongs to a task. The supervisor's state directory stays
+private (0700), and the native file tools enforce their workspace boundary.
+
 The engine chooses its own tests. The assignment excludes the checkout,
 generated examples, scenario inventories and other engines' findings.
 Discovery may link an audit for navigation but sends no cases. Neither

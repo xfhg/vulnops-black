@@ -73,7 +73,10 @@ def attend(client, task, data):
     if active:
         return None
     planning = task.get("planning") or {}
-    if paused or planning.get("state") == "needs_attention":
+    # A worker handoff pauses that intent only. The native planner can
+    # still dispatch other goals and reconsider scheduled prerequisites.
+    if planning.get("state") == "needs_attention" or (
+            paused and planning.get("state") == "waiting" and not planning.get("next_check_at")):
         # Finding reporters run as triggered conversations outside the intent pool.
         # The supervisor owns this dedicated service. Never interrupt an active bind.
         chats = client.request("GET", "/api/conversations")["conversations"]

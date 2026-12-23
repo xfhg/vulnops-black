@@ -26,6 +26,31 @@ from live_supervisor import ownership, recover_orphans
 @unittest.skipUnless(platform.system() == "Linux" and os.environ.get("VULNOPS_LIVE_HOST_TEST") == "1",
                      "requires explicit VULNOPS_LIVE_HOST_TEST=1 on the installed Linux host")
 class LiveEngineHost(unittest.TestCase):
+    def test_artex_executor_can_open_task_but_not_private_records(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            host = Host(state=Path(tmp))
+            data = host.state / "artex/data"
+            # An upgrade must repair a mount previously created under umask 077.
+            data.mkdir(parents=True, mode=0o700)
+            host.configure_files()
+            leaf = data / "tasks/1/i1"
+            leaf.mkdir(parents=True)
+            for path in (data / "tasks", leaf.parent):
+                path.chmod(0o755)
+            os.chown(leaf, 0, 10001)
+            leaf.chmod(0o2775)
+            command(["docker", "run", "--rm", "--pull=never", "--network", "none",
+                     "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
+                     "--user", "artex-exec", "-v", f"{data}:/app/data", "--entrypoint", "/bin/sh",
+                     host.pins["artex"]["image"], "-ec",
+                     "ls /app/data >/dev/null && test ! -w /app/data && "
+                     "test ! -x /app/data/transcripts && test ! -x /app/data/traffic && "
+                     "test ! -x /app/data/egress-audit && cd /app/data/tasks/1/i1 && "
+                     "touch marker && test -f marker"])
+            self.assertTrue((leaf / "marker").is_file())
+            self.assertEqual(data.stat().st_mode & 0o777, 0o750)
+            self.assertEqual(host.state.stat().st_mode & 0o777, 0o700)
+
     def test_strix_controller_isolated_version(self):
         host = Host()
         pin = host.pins["strix"]

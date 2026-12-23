@@ -258,8 +258,21 @@ class Host:
         if self.state.is_symlink():
             raise ValueError("live-engine state directory may not be a symlink")
         self.state.chmod(0o700)
+        # The pinned ARTEX file tools use os.OpenRoot as artex-exec (GID
+        # 10001). They must open the data mount and each task parent, but
+        # only the native run leaf should be writable by that group.
+        data = self.state / "artex/data"
+        if data.parent.is_symlink() or data.is_symlink():
+            raise ValueError("ARTEX data directory may not be a symlink")
         for directory in ("runs", "artex/data/tasks", "artex/data/egress-audit", "artex/keys", "artex/postgres", "antifox/data", "antifox/postgres"):
             (self.state / directory).mkdir(parents=True, exist_ok=True, mode=0o700)
+        for private in (data / "transcripts", data / "traffic"):
+            if private.is_symlink():
+                raise ValueError("ARTEX private directory may not be a symlink")
+            private.mkdir(exist_ok=True, mode=0o700)
+            private.chmod(0o700)
+        os.chown(data, 0, 10001)
+        data.chmod(0o750)
         private_json(self.compose_path, compose_document(self.state, self.pins))
 
     def ensure_network(self):

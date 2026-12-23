@@ -651,11 +651,13 @@ class Adapters(unittest.TestCase):
             with self.subTest(engine=engine), tempfile.TemporaryDirectory() as temp, server(engine) as service:
                 with patch.object(host_module, "read_env", return_value={}):
                     host = host_module.Host(state=Path(temp), env_file=Path(temp) / "engines.env")
-                with patch.object(host, "compose"), patch.object(host, "firewall"), \
+                with patch.object(host_module.os, "chown") as chown, patch.object(host, "compose"), patch.object(host, "firewall"), \
                      patch.object(host, "assert_no_foreign_workers"), patch.object(host, "remove_workers"), \
                      patch.object(host, "worker_inventory", return_value=([], [])), \
                      patch.object(host, "client", side_effect=lambda _: service.client()):
                     self.assertEqual(host.start(engine).health()["version"], service.data["health"]["version"])
+                    chown.assert_called_once_with(Path(temp) / "artex/data", 0, 10001)
+                    self.assertEqual((Path(temp) / "artex/data").stat().st_mode & 0o777, 0o750)
                     first_health = next(row for row in service.requests if row[1] == "/api/health")
                     self.assertEqual(first_health[4], "Bearer fixture-session")
                     service.data["health"]["version"] = "unexpected-build"

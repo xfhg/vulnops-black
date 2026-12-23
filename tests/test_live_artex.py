@@ -40,6 +40,13 @@ class ArtexTask(unittest.TestCase):
 
     def test_paused_workers_never_receive_invented_operator_input(self):
         self.pages.insert(0, {"items": [dict(self.intent, id="15", inherited=True)], "has_more": True})
+        self.assertIsNone(attend(self, self.task, self.data))
+        for state in ("active", "retrying", "stalled", "waiting"):
+            self.task["planning"] = {"state": state, "next_check_at": "2030-01-02T03:04:05Z"}
+            self.assertIsNone(attend(self, self.task, self.data))
+        self.task["planning"] = {"state": "waiting", "next_check_at": None}
+        self.assertIn("operator input", attend(self, self.task, self.data))
+        self.task["planning"] = {"state": "needs_attention"}
         self.assertIn("operator input", attend(self, self.task, self.data))
 
     def test_legacy_and_udp_permissions_are_not_assumed_absent(self):
