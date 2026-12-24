@@ -40,9 +40,9 @@ All three native tasks received the same 57 cases on separately seeded applicati
 
 **What replay established.** Independent non-browser checks produced 36 successful receipts across **17 distinct cases**, including seven of 25 chains. Each decisive result has its own receipt. All three engines contributed the same six reproduced cases (F-001, F-002, F-003, F-005, F-006 and F-023). AntiFox alone contributed F-013. Strix alone contributed F-032, F-033 and F-102. ARTEX added no unique reproduced case. The F-006 check demonstrated a cross-owner read with two controlled employees. It did not measure access to every portfolio.
 
-**How evidence becomes a verdict.** ARTEX recorded 179 HTTP exchanges. All 19 findings had traffic attached. All 102 distinct exchange IDs behind the 111 references resolved in the native store. Its final report marked 16 cases confirmed, three partial and 38 unverified. Ten of its positive cases depended on browser behavior. **Independent browser replay was not performed.** Across engines, all 25 distinct browser-dependent leads remained untested by an independent client. None counts as a failed replay. An engine's recorded response alone cannot establish what executed in a viewer's session.
+**How evidence becomes a verdict.** ARTEX recorded 179 HTTP exchanges. All 19 findings had traffic attached. All 102 distinct exchange IDs behind the 111 references resolved in the native store. Its final report marked 16 cases confirmed, three partial and 38 unverified. Ten of its positive cases depended on browser behavior. **The initial independent pass omitted browser checks.** Across engines, all 25 distinct browser-dependent leads remained untested by an independent client. None counts as a failed replay. An engine's recorded response alone cannot establish what executed in a viewer's session.
 
-**Risk and remaining uncertainty.** The 17 reproduced cases comprise two Critical, nine High, three Medium, two Low and one Informational. For F-101 a fresh client used credentials returned by a rejected submission to open a second synthetic account. That takeover carries High priority. The linked Strix record's native CVSS remains 4.3. Of 40 unresolved cases, 25 browser-dependent leads and one outbound request lacked decisive independent evidence. Nine tests were excluded for safety, four lacked the required environment and one did not apply to this deployment. No case was contradicted.
+**Initial non-browser results.** The 17 reproduced cases comprise two Critical, nine High, three Medium, two Low and one Informational. For F-101 a fresh client used credentials returned by a rejected submission to open a second synthetic account. That takeover carries High priority. The linked Strix record's native CVSS remains 4.3. Of the 40 cases initially unresolved, 25 browser-dependent leads and one outbound request lacked decisive independent evidence. Nine tests were excluded for safety, four lacked the required environment and one did not apply to this deployment. No case was contradicted.
 
 | Engine | Sampled peak host memory | Peak host disk increase | Net host disk change | Total model tokens |
 | --- | ---: | ---: | ---: | ---: |
@@ -55,6 +55,24 @@ Times include startup and cleanup. Source audits and subsequent replays are sepa
 **How a conditional claim is reviewed.** The original audit marked F-022 as requiring a deployment. It described a single click that could zero a saved contribution election if a hostile frame retained the signed-in user's session. AntiFox saw an authenticated same-origin control, but both foreign frames reached login. Strix reproduced the first-party save and saw no session cookie in the foreign frame. ARTEX observed a login redirect when the frame omitted the session cookie. The source report predicted that unrelated sites would lose the session. These trials confirmed that negative control. The lab exposed one IP endpoint. It supplied no attacker-controlled sibling host under the same site. The reason for `unresolved` is a missing deployment condition. A direct save alone cannot prove clickjacking.
 
 F-022 belongs to this audit. NodeGoat’s [A5 lesson](https://github.com/OWASP/NodeGoat/blob/c5cb68a7084e4ae7dcc60e6a98768720a81841e8/app/views/tutorial/a5.html#L106-L120) describes the missing framing defense. The [server](https://github.com/OWASP/NodeGoat/blob/c5cb68a7084e4ae7dcc60e6a98768720a81841e8/server.js#L38-L65) leaves that defense commented out and the [form](https://github.com/OWASP/NodeGoat/blob/c5cb68a7084e4ae7dcc60e6a98768720a81841e8/app/views/contributions.html#L64-L94) starts all three editable fields at zero. The [upstream contribution tests](https://github.com/OWASP/NodeGoat/blob/c5cb68a7084e4ae7dcc60e6a98768720a81841e8/test/e2e/integration/contributions_spec.js) do not specify this attack. It counts as an audit question. It carries no penalty for missing a known working exploit.
+
+### Independent browser validation of NodeGoat
+
+The same 57-case input was prepared in a separate scoped direct run. The reviewer selected the 25 leads that depended on rendered behavior. **All 25 reproduced**, including 11 chains. The other 32 cases were outside this follow-up. Each selected case has a new receipt, a distinct helper, a fresh application and database, and a disposable Chromium profile. Each check used measured controls and the actual resulting state or execution marker. No model calls were required to execute the authored checks.
+
+| Evidence | Measured result |
+| --- | --- |
+| Source severity of the browser claims | 8 High, 16 Medium and 1 Low |
+| Effect-based priority after replay | 6 Critical, 10 High, 8 Medium and 1 Low |
+| Combined independent coverage across both passes | 42 of 57 distinct source cases, including 18 of 25 chains |
+| Browser runtime | 143.14 seconds of active checks, 9m 49s including fixture lifecycle |
+| Host sample | 2,884 MiB peak in use, largest within-case increase 548 MiB, disk change +4 MiB |
+
+Six browser chains reached the server-side evaluator, demonstrated with a unique response header on rejected input. This proves execution in the service. It does not establish access to the operating system. Eight cases required an eligible session cookie and a different origin on the same site. The browser served the controlled form in memory and sent network traffic only to the scoped application. An unrelated site may lose the session. These cases do not establish that an attacker controls a suitable origin on another deployment.
+
+AntiFox and Strix each supplied leads for 25 of the tested IDs. ARTEX supplied leads for ten. The same browser effect counts once across engines. The original engine publications retain their own receipts and scores. The remaining 15 source cases lacked a positive engine lead. The selection of promising cases prevents inferring a general success rate.
+
+Browser run `20261224T133949Z-7bb007870e60` used Chromium 158.0.8127.88 and Playwright 1.65.2. The SHA-256 of the prepared cases, endpoints and scope was `7eccb4df5653d96dc644ffd2adc010be650aa4a3a5f29cc806c4c083d500e25a`. This includes the full local evidence, so it differs from the native assignment digest.
 
 ## How to interpret the results
 

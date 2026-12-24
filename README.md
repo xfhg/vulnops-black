@@ -294,15 +294,15 @@ The full audit found 49 source-confirmed cases and one that needed a live enviro
 | Ordinary audit | 3h 13m 48s | 50 | 171,253,257 |
 | Deep Advantage | 1h 39m 31s | 7 | 67,058,939 |
 
-Independent replay reproduced **17 distinct cases**, including seven chains. AntiFox and Strix shared 38 positive source IDs. ARTEX's positive cases overlapped the other engines. All three completed unattended. Each decisive case has its own replay receipt.
+The initial non-browser replay reproduced **17 distinct cases**, including seven chains. AntiFox and Strix shared 38 positive source IDs. ARTEX's positive cases overlapped the other engines. All three completed unattended. Each decisive case has its own replay receipt.
 
-| Engine | Elapsed | Native records | Audit cases claimed | Reproduced | Total tokens |
+| Engine | Elapsed | Native records | Audit cases claimed | Initial non-browser reproductions | Total tokens |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | AntiFox | 4h 37m 34s | 39 | 39 | 14 | 131,869,972 |
 | Strix | 29m 45s | 24 | 41 | 16 | 200,501,129 |
 | ARTEX | 2h 28m 10s | 19 | 16 | 6 | 88,833,626 |
 
-The engines reported positive effects for 42 of 57 cases. Twenty-five of those need independent browser evidence. This comparison used non-browser replays only. See the [evidence and scope limits](deploy/live-engines/BENCHMARKS.md#engine-evidence-from-the-source-assisted-trial) before comparing engines.
+The engines reported positive effects for 42 of 57 cases. A separate browser follow-up reproduced the other 25 leads in fresh sessions. The combined evidence covers **42 distinct cases and 18 chains**. Each new receipt belongs to the follow-up, so it leaves the per-engine scores above intact. See the [evidence and scope limits](deploy/live-engines/BENCHMARKS.md#engine-evidence-from-the-source-assisted-trial) before comparing engines.
 
 ### Engine selection and containment
 
@@ -323,8 +323,8 @@ before starting the next one. Only the combined comparison needs all reports.
 An engine's confirmation is a native verdict. The independent column shows
 a measured outcome, a pending check, an unavailable check or **Not performed**.
 For example, the [NodeGoat benchmark](deploy/live-engines/BENCHMARKS.md#owasp-nodegoat-source-audit-and-live-verification)
-reproduced 17 of 42 distinct leads. The other 25 required rendered sessions
-and received no independent browser check.
+reproduced 17 distinct leads without a browser. The [browser follow-up](deploy/live-engines/BENCHMARKS.md#independent-browser-validation-of-nodegoat)
+independently reproduced the remaining 25 under their tested conditions.
 
 **Critical-service risk.** ARTEX, AntiFox and Strix keep their native severity
 and CVSS scores. VulnOps assigns at least **High** priority to reproduced
