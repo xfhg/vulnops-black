@@ -241,7 +241,7 @@ test -z "$VULNOPS_LIVE_HOST_CARGO_HOME"
                                observation="Only the owner can sign in.", next_step="Supply a second | isolated user.")
                 untouched = dict(blocked, cases=["sast:open"], disposition="untested",
                                  observation="No probe ran.", next_step="Exercise the authorized route.")
-                for change in (dict(disposition="contradicted"), dict(next_step=" "), dict(observation=""),
+                for change in (dict(disposition="contradicted"), dict(replay_status="reproduced"), dict(next_step=" "), dict(observation=""),
                                dict(response_urls=[self.url]), dict(replays=["other"]), dict(source_severity="low"),
                                dict(cases=["audit:F-001"]), dict(next_step="Authorization: Bearer synthetic-fixture-value")):
                     put(path, [blocked, dict(untouched, **change)])
@@ -250,10 +250,12 @@ test -z "$VULNOPS_LIVE_HOST_CARGO_HOME"
                 put(path, [blocked, {k: v for k, v in untouched.items() if k != "disposition"}])
                 with self.assertRaisesRegex(ValueError, "disposition"):
                     live.finish(self.root, run["run"], bundle=records)
-                put(path, [blocked, untouched])
+                put(path, [blocked, dict(untouched, replay_status="not_performed")])
                 report = live.finish(self.root, run["run"], bundle=records).read_text()
                 metrics = json.loads((Path(run["output"]) / "metrics.json").read_text())
                 self.assertEqual(metrics["disposition_counts"], {"environment_blocked": 2, "untested": 1})
+                self.assertEqual(metrics["replay_counts"], {"unavailable": 2, "not_performed": 1})
+                self.assertIsNone(metrics["accepted_findings"])
                 self.assertEqual(metrics["outcome_counts"]["unresolved"], 3)
                 rows = metrics["risk_assessments"]
                 self.assertEqual({r["id"]: r["source_severity"] for r in rows},

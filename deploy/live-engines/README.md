@@ -189,13 +189,21 @@ run. An external gateway must support Chat Completions and function calls.
 
 ## Host preparation
 
-The administrator needs Docker, systemd, nftables, Bubblewrap, `nsenter`, `setpriv` and privileged host access. Install the [offline audit package](../../offline.md) separately from the live runtime cache. A preloaded host must have all seven upstream images, the prepared ARTEX worker, the correct Compose executable and the verified Strix CLI archive. Preparing an offline image does not authenticate a user.
+The administrator needs Docker, systemd, nftables, Bubblewrap, `nsenter`, `setpriv` and privileged host access. Install the [offline audit package](../../offline.md) separately from the live runtime cache. A preloaded host must have all seven upstream images, the prepared ARTEX controller, worker and proxy, the correct Compose executable and the verified Strix CLI archive. Preparing an offline image does not authenticate a user.
 
-Connected installation builds the [worker](artex-worker/Dockerfile) once
-from the locked ARTEX worker and controller. It installs [hash-checked
-Python wheels](artex-worker/requirements.txt) and reuses the controller's
-Chromium. It also builds the [recording proxy](artex-worker/proxy.Dockerfile)
-from the locked egress binary and worker base. Cache both local images.
+Connected installation prepares three local images.
+
+- The [worker](artex-worker/Dockerfile) reuses the locked controller's Python
+  3.12 runtime and Chromium. Its [hash-checked wheels](artex-worker/requirements.txt)
+  include Beautiful Soup and Soup Sieve for reading forms and selecting fields.
+- The [recording proxy](artex-worker/proxy.Dockerfile) uses the locked egress
+  binary and worker base.
+- The [controller](artex-worker/controller.Dockerfile) checks the ARTEX source
+  archive digest, builds the pinned release UI and applies the small
+  [recorder patch](artex-worker/recorder.patch) before compiling the server.
+  Only the server binary replaces its counterpart in the locked runtime.
+
+Cache all three images.
 Their names depend on the image pins and build inputs. The doctor checks
 each build. Changing those inputs requires a new connected install.
 Engine startup and offline installation never build or download them.
@@ -210,8 +218,10 @@ ARTEX records HTTP exchanges through its native recorder before the task
 proxy enforces scope. The [relay](artex-worker/recorder.py) uses the private
 audit mount and loopback. It publishes no new port. The worker receives
 only the public recording certificate. HTTPS capture requires a client
-that trusts that certificate and sends a server name. A numeric HTTPS
-address without SNI can fail certificate validation. Raw sockets and
+that trusts that certificate. When a client omits SNI for an IP literal,
+the recorder uses the numeric CONNECT destination to verify the origin
+and issue a certificate with the matching IP. The target must present
+a trusted certificate for that IP. Raw sockets and
 SOCKS connections do not constitute recorded HTTP proof.
 
 When ARTEX attaches traffic to a finding, VulnOps checks the snapshot link
@@ -282,7 +292,19 @@ Read the operator's `report.md` and `results.json` first. Verification publicati
 
 The operator or controller must independently replay decisive evidence. A native success is insufficient. Verify the starting access, control, endpoint and measured effect. Record a browser result only when the claim requires a rendered effect and a scoped session can reproduce it. A missing inventory or inconclusive test stays visible. Never treat it as a clean assessment.
 
+For comparisons, replay and publish each selected engine's evidence before
+starting the next run. See [the comparison workflow](../../WORKFLOWS.md#comparing-independent-engine-runs).
+The exclusive host lock still protects each run.
+
 ### Reading the risk table
+
+`replay_counts` separates pending, skipped, unavailable and attempted checks.
+Each `risk_assessments` row carries its own `replay_status`. An unmeasured
+reproduction or contradiction count and `accepted_findings` are JSON `null`.
+Only a linked independent attempt can make these counts zero. The report
+labels native confirmations separately. `failed_reproductions` counts
+non-guided attempts that did not reproduce the effect, including helper
+errors. It is null without attempts. Use case outcomes for contradictions.
 
 `outcome_counts` counts distinct supplied cases in verification and blind
 findings in discovery. Grouped cases count individually. The existing

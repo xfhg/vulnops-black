@@ -16,7 +16,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 from live_contract import compile_scope, config
-from live_host import Host, command, prepare_worker
+from live_host import Host, command, prepare_artex
 import live_strix
 from live_replay import scoped_process
 from live_bundle import publication_directory
@@ -28,14 +28,18 @@ from live_supervisor import ownership, recover_orphans
 class LiveEngineHost(unittest.TestCase):
     def test_artex_worker_dependencies_and_tunnel(self):
         # A local proxy inside a networkless worker. No live target or browser.
-        worker = prepare_worker(Host().pins, offline=True)
+        worker = prepare_artex(Host().pins, "worker", offline=True)
         command(["docker", "run", "--rm", "--pull=never", "--network", "none",
                  "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
                  "-e", "HTTP_PROXY=http://127.0.0.1:3128", worker["Id"], "python", "-B", "-c", """
 import http.client, os, requests, shutil, socket, threading, urllib.request, websocket
+from bs4 import BeautifulSoup
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from playwright.sync_api import sync_playwright
 assert os.geteuid() == 10001 and shutil.which("node") and shutil.which("chromium")
+assert os.path.samefile(shutil.which("python"), shutil.which("python3"))
+form = BeautifulSoup('<form><input name="field" value="sample"></form>', "html.parser")
+assert form.select_one("form input[name=field]")["value"] == "sample"
 url = "http://service.invalid:8080/path?q=1"
 seen = []
 class Proxy(BaseHTTPRequestHandler):

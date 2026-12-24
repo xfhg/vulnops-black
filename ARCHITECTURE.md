@@ -132,8 +132,12 @@ to open task directories. Traffic and transcript directories stay private.
 The writable leaf belongs to a task. The supervisor's state directory stays
 private (0700), and the native file tools enforce their workspace boundary.
 
-The installer prepares worker and proxy images from the locked ARTEX
-images and pinned Python wheels. The runner selects both by local image ID.
+The installer prepares three ARTEX images. The worker uses the pinned
+Python runtime, HTML parser and browser. The proxy preserves the egress
+policy. The controller builds the recorder from digest-checked source.
+When TLS has no server name, a numeric CONNECT destination supplies the
+IP for origin validation and for the recorder's certificate. A name mismatch
+blocks the connection. The supervisor selects each image by local ID.
 The worker's HTTP proxy sends requests through ARTEX's native recorder
 and then the task's original egress policy. Two Unix sockets on the
 existing private audit mount connect these services. The worker has
@@ -144,6 +148,11 @@ reference, evidence role and binding digest from a matching snapshot.
 A native binding alone cannot confirm a finding. The adapter removes only the worker binding for
 `ask_operator` and verifies that change before the task starts. It neither
 grants permissions nor answers a human challenge.
+
+Each separate verification run can publish once its own evidence has been
+reviewed. A comparison reads completed publications. It does not own the
+workstation lease or gate individual replays. The requested `both` mode
+keeps one joint assignment and one publication.
 
 The engine chooses its own tests. The assignment excludes the checkout,
 generated examples, scenario inventories and other engines' findings.

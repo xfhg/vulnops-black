@@ -93,6 +93,8 @@ def verify_reviews(data, results, bundle):
                    and urls.intersection(replay["result"]["response_urls"])]
             if len(ids) > 1:
                 raise ValueError("ambiguous case evidence: specify the exact replay IDs")
+        if ids and "replay_status" in row:
+            raise ValueError("a recorded independent replay cannot be marked pending, unavailable or not performed")
         decisive = check_replays(data, bundle, ids, row["outcome"], row["scripts"], row["response_urls"])
         check_assessment(data, row, decisive, bundle["replays"])
         if used.intersection(ids):
@@ -255,10 +257,13 @@ def metrics(data, bundle, results):
             raise ValueError("a finding missed by direct testing must be accepted in this run")
     reduced = operator["baseline_operator_minutes"] and operator["operator_minutes"] is not None and operator["operator_minutes"] <= operator["baseline_operator_minutes"] * 0.75
     assessed = operator["operator_minutes"] is not None and operator["baseline_operator_minutes"] is not None
-    return {"accepted_findings": len(accepted), "engine_elapsed_seconds": round(elapsed, 2), "model_usage": usage,
+    measured = any(row.get("replays") for row in bundle.get("case_replays", results))
+    attempts = [row for row in bundle["replays"].values() if not row["script"].startswith("helpers/guided/")]
+    return {"accepted_findings": len(accepted) if measured else None,
+            "engine_elapsed_seconds": round(elapsed, 2), "model_usage": usage,
             "duplicate_observations": duplicates,
-            "failed_reproductions": sum(row["exit_code"] != 0 or row["result"]["outcome"] != "reproduced" for row in bundle["replays"].values()
-                                        if not row["script"].startswith("helpers/guided/")),
+            "failed_reproductions": sum(row["exit_code"] != 0 or row["result"]["outcome"] != "reproduced"
+                                        for row in attempts) if attempts else None,
             **operator, "pilot_result": "success" if reduced or operator["material_findings_missed_by_direct"] else "not_met" if assessed else "pending"}
 
 

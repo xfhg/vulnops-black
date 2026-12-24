@@ -5,6 +5,26 @@ from live_contract import checked_publication
 
 
 OPEN_DISPOSITIONS = ("inconclusive", "environment_blocked", "safety_excluded", "not_applicable", "untested")
+REPLAY_LABELS = {
+    "pending": "Awaiting independent replay",
+    "not_performed": "Not performed",
+    "unavailable": "Independent verification unavailable",
+    "reproduced": "Independently reproduced",
+    "contradicted": "Independently contradicted",
+    "inconclusive": "Inconclusive after replay",
+}
+
+
+def replay_status(result, receipts):
+    """Keep the original case disposition separate from what was independently tested."""
+    if receipts:
+        return "inconclusive" if result["outcome"] == "unresolved" else result["outcome"]
+    if "replay_status" in result:
+        return result["replay_status"]
+    disposition = result.get("disposition")
+    if disposition in ("environment_blocked", "safety_excluded", "not_applicable"):
+        return "unavailable"
+    return "not_performed"
 
 
 def check_disposition(row):
@@ -46,7 +66,9 @@ def reporting(data, bundle, results):
     for review in bundle["reviews"]:
         obs = observations[review["observation_id"]]
         for key in review["cases"]:
-            linked[key].append({k: obs[k] for k in ("id", "severity", "cvss") if k in obs})
+            linked[key].append({k: obs[k] for k in ("id", "severity", "cvss", "engine_confirmed") if k in obs})
+    # Verification can resolve older inputs to a unique receipt during review.
+    assigned = {key: item["replays"] for item in bundle.get("case_replays", []) for key in item["cases"]}
     rows = []
     for result in results:
         for key in result["cases"] if "cases" in result else [result["id"]]:
@@ -54,6 +76,7 @@ def reporting(data, bundle, results):
             assessment = result.get("assessment")
             risk = service_risk(assessment["severity"], assessment["effect"]) if assessment else None
             row = {"id": key, "outcome": result["outcome"], "source_severity": source.get("severity"),
+                   "replay_status": replay_status(result, assigned.get(key, result.get("replays"))),
                    "native": linked[key], "service_risk": risk, "assessment": assessment,
                    "chain": source.get("finding_kind") == "chain" or bool(assessment and assessment["chain"]),
                    "baseline_ids": source.get("baseline_ids", [])}
@@ -64,10 +87,13 @@ def reporting(data, bundle, results):
     outcomes = Counter(row["outcome"] for row in rows)
     unit = "audit cases" if data["mode"] == "verify" else "blind findings"
     counts = {name: outcomes[name] for name in ("reproduced", "contradicted", "unresolved")}
+    replay_counts = Counter(row["replay_status"] for row in rows)
+    if not any(replay_counts[s] for s in ("reproduced", "contradicted", "inconclusive")):
+        counts["reproduced"] = counts["contradicted"] = None
     engines = {r["engine"]: {"records": r["observation_count"], "diagnostics": r.get("native_coverage")}
                for r in bundle["receipts"]}
     review = {"outcome_counts": {"unit": unit, "total": len(rows), **counts},
-              "native_coverage": engines, "risk_assessments": rows}
+              "replay_counts": dict(replay_counts), "native_coverage": engines, "risk_assessments": rows}
     if data["mode"] == "verify":
         review["disposition_counts"] = dict(Counter(row["disposition"] for row in rows))
     return review
@@ -75,14 +101,22 @@ def reporting(data, bundle, results):
 
 def report_lines(review, prose):
     counts = review["outcome_counts"]
-    lines = ["", "## Coverage and critical-service risk", "",
-             "{total} {unit}. {reproduced} reproduced, {contradicted} contradicted, {unresolved} unresolved.".format(**counts)]
+    lines = ["", "## Coverage and critical-service risk", ""]
+    if counts["reproduced"] is None:
+        state = "Pending" if review["replay_counts"].get("pending") else "Not performed"
+        lines.append("{total} {unit}. {unresolved} unresolved.".format(**counts) + f" Independent replay — {state}.")
+    else:
+        lines.append("{total} {unit}. {reproduced} reproduced, {contradicted} contradicted, {unresolved} unresolved.".format(**counts))
+    outstanding = [f"{label} · {review['replay_counts'][status]}" for status, label in REPLAY_LABELS.items()
+                   if status in review["replay_counts"] and status not in ("reproduced", "contradicted")]
+    if outstanding:
+        lines.extend(["", *("- " + item for item in outstanding), ""])
     if "disposition_counts" in review and counts["unresolved"]:
         totals = review["disposition_counts"]
         details = [f"{totals[d]} {d.replace('_', ' ')}" for d in OPEN_DISPOSITIONS if totals.get(d)]
         if totals.get("unresolved"):
             details.append(f"{totals['unresolved']} without a recorded disposition (legacy)")
-        lines.append("Unresolved cases include " + ", ".join(details) + ".")
+        lines.append("Unresolved case dispositions include " + ", ".join(details) + ".")
     for engine, row in review["native_coverage"].items():
         lines.append(f"- {engine} supplied {row['records']} native records.")
         d = row["diagnostics"]
@@ -93,13 +127,14 @@ def report_lines(review, prose):
                          "These counts are separate from case outcomes.".format(**d))
     lines += ["", "Unauthorized privileged access and takeover carry at least High priority. "
               "A chain requires evidence of the final effect. Native ratings and source severity remain separate.", "",
-              "| ID | Disposition | Source severity | Engine record and severity | VulnOps risk | Evidence and rationale |",
-              "|---|---|---|---|---|---|"]
+              "| ID | Disposition | Source severity | Engine record and severity | Independent verification | VulnOps risk | Evidence and rationale |",
+              "|---|---|---|---|---|---|---|"]
     for row in review["risk_assessments"]:
         label = prose(row["id"]) + (" (chain)" if row["chain"] else "")
         if row["baseline_ids"]:
             label += " via " + ", ".join(map(prose, row["baseline_ids"]))
-        native = ", ".join(prose(o["id"]) + " " + o["severity"] +
+        native = ", ".join(("Engine-confirmed " if o.get("engine_confirmed") else "Engine claim ") +
+                           prose(o["id"]) + " " + o["severity"] +
                            (f" {o['cvss']:.1f}" if "cvss" in o else "") for o in row["native"])
         status = row.get("disposition", row["outcome"]).replace("_", " ")
         risk = row["service_risk"] or ("Review required" if status == "reproduced" else "—")
@@ -109,5 +144,6 @@ def report_lines(review, prose):
         if row.get("next_step"):
             evidence = prose(row["reason"]) + " **Next step** " + prose(row["next_step"])
         source = prose(row["source_severity"]) if row["source_severity"] else "Unreported"
-        lines.append(f"| {label} | {status} | {source} | {native or '—'} | {risk} | {evidence} |")
+        replay = REPLAY_LABELS[row["replay_status"]]
+        lines.append(f"| {label} | {status} | {source} | {native or '—'} | {replay} | {risk} | {evidence} |")
     return lines

@@ -284,6 +284,10 @@ def finish(root, run, *, bundle=None, host=None, cancelled=lambda: False):
             from live_risk import check_disposition
             check_disposition(row)
             allowed.update(("disposition", "next_step"))
+            if "replay_status" in row:
+                if row["replay_status"] not in ("pending", "not_performed", "unavailable"):
+                    raise ValueError("only missing independent checks can have an explicit replay_status")
+                allowed.add("replay_status")
         if data.get("scope") and "assessment" in row:
             allowed.add("assessment")
         if data.get("scope") and "replays" in row:

@@ -181,6 +181,7 @@
           "type": "string",
           "minLength": 1
         },
+        "engine_confirmed": {"type": "boolean"},
         "cvss": {"type": "number", "minimum": 0, "maximum": 10},
         "severity": {
           "enum": [

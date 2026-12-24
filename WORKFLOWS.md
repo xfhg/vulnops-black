@@ -317,6 +317,15 @@ when they share the same starting access, path, prerequisites and effect.
 | `contradicted` | The test exercised the relevant path and showed a control or behavior that contradicts the claim. |
 | `unresolved` | Missing access, an unverified responder, a timeout or insufficient evidence prevented a decision. |
 
+### Comparing independent engine runs
+
+Run AntiFox, Strix and ARTEX as separate selections when attribution matters.
+For each selection, collect the native evidence, close engine access, replay
+with clean state and publish. Then start the next selection. Retain the
+exclusive workstation lock for engine and replay operations. Consolidate only
+after the individual reports exist. The explicit `both` selection runs ARTEX
+then AntiFox as a single joint assessment.
+
 ### Case reconciliation
 
 Scoped verification accounts for each selected source ID exactly once,
@@ -331,6 +340,14 @@ and contradicted cases from the following five unresolved dispositions.
 | `safety_excluded` | The scope or safety boundary and a safe alternative or review step. |
 | `not_applicable` | Evidence that this deployment lacks the feature and when to reassess. |
 | `untested` | Why no meaningful attempt was documented and which test is outstanding. |
+
+Read the native and independent columns separately. **Engine-confirmed**
+requires an explicit engine verdict. **Awaiting independent replay** requires
+a queued check. **Not performed** means the check was omitted. **Independent
+verification unavailable** identifies a blocker or exclusion. A linked receipt
+is required for **Independently reproduced**, **Independently contradicted**
+or **Inconclusive after replay**. The first two require a decisive control or
+effect. A lead alone does not count as an attempt.
 
 Apply the verdict to the precise claim. If a case predicts a login redirect
 for an unrelated site, observing that redirect confirms the negative control.

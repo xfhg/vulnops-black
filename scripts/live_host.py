@@ -116,33 +116,46 @@ def gateway(values, *, required=True):
 WORKER_DIR = ROOT / "deploy/live-engines/artex-worker"
 
 
-def worker_image(pins, *, proxy=False):
-    # The cache key covers both immutable base images and the complete recipe.
-    base = "artex-egress-proxy" if proxy else "artex"
-    inputs = [pins[key]["image"] for key in (base, "artex-worker")]
-    files = ("proxy.Dockerfile", "recorder.py") if proxy else ("Dockerfile", "requirements.txt", "chromium", "sitecustomize.py")
-    for path in files:
+ARTEX_RECIPES = {
+    "worker": ("Dockerfile", "requirements.txt", "chromium", "sitecustomize.py"),
+    "proxy": ("proxy.Dockerfile", "recorder.py"),
+    "controller": ("controller.Dockerfile", "recorder.patch"),
+}
+
+
+def artex_args(pins, component):
+    if component == "controller":
+        pin = pins["artex"]
+        return {"ARTEX": pin["image"], "REVISION": pin["revision"], "VERSION": pin["version"],
+                "SOURCE_SHA256": pin["source_sha256"]}
+    base = {"EGRESS": pins["artex-egress-proxy"]["image"]} if component == "proxy" else {"ARTEX": pins["artex"]["image"]}
+    return {**base, "WORKER": pins["artex-worker"]["image"]}
+
+
+def artex_image(pins, component):
+    inputs = [artex_args(pins, component)]
+    for path in ARTEX_RECIPES[component]:
         inputs.append(hashlib.sha256((WORKER_DIR / path).read_bytes()).hexdigest())
-    return ("vulnops-artex-proxy:" if proxy else "vulnops-artex-worker:") + digest(inputs)
+    return f"vulnops-artex-{component}:" + digest(inputs)
 
 
-def prepare_worker(pins, *, offline, proxy=False):
-    image = worker_image(pins, proxy=proxy)
+def prepare_artex(pins, component, *, offline):
+    image = artex_image(pins, component)
     inspect = ["docker", "image", "inspect", image]
     cached = command(inspect, check=False)
     if cached.returncode:
         if offline:
-            component = "proxy" if proxy else "worker"
             raise RuntimeError(f"missing prepared ARTEX {component}; run live-engines.py install on the build host")
-        base = "EGRESS=" + pins["artex-egress-proxy"]["image"] if proxy else "ARTEX=" + pins["artex"]["image"]
-        recipe = "proxy.Dockerfile" if proxy else "Dockerfile"
-        command(["docker", "build", "--pull=false", "--tag", image, "-f", str(WORKER_DIR / recipe),
-                 "--build-arg", base,
-                 "--build-arg", "WORKER=" + pins["artex-worker"]["image"], str(WORKER_DIR)], timeout=1800)
+        recipe = ARTEX_RECIPES[component][0]
+        build = ["docker", "build", "--pull=false", "--tag", image, "-f", str(WORKER_DIR / recipe)]
+        for key, value in artex_args(pins, component).items():
+            build.extend(["--build-arg", f"{key}={value}"])
+        command([*build, str(WORKER_DIR)], timeout=1800)
         cached = command(inspect)
     row = json.loads(cached.stdout)[0]
-    if (row["Os"], row["Architecture"], row["Config"]["User"]) != ("linux", "amd64", "10001:10001"):
-        raise RuntimeError("unexpected ARTEX worker platform or user")
+    user = "" if component == "controller" else "10001:10001"
+    if (row["Os"], row["Architecture"], row["Config"].get("User", "")) != ("linux", "amd64", user):
+        raise RuntimeError(f"unexpected ARTEX {component} platform or user")
     return row
 
 
@@ -167,13 +180,14 @@ def compose_document(state=STATE, pins=None):
     runner = base("artex-runner", "artex")
     runner.update(networks=["artex-private"], volumes=["/var/run/docker.sock:/var/run/docker.sock",
         state + "/artex/data/tasks:/app/data/tasks", state + "/artex/data/egress-audit:/app/data/egress-audit"], environment={
-        "ARTEX_RUNNER_TOKEN": "${ARTEX_RUNNER_TOKEN}", "ARTEX_WORKER_IMAGE": "${ARTEX_WORKER_IMAGE:-" + worker_image(pins) + "}",
-        "ARTEX_EGRESS_PROXY_IMAGE": "${ARTEX_EGRESS_PROXY_IMAGE:-" + worker_image(pins, proxy=True) + "}", "ARTEX_WORKSPACE_ROOT": "/app/data/tasks",
+        "ARTEX_RUNNER_TOKEN": "${ARTEX_RUNNER_TOKEN}", "ARTEX_WORKER_IMAGE": "${ARTEX_WORKER_IMAGE:-" + artex_image(pins, "worker") + "}",
+        "ARTEX_EGRESS_PROXY_IMAGE": "${ARTEX_EGRESS_PROXY_IMAGE:-" + artex_image(pins, "proxy") + "}", "ARTEX_WORKSPACE_ROOT": "/app/data/tasks",
         "ARTEX_HOST_WORKSPACE_ROOT": state + "/artex/data/tasks", "ARTEX_AUDIT_ROOT": "/app/data/egress-audit",
         "ARTEX_HOST_AUDIT_ROOT": state + "/artex/data/egress-audit", "ARTEX_TASK_NET_PREFIX": PREFIX, "ARTEX_EGRESS_NET": NETWORK},
         healthcheck={"test": ["CMD-SHELL", "curl -fsS -H \"Authorization: Bearer $$ARTEX_RUNNER_TOKEN\" http://127.0.0.1:8789/v1/health"], "interval": "5s", "timeout": "3s", "retries": 20})
     services["artex-runner"] = runner
     app = base("artex", "artex")
+    app["image"] = "${ARTEX_CONTROLLER_IMAGE:-" + artex_image(pins, "controller") + "}"
     app["command"] = ["-addr", ":8787", "-proxy", "127.0.0.1:8788"]
     app.update(networks={"artex-private": {}, "egress": {"gw_priority": 1}}, extra_hosts=["host.docker.internal:host-gateway"], ports=["127.0.0.1:8787:8787"],
         depends_on={"artex-db": {"condition": "service_healthy"}, "artex-runner": {"condition": "service_healthy"}},
@@ -395,8 +409,9 @@ class Host:
             return self.strix
         if engine == "artex":
             # Pin the runner to the inspected local image even if a tag moves.
-            self.values["ARTEX_WORKER_IMAGE"] = prepare_worker(self.pins, offline=True)["Id"]
-            self.values["ARTEX_EGRESS_PROXY_IMAGE"] = prepare_worker(self.pins, offline=True, proxy=True)["Id"]
+            self.values["ARTEX_CONTROLLER_IMAGE"] = prepare_artex(self.pins, "controller", offline=True)["Id"]
+            self.values["ARTEX_WORKER_IMAGE"] = prepare_artex(self.pins, "worker", offline=True)["Id"]
+            self.values["ARTEX_EGRESS_PROXY_IMAGE"] = prepare_artex(self.pins, "proxy", offline=True)["Id"]
         self.configure_files()
         self.compose("up", "-d", "--wait", "--wait-timeout", "180", engine, timeout=240)
         client = self.client(engine)
@@ -570,7 +585,7 @@ class Host:
             sizes[name] = image["Size"]
             if name != "strix" and pin.get("revision") and image.get("Config", {}).get("Labels", {}).get("org.opencontainers.image.revision") != pin["revision"]:
                 raise RuntimeError(name + " image revision differs from lock")
-        sizes["artex-worker-prepared"] = prepare_worker(self.pins, offline=offline)["Size"]
-        sizes["artex-proxy-prepared"] = prepare_worker(self.pins, offline=offline, proxy=True)["Size"]
+        for component in ARTEX_RECIPES:
+            sizes[f"artex-{component}-prepared"] = prepare_artex(self.pins, component, offline=offline)["Size"]
         return {"free_disk_gib": self.disk_check(), "expanded_image_bytes": sizes,
                 "compose": command(["docker", "compose", "version", "--short"]).stdout.strip()}

@@ -20,7 +20,10 @@ Write `results.json` as a JSON array in the probe workspace. A result can cover 
 Each row contains `cases`, `response_urls`, `attack_path`, `observation`,
 `outcome` and `scripts`. For scoped engine runs also record replay IDs.
 For scoped unresolved cases include `disposition` and `next_step` as described
-in the engine instructions. Explain the reason in `observation`.
+in the engine instructions. Explain the reason in `observation`. For a missing
+independent check, record `replay_status` as `pending` only if queued,
+`unavailable` if blocked, or `not_performed` if skipped. An inconclusive
+independent attempt requires its own replay receipt.
 Use only observed facts and original case IDs from this run.
 
 Record the effective URL of each response supplying evidence. For a socket or other protocol, record the observed peer using its scheme, host and port. Omit credentials, query parameters and fragments. The publisher derives endpoint labels from those observations. Explain how a different responder establishes or contradicts the original finding.

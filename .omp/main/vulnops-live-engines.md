@@ -16,6 +16,12 @@ traffic and transcripts remain in the engine's own persistent store. A failed
 engine can still return useful partial observations. Do not rerun it to bypass
 a recorded permission decision or an explicit operator deadline.
 
+For separate engine comparisons, complete the selected engine, collect evidence,
+release its target access, replay independently and publish before starting the
+next run. Hold the exclusive workstation lock during each protected operation.
+Only the comparison needs all publications. The explicit `both` option remains
+a single joint run of ARTEX then AntiFox.
+
 The engine receives the prepared scope and reviewed cases directly. Let it
 choose its own tests. Never append an example, proposed solution, prior engine
 output or a scenario inventory. Use scoped browser replay only for a claim that
@@ -62,6 +68,14 @@ result, explain the evidence or blocker in `observation`, give a specific safe
 - `safety_excluded` identifies a test that would exceed authorized limits.
 - `not_applicable` requires evidence the deployment lacks the relevant feature.
 - `untested` means no meaningful attempt is documented. Claim no responses or replays.
+
+If no independent check ran, set `replay_status` to `pending` only for an
+actual queued check, `unavailable` for a missing prerequisite or excluded test,
+or `not_performed` for a skipped check. Include a reason, especially for
+omitted rendered-session checks. A recommended next step alone is not a queue.
+For an attempted check, attach the actual receipt instead. Distinguish an
+explicit native confirmation from an engine claim and both from independent
+verification. Report unmeasured totals as Pending or Not performed.
 
 Split cases with different blockers or follow-ups. Never infer a contradiction
 from an absent engine record. Do not add these fields to decisive results.

@@ -13,7 +13,7 @@ import sys
 import time
 
 from live_contract import ENGINES, ROOT, atomic_json, checked_json, config, safe_text, selected_engines
-from live_host import STATE, GATEWAY_KEYS, Host, close_firewall, command, gateway, initialize_env, prepare_worker
+from live_host import STATE, GATEWAY_KEYS, Host, close_firewall, command, gateway, initialize_env, prepare_artex
 from live_supervisor import cancel_run, execute, now, owner_alive, ownership, prepared, recover_orphans
 
 
@@ -48,9 +48,9 @@ def doctor(host):
                 images[name]["digest_matches"] = any(ref.endswith("@" + pin["image"].split("@")[1]) for ref in row["RepoDigests"])
             else:
                 images[name]["revision_matches"] = not pin.get("revision") or pin["revision"] == revision
-    for name in ("artex-worker", "artex-egress-proxy"):
+    for name, component in (("artex-worker", "worker"), ("artex-egress-proxy", "proxy"), ("artex", "controller")):
         try:
-            prepare_worker(host.pins, offline=True, proxy=name == "artex-egress-proxy")
+            prepare_artex(host.pins, component, offline=True)
             images[name]["prepared"] = True
         except RuntimeError:
             images[name]["prepared"] = False

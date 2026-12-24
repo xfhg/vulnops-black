@@ -316,6 +316,14 @@ The supervisor verifies the audit gateway and issues temporary access to the cho
 
 [Prepare the host](deploy/live-engines/README.md#host-preparation) · [Verification workflow](WORKFLOWS.md#live-verification-after-publication) · [Trust boundaries](ARCHITECTURE.md#live-verification-and-discovery) · [Image pins](deploy/live-engines/images.lock.json)
 
+**Comparing engines.** Run each engine separately. Replay and publish its evidence
+before starting the next one. Only the combined comparison needs all reports.
+An engine's confirmation is a native verdict. The independent column shows
+a measured outcome, a pending check, an unavailable check or **Not performed**.
+For example, the [NodeGoat benchmark](deploy/live-engines/BENCHMARKS.md#owasp-nodegoat-source-audit-and-live-verification)
+reproduced 17 of 42 distinct leads. The other 25 required rendered sessions
+and received no independent browser check.
+
 **Critical-service risk.** ARTEX, AntiFox and Strix keep their native severity
 and CVSS scores. VulnOps assigns at least **High** priority to reproduced
 unauthorized privileged access or takeover of an account, session, server or

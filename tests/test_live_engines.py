@@ -659,30 +659,41 @@ class Adapters(unittest.TestCase):
 
     def test_worker_cache_tracks_both_inputs_and_never_builds_at_runtime(self):
         pins = contract.locks()
-        for proxy, base in ((False, "artex"), (True, "artex-egress-proxy")):
-            original = host_module.worker_image(pins, proxy=proxy)
-            for key in (base, "artex-worker"):
+        for component, images in (("worker", ("artex", "artex-worker")), ("proxy", ("artex-egress-proxy", "artex-worker")),
+                                  ("controller", ("artex",))):
+            original = host_module.artex_image(pins, component)
+            for key in images:
                 with patch.dict(pins[key], image="changed"):
-                    self.assertNotEqual(original, host_module.worker_image(pins, proxy=proxy))
+                    self.assertNotEqual(original, host_module.artex_image(pins, component))
             with patch.object(host_module, "command", return_value=Mock(returncode=1)) as run:
                 with self.assertRaisesRegex(RuntimeError, "missing prepared"):
-                    host_module.prepare_worker(pins, offline=True, proxy=proxy)
+                    host_module.prepare_artex(pins, component, offline=True)
                 run.assert_called_once_with(["docker", "image", "inspect", original], check=False)
+
+    def test_only_controller_allows_omitted_default_docker_user(self):
+        image = {"Config": {}, "Os": "linux", "Architecture": "amd64"}
+        with patch.object(host_module, "command", return_value=Mock(returncode=0, stdout=json.dumps([image]))):
+            pins = contract.locks()
+            self.assertEqual(host_module.prepare_artex(pins, "controller", offline=True), image)
+            for component in ("worker", "proxy"):
+                with self.assertRaisesRegex(RuntimeError, "platform or user"):
+                    host_module.prepare_artex(pins, component, offline=True)
 
     def test_host_authenticates_before_checking_protected_build_identity(self):
         for engine in contract.PAIR:
             with self.subTest(engine=engine), tempfile.TemporaryDirectory() as temp, server(engine) as service:
                 with patch.object(host_module, "read_env", return_value={}):
                     host = host_module.Host(state=Path(temp), env_file=Path(temp) / "engines.env")
-                with patch.object(host_module, "prepare_worker", return_value={"Id": "sha256:local"}) as prepare, \
+                with patch.object(host_module, "prepare_artex", return_value={"Id": "sha256:local"}) as prepare, \
                      patch.object(host_module.os, "chown") as chown, patch.object(host, "compose"), patch.object(host, "firewall"), \
                      patch.object(host, "assert_no_foreign_workers"), patch.object(host, "remove_workers"), \
                      patch.object(host, "worker_inventory", return_value=([], [])), \
                      patch.object(host, "client", side_effect=lambda _: service.client()):
                     self.assertEqual(host.start(engine).health()["version"], service.data["health"]["version"])
                     if engine == "artex":
-                        prepare.assert_any_call(host.pins, offline=True)
-                        prepare.assert_any_call(host.pins, offline=True, proxy=True)
+                        for component in ("controller", "worker", "proxy"):
+                            prepare.assert_any_call(host.pins, component, offline=True)
+                        self.assertEqual(host.environment()["ARTEX_CONTROLLER_IMAGE"], "sha256:local")
                         self.assertEqual(host.environment()["ARTEX_WORKER_IMAGE"], "sha256:local")
                     else:
                         prepare.assert_not_called()
@@ -850,6 +861,14 @@ class Adapters(unittest.TestCase):
                     client.pause(tid)
                     self.assertEqual(len([r for r in service.requests if r[1].endswith("/control")]), before)
                     self.assertEqual(client.health()["version"], service.data["health"]["version"])
+
+    def test_only_explicit_native_verification_marks_an_engine_confirmation(self):
+        data = fixture("artex")
+        for status in ("verified", "unverified", "false_positive", None):
+            finding = dict(data["findings"][0], verification_status=status)
+            row = api.normalized("artex", "7", "19", finding, data["detail"], data["traffic"])
+            self.assertEqual(row.get("engine_confirmed", False), status == "verified")
+            contract.checked_publication(row, "live-engine.schema.json", "observation")
 
     def test_artex_refs_resolve_the_original_exchange_and_exclude_payloads(self):
         data = fixture("artex")
