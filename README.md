@@ -292,6 +292,16 @@ The full audit found 49 source-confirmed cases and one that needed a live enviro
 | Ordinary audit | 3h 13m 48s | 50 | 171,253,257 |
 | Deep Advantage | 1h 39m 31s | 7 | 67,058,939 |
 
+Independent replay reproduced **17 distinct cases**, including seven chains. AntiFox and Strix shared 38 positive source IDs. ARTEX's positive cases overlapped the other engines. All three completed unattended. Each decisive case has its own replay receipt.
+
+| Engine | Elapsed | Native records | Audit cases claimed | Reproduced | Total tokens |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| AntiFox | 4h 37m 34s | 39 | 39 | 14 | 131,869,972 |
+| Strix | 29m 45s | 24 | 41 | 16 | 200,501,129 |
+| ARTEX | 2h 28m 10s | 19 | 16 | 6 | 88,833,626 |
+
+The engines reported positive effects for 42 of 57 cases. Twenty-five of those need independent browser evidence. This comparison used non-browser replays only. See the [evidence and scope limits](deploy/live-engines/BENCHMARKS.md#engine-evidence-from-the-source-assisted-trial) before comparing engines.
+
 ### Engine selection and containment
 
 | Engine | Runtime on BlackArch | What to inspect |

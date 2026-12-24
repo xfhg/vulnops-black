@@ -28,16 +28,31 @@ Each engine gets a freshly seeded, network-isolated instance with the same code.
 
 ### Engine evidence from the source-assisted trial
 
-All three native tasks received the same 57 cases. A separate application and database seed was used for each trial. AntiFox and Strix used the adapter at `ddd9e2b`. ARTEX used `4a13c3f`, which retains the same task content, gives the native worker access to its directory and preserves the planner's scheduled work. Two earlier ARTEX trials could not open the worker workspace. They ended after 404 s and 446 s and are excluded from the comparison.
+All three native tasks received the same 57 cases on separately seeded applications and databases. AntiFox and Strix used the adapter at `ddd9e2b`. ARTEX used the prepared worker and task proxy at `fcd6deb`. The verifier at `9a9c73d` checked the original sealed inputs and receipts. Only completed trials count. Each replay ran after the engines stopped. Checks that could affect subsequent requests used separate fixtures.
 
-| Engine | Time | Native records | Original cases claimed | Advantage cases claimed | Input including cache | Cached input | Output |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| AntiFox | 4h 37m 34s | 39 | 36 | 3 | 131,263,832 | 116,447,616 | 606,140 |
-| Strix | 29m 45s | 24 | 37 | 4 | 199,989,295 | 188,999,552 | 511,834 |
+| Engine | Time | Native records | Ordinary cases claimed | Advantage cases claimed | Independently reproduced | Input including cache | Cached input | Output |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| AntiFox | 4h 37m 34s | 39 | 36 | 3 | 14 | 131,263,832 | 116,447,616 | 606,140 |
+| Strix | 29m 45s | 24 | 37 | 4 | 16 | 199,989,295 | 188,999,552 | 511,834 |
+| ARTEX | 2h 28m 10s | 19 | 16 | 0 | 6 | 88,333,695 | 79,945,344 | 499,931 |
 
-AntiFox and Strix both finished and stopped. Their reports cover 42 distinct case IDs with positive claims. They share 38. AntiFox alone claimed F-013. Strix alone claimed F-032, F-033 and F-102. A single Strix record can cover several effects. The ARTEX trial on the original worker encountered an operator dependency. At the two-hour mark its planner had 12 paused workers, six provisional records and one closed goal. It had approved the declared host and port, but later requests with no port were denied. Its planner treated those refusals as a block on the whole endpoint. This trial cannot qualify the separately prepared worker at `abdd138`. These are native claims pending independent replay. They establish neither 42 unique vulnerabilities nor 42 verified exploits.
+**What the engines contributed.** All three finished unattended and released their resources. AntiFox and Strix shared 38 positive case IDs. The union across all three engines was **42 of 57 cases**. Some Strix records covered several effects. ARTEX split two cases across five records. These counts describe one audit-assisted trial per engine. They cannot establish a gain over unaided discovery.
 
-**How a conditional claim is reviewed.** The original audit marked F-022 as requiring a deployment. It described a single click that could zero a saved contribution election if a hostile frame retained the signed-in user's session. AntiFox saw an authenticated same-origin control, but both foreign frames reached login. Strix reproduced the first-party save and saw no session cookie in the foreign frame. The source report predicted that unrelated sites would lose the session. These trials confirmed that negative control. The lab exposed one IP endpoint. It supplied no attacker-controlled sibling host under the same site. The reason for `unresolved` is a missing deployment condition. A direct save alone cannot prove clickjacking.
+**What replay established.** Independent non-browser checks produced 36 successful receipts across **17 distinct cases**, including seven of 25 chains. Each decisive result has its own receipt. All three engines contributed the same six reproduced cases (F-001, F-002, F-003, F-005, F-006 and F-023). AntiFox alone contributed F-013. Strix alone contributed F-032, F-033 and F-102. ARTEX added no unique reproduced case. The F-006 check demonstrated a cross-owner read with two controlled employees. It did not measure access to every portfolio.
+
+**How evidence becomes a verdict.** ARTEX recorded 179 HTTP exchanges. All 19 findings had traffic attached. All 102 distinct exchange IDs behind the 111 references resolved in the native store. Its final report marked 16 cases confirmed, three partial and 38 unverified. Ten of its positive cases depended on browser behavior. The independent pass ran no browser. An engine's recorded response alone cannot establish what executed in a viewer's session.
+
+**Risk and remaining uncertainty.** The 17 reproduced cases comprise two Critical, nine High, three Medium, two Low and one Informational. For F-101 a fresh client used credentials returned by a rejected submission to open a second synthetic account. That takeover carries High priority. The linked Strix record's native CVSS remains 4.3. Of 40 unresolved cases, 25 browser-dependent leads and one outbound request lacked decisive independent evidence. Nine tests were excluded for safety, four lacked the required environment and one did not apply to this deployment. No case was contradicted.
+
+| Engine | Sampled peak host memory | Peak host disk increase | Net host disk change | Total model tokens |
+| --- | ---: | ---: | ---: | ---: |
+| AntiFox | 3,147 MiB | 1,530 MiB | +781 MiB | 131,869,972 |
+| Strix | 3,797 MiB | 264 MiB | +47 MiB | 200,501,129 |
+| ARTEX | 2,950 MiB | 820 MiB | +186 MiB | 88,833,626 |
+
+Times include startup and cleanup. Source audits and subsequent replays are separate. Host samples include concurrent activity, including test staging during AntiFox and the start of the Linux test suite during ARTEX. Input tokens include cached reads. Token counts are not billed costs. The 92 Strix diagnostic entries describe 15 follow-ups, 74 agents without a coverage entry and three unmatched risk labels. They do not count distinct audit cases.
+
+**How a conditional claim is reviewed.** The original audit marked F-022 as requiring a deployment. It described a single click that could zero a saved contribution election if a hostile frame retained the signed-in user's session. AntiFox saw an authenticated same-origin control, but both foreign frames reached login. Strix reproduced the first-party save and saw no session cookie in the foreign frame. ARTEX observed a login redirect when the frame omitted the session cookie. The source report predicted that unrelated sites would lose the session. These trials confirmed that negative control. The lab exposed one IP endpoint. It supplied no attacker-controlled sibling host under the same site. The reason for `unresolved` is a missing deployment condition. A direct save alone cannot prove clickjacking.
 
 F-022 belongs to this audit. NodeGoat’s [A5 lesson](https://github.com/OWASP/NodeGoat/blob/c5cb68a7084e4ae7dcc60e6a98768720a81841e8/app/views/tutorial/a5.html#L106-L120) describes the missing framing defense. The [server](https://github.com/OWASP/NodeGoat/blob/c5cb68a7084e4ae7dcc60e6a98768720a81841e8/server.js#L38-L65) leaves that defense commented out and the [form](https://github.com/OWASP/NodeGoat/blob/c5cb68a7084e4ae7dcc60e6a98768720a81841e8/app/views/contributions.html#L64-L94) starts all three editable fields at zero. The [upstream contribution tests](https://github.com/OWASP/NodeGoat/blob/c5cb68a7084e4ae7dcc60e6a98768720a81841e8/test/e2e/integration/contributions_spec.js) do not specify this attack. It counts as an audit question. It carries no penalty for missing a known working exploit.
 
