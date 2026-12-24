@@ -333,6 +333,12 @@ The receipt binds the input, scope, helper bytes, response URLs, exit status
 and outcome. A failed replay proves nothing. Separate effects need separate
 receipts. Unreviewed engine observations stay unresolved.
 
+Read the risk table alongside the evidence. Each assessment links to the
+independent replay for the effect. Check the original actor, the authority
+gained and the final consequence. An account takeover or unauthorized
+privileged operation has a minimum priority of High. A source chain needs
+an end-to-end replay, even when its components have separate proofs.
+
 Use a scoped browser replay with a fresh session and a control only when
 the claim depends on rendered behavior. Publication never starts a browser.
 

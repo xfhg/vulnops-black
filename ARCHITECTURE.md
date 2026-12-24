@@ -244,6 +244,13 @@ control that refutes the claim yields `contradicted`. Missing access, timeouts
 and inconclusive evidence leave the result `unresolved`. Publication never
 launches a browser. A scoped helper can test rendered behavior explicitly.
 
+The [risk assessment](scripts/live_risk.py) runs after receipt validation.
+It binds the reviewer's effect and reason to one successful replay of the
+same result. Chain assessments retain source links and require end-to-end
+evidence. The reviewer determines what the replay demonstrates. The publisher
+checks receipt identity and scope and applies the critical-service priority
+floor. It does not interpret prose or recalculate the engine's CVSS score.
+
 The [publisher](scripts/live_bundle.py) stages sanitized evidence under the
 audit operator's identity and renames the completed directory into
 `scans/<app>/live-verifications/<run>/` or `scans/<app>/live-assessments/<run>/`.

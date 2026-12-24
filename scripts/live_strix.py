@@ -24,6 +24,16 @@ UID = 50491
 ACTIVE = "strix-active.json"
 
 
+def native_coverage(row):
+    """Keep ledger diagnostics separate from the independent case inventory."""
+    counts = dict(needs_follow_up=0, agent_recorded_no_coverage=0, unrecorded_risk_class=0, other=0)
+    for gap in row.get("gaps", []):
+        kind = gap.get("kind") if isinstance(gap, dict) else None
+        counts[kind if isinstance(kind, str) and kind in counts else "other"] += 1
+    counts["other"] += max(0, int(row["summary"]["gaps"]) - sum(counts.values()))
+    return counts
+
+
 def installed(state, pin):
     path = state / "strix.tar.gz"
     if not path.is_file() or path.is_symlink():
@@ -223,8 +233,7 @@ class Strix:
             if not row["completeness"]["complete"]:
                 self.limitations.append("Strix reported an incomplete native scan.")
                 return {"status": "failed"}
-            if row["summary"]["gaps"]:
-                self.limitations.append(f"Strix recorded {int(row['summary']['gaps'])} native coverage gaps.")
+            self.native_coverage = native_coverage(row)
         else:
             self.limitations.append("Strix did not publish native coverage metadata.")
         return {"status": "completed"}
@@ -265,7 +274,7 @@ class Strix:
 
         address = urljoin(field("target"), field("endpoint"))
         row = {"name": field("title"), "summary": field("description"),
-               "severity": field("severity"), "enr_target": address}
+               "severity": field("severity"), "cvss": native.get("cvss"), "enr_target": address}
         detail = {"report": field("technical_analysis"), "reproduction": {"steps": [
             {"request": field("method"), "expected": field("impact"), "proves": field("poc_description")}]}}
         record = normalized("strix", task_id, fid, row, detail, [])

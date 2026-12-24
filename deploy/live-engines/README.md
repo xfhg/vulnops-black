@@ -276,11 +276,29 @@ Read the operator's `report.md` and `results.json` first. Verification publicati
 | `engine-runs.json` | Which model, image, task and deadline applied? Did collection and cleanup finish? |
 | `observations.json` and `engine-reviews.json` | What did each engine report? Which claims have proof? |
 | `replays/` and verification's `case-replays.json` | Which independent helper and result support the decision for each case? |
-| `metrics.json` | What did the run consume and how many results, duplicates and failed reproductions were recorded? |
+| `metrics.json` | What did the run consume? Which cases or blind findings were reproduced, contradicted or unresolved? Which replay supports each risk assessment? |
 | Discovery's `coverage.json` | Which effects were demonstrated before guidance, tested afterward, blocked, excluded or untested? |
 | Discovery's `source-review-leads.json` | Which leads should the next source audit check against current code? |
 
 The operator or controller must independently replay decisive evidence. A native success is insufficient. Verify the starting access, control, endpoint and measured effect. Record a browser result only when the claim requires a rendered effect and a scoped session can reproduce it. A missing inventory or inconclusive test stays visible. Never treat it as a clean assessment.
+
+### Reading the risk table
+
+`outcome_counts` counts distinct supplied cases in verification and blind
+findings in discovery. Grouped cases count individually. The existing
+`accepted_findings` metric counts reproduced results. `native_coverage`
+shows engine record counts and any available diagnostics. Strix distinguishes
+follow-up entries, agents without coverage entries and unmatched risk labels.
+A missing diagnostic breakdown means unknown. Never add those counts to
+unresolved cases. Discovery keeps its separate scenario inventory.
+
+`risk_assessments` preserves source severity and the engine's own rating
+and numeric CVSS when available. The [reviewer](../../.omp/main/vulnops-live-engines.md#impact-review-for-verification-and-discovery)
+assesses the actual consequence for a critical service. Unauthorized privileged
+access and any takeover have a minimum VulnOps priority of High. Critical
+remains Critical. Each assessed chain cites one replay of its final effect.
+Historical results without an assessment require review. No operator
+configuration or new engine prompt is required.
 
 ## Operational qualification
 

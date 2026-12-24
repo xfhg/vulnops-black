@@ -106,6 +106,17 @@
           "type": "integer",
           "minimum": 0
         },
+        "native_coverage": {
+          "type": "object",
+          "required": ["needs_follow_up", "agent_recorded_no_coverage", "unrecorded_risk_class", "other"],
+          "additionalProperties": false,
+          "properties": {
+            "needs_follow_up": {"type": "integer", "minimum": 0},
+            "agent_recorded_no_coverage": {"type": "integer", "minimum": 0},
+            "unrecorded_risk_class": {"type": "integer", "minimum": 0},
+            "other": {"type": "integer", "minimum": 0}
+          }
+        },
         "observations_sha256": {
           "$ref": "#/$defs/hash"
         },
@@ -170,6 +181,7 @@
           "type": "string",
           "minLength": 1
         },
+        "cvss": {"type": "number", "minimum": 0, "maximum": 10},
         "severity": {
           "enum": [
             "critical",
@@ -298,6 +310,18 @@
         }
       }
     },
+    "assessment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["effect", "severity", "reason", "replay", "chain"],
+      "properties": {
+        "effect": {"enum": ["privileged_access", "takeover", "other"]},
+        "severity": {"enum": ["critical", "high", "medium", "low", "info"]},
+        "reason": {"type": "string", "minLength": 1},
+        "replay": {"type": "string", "pattern": "^RP-[0-9a-f]{16}$"},
+        "chain": {"type": "boolean"}
+      }
+    },
     "discovery": {
       "type": "object",
       "additionalProperties": false,
@@ -325,6 +349,7 @@
         "observations": {
           "$ref": "#/$defs/strings"
         },
+        "assessment": {"$ref": "#/$defs/assessment"},
         "title": {
           "type": "string",
           "minLength": 1

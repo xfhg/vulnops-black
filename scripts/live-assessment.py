@@ -101,7 +101,7 @@ def finish(root, run, bundle, *, host=None, cancelled=lambda: False):
     helpers = set()
     for row in results:
         helpers.update(row["scripts"])
-        lines += ["", "## " + prose(row["id"] + " — " + row["title"]), "", "Outcome: " + row["outcome"] + ". Severity: " + row["severity"] + ".", "",
+        lines += ["", "## " + prose(row["id"] + " — " + row["title"]), "", "Outcome: " + row["outcome"] + ". Initial severity: " + row["severity"] + ".", "",
                   "Starting access: " + prose(row["attacker_access"]), "", "Crossed boundary: " + prose(row["crossed_boundary"]), "",
                   "Attack path: " + prose(row["attack_path"]), "", "Observation: " + prose(row["observation"]), "", "Impact: " + prose(row["impact"])]
         lines += ["- Response: " + prose(url) for url in row["response_urls"]]
@@ -115,7 +115,7 @@ def finish(root, run, bundle, *, host=None, cancelled=lambda: False):
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(content)
             dest.chmod(path.stat().st_mode & 0o777)
-        stage_sidecars(staged, data, bundle, results)
+        lines.extend(stage_sidecars(staged, data, bundle, results, prose))
         atomic_json(staged / "coverage.json", coverage)
         result = {"schema_version": "2.0", "execution_kind": "live-assessment", "publication_status": "complete", "application": data["application"],
                   "run": run, "engine": data["engine"], "scope_sha256": data["scope"]["sha256"], "findings": results,

@@ -1136,6 +1136,44 @@ class Supervisor(unittest.TestCase):
 
 
 class ReplayPublication(unittest.TestCase):
+    def test_chain_risk_and_case_counts_are_independent_of_engine_and_title(self):
+        from live_risk import reporting, service_risk
+        self.assertEqual(service_risk("critical", "takeover"), "critical")
+        self.assertEqual(service_risk("low", "other"), "low")
+        for engine in ("artex", "antifox", "strix"):
+            with self.subTest(engine=engine), tempfile.TemporaryDirectory() as temp:
+                data = make_data(temp, engine=engine)
+                key, rid = "advantage:route", "RP-" + "7" * 16
+                data.update(mode="verify", cases=[dict(id=key, severity="critical", finding_kind="chain",
+                                                       baseline_ids=["role", "state"])])
+                work = Path(data["workspace"])
+                script, url = "helpers/control.py", "https://192.0.2.10/api"
+                (work / "helpers").mkdir()
+                (work / script).write_bytes(b"fixture")
+                tid, fid = (("20260101T000000Z-" + "0" * 12, "vuln-0001") if engine == "strix" else ("1", "2"))
+                obs = api.normalized(engine, tid, fid, {"name": "Unrelated label", "severity": "low", "cvss": 3.1}, {}, [])
+                contract.checked_publication(obs, "live-engine.schema.json", "observation")
+                put(work / "engine-reviews.json", [dict(observation_id=obs["id"], cases=[key],
+                                                        outcome="reproduced", replays=[rid])])
+                records = dict(observations=[obs], receipts=[dict(engine=engine, observation_count=1)],
+                               replays={rid: dict(script=script, script_sha256=hashlib.sha256(b"fixture").hexdigest(),
+                                   exit_code=0, limitation="", result=dict(outcome="reproduced", response_urls=[url]))})
+                impact = dict(effect="takeover", severity="medium", reason="Control passed to the second actor.",
+                              replay=rid, chain=True)
+                row = dict(cases=[key], outcome="reproduced", replays=[rid], response_urls=[url],
+                           scripts=[script], assessment=impact)
+                bundle.verify_reviews(data, [row], records)
+                risk, = reporting(data, records, [row])["risk_assessments"]
+                self.assertEqual((risk["service_risk"], risk["baseline_ids"]), ("high", ["role", "state"]))
+                self.assertEqual((risk["native"][0]["cvss"], risk["native"][0]["severity"]), (3.1, "low"))
+                self.assertEqual(risk["source_severity"], "critical")
+                for change in (dict(replay="RP-" + "8"*16), dict(chain=False), dict(reason=" "),
+                               dict(effect="unknown"), dict(severity="emergency")):
+                    with self.assertRaises(ValueError):
+                        bundle.verify_reviews(data, [dict(row, assessment={**impact, **change})], records)
+                with self.assertRaisesRegex(ValueError, "independent replay"):
+                    bundle.verify_reviews(data, [dict(row, outcome="unresolved")], records)
+
     def test_workspace_mirrors_never_follow_links(self):
         with tempfile.TemporaryDirectory() as temp:
             data = make_data(temp)
@@ -1180,6 +1218,9 @@ class ReplayPublication(unittest.TestCase):
             put(work / "operator-metrics.json", {"material_findings_missed_by_direct": ["audit:F-001"]})
             metrics = bundle.metrics(data, records, results)
             self.assertEqual((metrics["accepted_findings"], metrics["duplicate_observations"]), (2, 1))
+            summary = bundle.reporting({**data, "mode": "verify"}, {**records, "reviews": []}, results)
+            self.assertEqual(summary["outcome_counts"]["reproduced"], 3)
+            self.assertTrue(all(r["service_risk"] is None for r in summary["risk_assessments"]))
 
     def test_scoped_verification_requires_replay_without_engine_findings(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -1229,6 +1270,8 @@ class ReplayPublication(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "executed bytes"):
                 bundle.discovery_reviews(data, [row], records)
             helper.write_bytes(original)
+            row["assessment"] = {"effect": "privileged_access", "severity": "medium", "chain": False,
+                                 "reason": "The caller read a restricted fixture.", "replay": rp["id"]}
             put(workspace / "results.json", [row])
             service.task["name"] = "vulnops-" + data["run"] + "-antifox"
             native = service.client(); native.authenticate()
@@ -1242,6 +1285,11 @@ class ReplayPublication(unittest.TestCase):
             coverage = json.loads(result.with_name("coverage.json").read_text())
             self.assertTrue(coverage["incomplete"])
             self.assertIn("coverage.json", result.read_text())
+            risk = json.loads(result.with_name("metrics.json").read_text())
+            self.assertEqual(risk["risk_assessments"][0]["service_risk"], "high")
+            self.assertEqual(len(risk["risk_assessments"][0]["native"]), 2)
+            self.assertEqual(risk["outcome_counts"]["total"], 1)
+            self.assertIn("Critical-service risk".lower(), result.read_text().lower())
             published = json.loads(result.with_name("results.json").read_text())
             self.assertEqual(published["attachments"], [])
             self.assertFalse(list(result.parent.rglob("*.docx")))

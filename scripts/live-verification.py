@@ -277,6 +277,8 @@ def finish(root, run, *, bundle=None, host=None, cancelled=lambda: False):
         explicit_endpoints = "endpoints" in row
         row.setdefault("endpoints", [])
         allowed = {"cases", "endpoints", "response_urls", "attack_path", "observation", "outcome", "scripts"}
+        if data.get("scope") and "assessment" in row:
+            allowed.add("assessment")
         if data.get("scope") and "replays" in row:
             from live_bundle import list_of_ids
             list_of_ids(row["replays"], "replays")
@@ -348,7 +350,7 @@ def finish(root, run, *, bundle=None, host=None, cancelled=lambda: False):
                                             "results": results, "limitations": data["limitations"]})
         if bundle is not None:
             from live_bundle import stage_sidecars
-            stage_sidecars(staged, data, bundle, results)
+            lines.extend(stage_sidecars(staged, data, bundle, results, prose))
             lines.extend(["", "Engine evidence: [receipts](engine-runs.json), [observations](observations.json), [reviews](engine-reviews.json), [case replays](case-replays.json), [metrics](metrics.json)."])
             lines.extend(["", *map(prose, data["limitations"])])
         (staged / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")

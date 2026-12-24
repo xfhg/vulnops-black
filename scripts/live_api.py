@@ -342,7 +342,10 @@ def normalized(engine, task_id, finding_id, row, detail, traffic):
             raise ValueError("invalid Strix finding identity")
     else:
         task_id, finding_id = identifier(task_id), identifier(finding_id)
-    return {"id": f"{engine}:{task_id}:{finding_id}", "engine": engine,
+    # Keep a vendor score distinct from the critical-service risk assessment.
+    score = row.get("cvss", row.get("cvss_score", native_finding.get("cvss")))
+    cvss = {"cvss": float(score)} if re.fullmatch(r"(?:[0-9](?:\.[0-9])?|10(?:\.0)?)", str(score)) else {}
+    return {**cvss, "id": f"{engine}:{task_id}:{finding_id}", "engine": engine,
             "task_id": str(task_id), "finding_id": str(finding_id), "title": safe_text(row.get("enr_name") or row.get("name") or claim),
             "claim": safe_text(claim), "severity": row.get("severity") if row.get("severity") in {"critical", "high", "medium", "low", "info"} else "info",
             "urls": list(dict.fromkeys(urls)), "reproduction": {"entry_point": safe_text(repro.get("entry_point", "")),

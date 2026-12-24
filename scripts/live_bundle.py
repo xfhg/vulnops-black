@@ -15,6 +15,7 @@ from advantage_contract import inside
 from live_contract import atomic_json, checked_json, checked_publication, digest, operator_files, public_url, safe_text, url_allowed
 from live_host import STATE
 from live_replay import helper_bytes
+from live_risk import check_assessment, reporting, report_lines
 from live_supervisor import private_records
 
 
@@ -93,6 +94,7 @@ def verify_reviews(data, results, bundle):
             if len(ids) > 1:
                 raise ValueError("ambiguous case evidence: specify the exact replay IDs")
         decisive = check_replays(data, bundle, ids, row["outcome"], row["scripts"], row["response_urls"])
+        check_assessment(data, row, decisive, bundle["replays"])
         if used.intersection(ids):
             raise ValueError("a replay cannot prove separate results, group cases sharing the same effect")
         if row["outcome"] != "unresolved" and (decisive != ids or any(
@@ -149,7 +151,8 @@ def discovery_reviews(data, results, bundle):
             raise ValueError("discovery has duplicate, missing, or unknown engine observations")
         seen.update(ids)
         row["response_urls"] = list(dict.fromkeys(public_url(url) for url in row["response_urls"]))
-        check_replays(data, bundle, row["replays"], row["outcome"], row["scripts"], row["response_urls"])
+        decisive = check_replays(data, bundle, row["replays"], row["outcome"], row["scripts"], row["response_urls"])
+        check_assessment(data, row, decisive, bundle["replays"])
         if used.intersection(row["replays"]):
             raise ValueError("a replay cannot prove separate findings, group observations sharing the same effect")
         used.update(row["replays"])
@@ -259,7 +262,7 @@ def metrics(data, bundle, results):
             **operator, "pilot_result": "success" if reduced or operator["material_findings_missed_by_direct"] else "not_met" if assessed else "pending"}
 
 
-def stage_sidecars(staged, data, bundle, results):
+def stage_sidecars(staged, data, bundle, results, prose):
     for row in bundle["reviews"]:
         checked_publication(row, "live-engine.schema.json", "review")
     atomic_json(staged / "scope.json", data["scope"])
@@ -275,4 +278,6 @@ def stage_sidecars(staged, data, bundle, results):
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(content)
     atomic_json(staged / "attachments.json", [])
-    atomic_json(staged / "metrics.json", metrics(data, bundle, results))
+    review = reporting(data, bundle, results)
+    atomic_json(staged / "metrics.json", {**metrics(data, bundle, results), **review})
+    return report_lines(review, prose)

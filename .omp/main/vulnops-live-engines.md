@@ -62,6 +62,29 @@ leads and must remain relative to the application source root.
 Use unique public response URLs. For blind browser findings use the structured
 browser observation below in the independent replay.
 
+## Impact review for verification and discovery
+
+For each reproduced result include an `assessment` object in that result.
+Assess the demonstrated consequence independently of engine severity.
+Set `severity` to critical, high, medium, low or info. Set `effect` to
+`privileged_access` for unauthorized use of privileged functions or authority,
+`takeover` for control of another identity, session, service, server or other
+resource, and `other` otherwise. Include a short `reason` with the starting
+access, observed change of authority, possible consequences for service users
+and limits of the proof. Set `replay` to the supporting receipt ID.
+
+Set `chain` to true only when this replay demonstrates the complete path
+through the final effect. Review linked source and Advantage evidence when
+available. Separate component tests cannot prove a chain. Otherwise set
+`chain` to false for individual findings. Keep unproven chains unresolved
+and omit assessments on unresolved or contradicted results.
+
+The publisher assigns at least High priority to unauthorized privileged
+access or takeover. Preserve Critical when warranted. A deliberately small
+sample does not establish a technical limit. Do not infer access from
+vulnerability names, severity labels or the number of records tested.
+Never expand scope or induce an outage to assess business impact.
+
 ## Second pass for discovery only
 
 Finish blind discovery first, including its independent replays. Leave its

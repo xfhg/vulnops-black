@@ -306,6 +306,12 @@ The supervisor verifies the audit gateway and issues temporary access to the cho
 
 [Prepare the host](deploy/live-engines/README.md#host-preparation) · [Verification workflow](WORKFLOWS.md#live-verification-after-publication) · [Trust boundaries](ARCHITECTURE.md#live-verification-and-discovery) · [Image pins](deploy/live-engines/images.lock.json)
 
+**Critical-service risk.** ARTEX, AntiFox and Strix keep their native severity
+and CVSS scores. VulnOps assigns at least **High** priority to reproduced
+unauthorized privileged access or takeover of an account, session, server or
+other resource. A chain needs a replay of its final effect. Reports distinguish
+case outcomes from engine diagnostics such as missing coverage entries.
+
 ## Live discovery
 
 Use `/scan-live --engine strix` or another engine to explore approved services without supplying source findings. The operator can start with endpoints alone. A later source audit can use the resulting leads.

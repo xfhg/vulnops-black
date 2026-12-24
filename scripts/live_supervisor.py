@@ -375,6 +375,8 @@ def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
                                             if type(value) in {int, float}}
                     except Exception as exc:
                         receipt["limitations"].append("Usage unavailable: " + safe_text(str(exc), 300))
+                if getattr(client, "native_coverage", None) is not None:
+                    receipt["native_coverage"] = client.native_coverage
                 receipt["limitations"].extend(x for x in getattr(client, "limitations", []) if x not in receipt["limitations"])
             try:
                 host.cleanup(engine, client, receipt["task_id"])
