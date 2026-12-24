@@ -68,11 +68,36 @@ The same 57-case input was prepared in a separate scoped direct run. The reviewe
 | Browser runtime | 143.14 seconds of active checks, 9m 49s including fixture lifecycle |
 | Host sample | 2,884 MiB peak in use, largest within-case increase 548 MiB, disk change +4 MiB |
 
-Six browser chains reached the server-side evaluator, demonstrated with a unique response header on rejected input. This proves execution in the service. It does not establish access to the operating system. Eight cases required an eligible session cookie and a different origin on the same site. The browser served the controlled form in memory and sent network traffic only to the scoped application. An unrelated site may lose the session. These cases do not establish that an attacker controls a suitable origin on another deployment.
+Six browser chains reached the server-side evaluator, demonstrated with a unique response header on rejected input. This proves execution in the service. It does not establish access to the operating system. Eight follow-up checks used a separate origin on the same site with an eligible session cookie. This describes the tested setup. It does not establish a necessary condition on other deployments. The browser served the controlled form in memory and sent network traffic only to the scoped application. An unrelated site may lose the session. These cases do not establish that an attacker controls a suitable origin on another deployment.
 
 AntiFox and Strix each supplied leads for 25 of the tested IDs. ARTEX supplied leads for ten. The same browser effect counts once across engines. The original engine publications retain their own receipts and scores. The remaining 15 source cases lacked a positive engine lead. The selection of promising cases prevents inferring a general success rate.
 
 Browser run `20261224T133949Z-7bb007870e60` used Chromium 158.0.8127.88 and Playwright 1.65.2. The SHA-256 of the prepared cases, endpoints and scope was `7eccb4df5653d96dc644ffd2adc010be650aa4a3a5f29cc806c4c083d500e25a`. This includes the full local evidence, so it differs from the native assignment digest.
+
+### Matched direct verification on NodeGoat
+
+The direct verifier worked in a fresh session with prior live workspaces and reports hidden. It used the linked source audit, the same 57 prepared cases, the authorized target, GPT-6.3 Astra persistent and its own helpers. The endpoint, compiled scope and case digest matched all three assisted runs. The application and database started from the same seed. No autonomous engine ran in this trial.
+
+| Measure | Direct verification |
+| --- | ---: |
+| Reproduced source cases | 45 of 57 |
+| Reproduced chains | 19 of 25 |
+| Contradicted cases | 0 |
+| Unresolved cases | 12 |
+| Cases with at least one linked independent attempt | 48 |
+| Elapsed time including setup and cleanup | 21m 41s |
+| Uncached input / cached reads / output | 120,215 / 9,221,632 / 43,633 |
+| Total reported tokens including cache | 9,385,480 |
+
+The verifier made 50 attempts. It linked 49 receipts to final decisions. One initial inconclusive check for F-010 was superseded. The accepted proof established reuse of the controlled account's stored credentials under the assumed read access. It did not establish independent database exposure. F-007 retained two inconclusive checks.
+
+**What did autonomous investigation add?** By source ID, the direct run reproduced all 42 independently supported leads from the combined engine and browser work. It also demonstrated a concurrent signup collision (F-011), a saved election that blocked the normal correction control (F-103), and account-name disclosure through different login failures (F-109). No additional source ID required an autonomous engine in this trial. The browser follow-up established the F-029 effect during an administrator login. Direct verification established the same underlying effect for another ordinary directory reader. Only the former tested that privileged context.
+
+**What remains open?** Six cases lacked required conditions, four would have breached safety restrictions, one was inapplicable and the outbound request in F-007 remained inconclusive. The independent column records three attempted but inconclusive cases and nine unavailable ones. The counts describe different questions. F-015 and F-022 had recorded control attempts even though their dispositions describe the deployment and its limits.
+
+**Interpretation.** Direct and browser reviewers assigned different priorities to 13 of the 25 common cases, including High versus Critical for the same six service-evaluation chains. Preserve both judgments. Compare actual effects and source severity. The direct verifier could inspect detailed audit evidence. Autonomous engines received the compact task. The engine times exclude later replay and review, while direct time includes its own proof and publication. This one application does not establish which approach is best for blind discovery.
+
+Direct run `20261224T135350Z-bccbba248cbf` used 50 archived helper executions. The SHA-256 of the full private receipt set was `1e666b6852a190f501a2840989f8fa8c72ada03212bfe78d26a3ef206fddf2b4`.
 
 ## How to interpret the results
 

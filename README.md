@@ -304,6 +304,13 @@ The initial non-browser replay reproduced **17 distinct cases**, including seven
 
 The engines reported positive effects for 42 of 57 cases. A separate browser follow-up reproduced the other 25 leads in fresh sessions. The combined evidence covers **42 distinct cases and 18 chains**. Each new receipt belongs to the follow-up, so it leaves the per-engine scores above intact. See the [evidence and scope limits](deploy/live-engines/BENCHMARKS.md#engine-evidence-from-the-source-assisted-trial) before comparing engines.
 
+The [matched direct run](deploy/live-engines/BENCHMARKS.md#matched-direct-verification-on-nodegoat)
+reproduced **45 of 57** cases in **21m 41s**, including the 42 IDs above and
+three more. No engine added a unique source ID in this trial. The browser
+follow-up also showed execution in an administrator's session for F-029,
+where the direct check used another ordinary reader. These results measure
+one source-assisted comparison. Use separate blind trials to assess discovery.
+
 ### Engine selection and containment
 
 | Engine | Runtime on BlackArch | What to inspect |
