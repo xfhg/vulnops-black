@@ -195,10 +195,15 @@ class Client:
         if self.engine == "artex":
             settings["llm_pool_enabled"] = False
             settings["agent_traffic_binding"] = True
+            settings["global_proxy"] = "http://127.0.0.1:8811"  # recorder -> task-scoped egress
         else:
             settings["global_proxy"] = ""
         self.request("PUT", "/api/settings", settings)
-        if self.engine == "antifox":
+        if self.engine == "artex":
+            active = object_response(self.request("GET", "/api/settings"), "ARTEX recorder")
+            if not all(active.get(key) is True for key in ("traffic_capture", "agent_traffic_binding", "global_proxy_set")):
+                raise APIError("ARTEX traffic capture, binding or scoped proxy is inactive")
+        else:
             self.request("POST", "/api/llm/pool", {"enabled": False})
         profiles = object_response(self.request("GET", "/api/llm/profiles"), "LLM profiles").get("profiles", [])
         if not isinstance(profiles, list) or not all(isinstance(p, dict) for p in profiles):
@@ -301,18 +306,30 @@ def normalized(engine, task_id, finding_id, row, detail, traffic):
     for entry in bindings if isinstance(bindings, list) else []:
         if not isinstance(entry, dict):
             continue
-        snap = entry.get("snapshot") or entry
+        snap = entry.get("snapshot") if engine == "artex" else entry.get("snapshot") or entry
         if not isinstance(snap, dict):
             continue
+        role = entry.get("role", "supporting")
+        if engine == "artex":
+            # Only the source ID resolves in /api/traffic/exchange. The binding
+            # and snapshot IDs address different records in ARTEX 0.7.1.
+            ref = snap.get("source_traffic_id")
+            # Match ARTEX validArtexExchangeID, including imported HAR IDs.
+            if (not isinstance(ref, str) or not re.fullmatch(r"[a-zA-Z0-9._:-]{1,128}", ref)
+                    or str(entry.get("finding_id")) != str(finding_id)
+                    or role not in ("baseline", "proof", "verification", "supporting")
+                    or not isinstance(snap.get("id"), str) or not snap["id"]
+                    or entry.get("snapshot_id") != snap["id"]):
+                continue
+        else:
+            ref = entry.get("id", snap.get("id", snap.get("exchange_id", "")))
         raw_url = snap.get("url") or snap.get("request_url")
         try:
             if raw_url:
                 urls.append(public_url(raw_url))
         except ValueError:
             pass
-        evidence.append({"id": safe_text(entry.get("id", snap.get("id", snap.get("exchange_id", "")))),
-                         "role": safe_text(entry.get("role", "supporting")),
-                         "sha256": digest(entry)})
+        evidence.append({"id": safe_text(ref), "role": safe_text(role), "sha256": digest(entry)})
     for raw_url in [row.get("enr_target"), repro.get("entry_point")]:
         try:
             if raw_url:

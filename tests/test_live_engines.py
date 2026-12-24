@@ -139,6 +139,8 @@ class RESTFixture:
         if self.engine == "artex" and path == "/api/tools/ask_operator" and method == "PUT":
             self.data["handoff"].update(body)
             return 200, {"ok": True}
+        if path == "/api/settings" and method == "GET":
+            return 200, {"global_proxy_set": True, "traffic_capture": True, "agent_traffic_binding": True}
         if path == "/api/settings" or path in {"/api/llm/pool", "/api/llm/profiles/active"}:
             return 200, {"ok": True}
         if path == "/api/llm/profiles":
@@ -288,6 +290,8 @@ class FakeHost:
         self.events.append((engine, "start"))
         self.running.add(engine)
         return self.clients[engine]
+    def record_traffic(self, task_id):
+        self.events.append(("artex", "recorder"))
     def client(self, engine):
         return self.clients[engine]
     def is_running(self, engine):
@@ -655,14 +659,15 @@ class Adapters(unittest.TestCase):
 
     def test_worker_cache_tracks_both_inputs_and_never_builds_at_runtime(self):
         pins = contract.locks()
-        original = host_module.worker_image(pins)
-        for key in ("artex", "artex-worker"):
-            with patch.dict(pins[key], image="changed"):
-                self.assertNotEqual(original, host_module.worker_image(pins))
-        with patch.object(host_module, "command", return_value=Mock(returncode=1)) as run:
-            with self.assertRaisesRegex(RuntimeError, "missing prepared"):
-                host_module.prepare_worker(pins, offline=True)
-            run.assert_called_once_with(["docker", "image", "inspect", original], check=False)
+        for proxy, base in ((False, "artex"), (True, "artex-egress-proxy")):
+            original = host_module.worker_image(pins, proxy=proxy)
+            for key in (base, "artex-worker"):
+                with patch.dict(pins[key], image="changed"):
+                    self.assertNotEqual(original, host_module.worker_image(pins, proxy=proxy))
+            with patch.object(host_module, "command", return_value=Mock(returncode=1)) as run:
+                with self.assertRaisesRegex(RuntimeError, "missing prepared"):
+                    host_module.prepare_worker(pins, offline=True, proxy=proxy)
+                run.assert_called_once_with(["docker", "image", "inspect", original], check=False)
 
     def test_host_authenticates_before_checking_protected_build_identity(self):
         for engine in contract.PAIR:
@@ -676,7 +681,8 @@ class Adapters(unittest.TestCase):
                      patch.object(host, "client", side_effect=lambda _: service.client()):
                     self.assertEqual(host.start(engine).health()["version"], service.data["health"]["version"])
                     if engine == "artex":
-                        prepare.assert_called_once_with(host.pins, offline=True)
+                        prepare.assert_any_call(host.pins, offline=True)
+                        prepare.assert_any_call(host.pins, offline=True, proxy=True)
                         self.assertEqual(host.environment()["ARTEX_WORKER_IMAGE"], "sha256:local")
                     else:
                         prepare.assert_not_called()
@@ -798,6 +804,17 @@ class Adapters(unittest.TestCase):
                     client.tasks()
                 self.assertEqual([x[1] for x in service.requests], paths)
 
+    def test_artex_requires_active_capture_binding_and_scoped_egress(self):
+        with server("artex") as service:
+            client = service.client()
+            client.authenticate()
+            active = {"traffic_capture": True, "agent_traffic_binding": True, "global_proxy_set": True}
+            for key in active:
+                service.overrides["GET", "/api/settings"] = 200, {**active, key: False}
+                with self.assertRaisesRegex(api.APIError, "traffic capture"):
+                    client.configure({})
+            self.assertNotIn("/api/tasks", [r[1] for r in service.requests])
+
     def test_authentication_creation_and_distinct_controls(self):
         with tempfile.TemporaryDirectory() as temp:
             data = make_data(temp)
@@ -815,6 +832,7 @@ class Adapters(unittest.TestCase):
                                                   "scope": data["scope"], "endpoints": data["endpoints"]})
                     settings = next(row[3] for row in service.requests if row[:2] == ("PUT", "/api/settings"))
                     self.assertTrue(settings["traffic_capture"])
+                    self.assertEqual(settings["global_proxy"], "http://127.0.0.1:8811" if engine == "artex" else "")
                     self.assertEqual(settings.get("agent_traffic_binding", False), engine == "artex")
                     if engine == "artex":
                         self.assertTrue(body["target_gate"])
@@ -833,6 +851,37 @@ class Adapters(unittest.TestCase):
                     self.assertEqual(len([r for r in service.requests if r[1].endswith("/control")]), before)
                     self.assertEqual(client.health()["version"], service.data["health"]["version"])
 
+    def test_artex_refs_resolve_the_original_exchange_and_exclude_payloads(self):
+        data = fixture("artex")
+        binding = data["traffic"]["bindings"][0]
+        binding.update(note="private annotation")
+        binding["snapshot"].update(source_traffic_id="1798075336-0074", req_head="private header", resp_body="private body")
+        row = api.normalized("artex", "7", "19", data["findings"][0], data["detail"], data["traffic"])
+        self.assertEqual(row["traffic_refs"], [{"id": "1798075336-0074", "role": "verification",
+                                                "sha256": contract.digest(binding)}])
+        self.assertEqual(row["urls"], ["https://shop.audit.internal/control"])
+        self.assertNotIn("private", json.dumps(row))
+
+    def test_artex_invalid_bindings_do_not_become_exchange_refs(self):
+        data = fixture("artex")
+        binding = data["traffic"]["bindings"][0]
+        snap = binding["snapshot"]
+        missing = {k: v for k, v in snap.items() if k != "source_traffic_id"}
+        invalid = [{"id": "52"}, {**binding, "snapshot": missing}, {**binding, "snapshot_id": "unrelated"},
+                   {k: v for k, v in binding.items() if k != "finding_id"}, {**binding, "finding_id": "20"},
+                   {**binding, "role": "raw response"}, {k: v for k, v in binding.items() if k != "snapshot_id"},
+                   {**binding, "snapshot_id": "", "snapshot": {**snap, "id": ""}},
+                   {"snapshot": {k: v for k, v in snap.items() if k != "id"}}]
+        for ref in (None, "", " ", 52, {"body": "private"}, "GET / HTTP/1.1", "id\nprivate", "x" * 129):
+            invalid.append({**binding, "snapshot": {**snap, "source_traffic_id": ref}})
+        row = api.normalized("artex", "7", "19", data["findings"][0], data["detail"], {"bindings": invalid})
+        self.assertEqual(row["traffic_refs"], [])
+        self.assertEqual(row["urls"], [])
+        self.assertEqual(row["id"], "artex:7:19")
+        mixed = {"bindings": [*invalid, binding]}
+        row = api.normalized("artex", "7", "19", data["findings"][0], data["detail"], mixed)
+        self.assertEqual([ref["id"] for ref in row["traffic_refs"]], ["fixture-exchange"])
+
     def test_pinned_finding_id_mapping_traffic_and_usage(self):
         for engine, tid, fid in (("artex", "7", "19"), ("antifox", "8", "41")):
             with self.subTest(engine=engine), server(engine) as service:
@@ -841,7 +890,7 @@ class Adapters(unittest.TestCase):
                 rows = client.collect(tid)
                 self.assertEqual([r["id"] for r in rows], [f"{engine}:{tid}:{fid}"])
                 self.assertEqual(rows[0]["urls"], ["https://shop.audit.internal/control"])
-                self.assertTrue(rows[0]["traffic_refs"])
+                self.assertEqual([ref["id"] for ref in rows[0]["traffic_refs"]], ["fixture-exchange"])
                 contract.checked_publication(rows[0], "live-engine.schema.json", "observation")
                 query = next(r[2] for r in service.requests if r[1] == ("/api/exploration/findings/export" if engine == "artex" else "/api/exploration/findings"))
                 self.assertEqual(query.get("task_id" if engine == "artex" else "task"), [tid])
@@ -982,6 +1031,8 @@ class Supervisor(unittest.TestCase):
         self.assertEqual(len(rows), 2)
         events = self.host.events
         self.assertLess(events.index(("firewall", "open")), events.index(("artex", "create")))
+        self.assertLess(events.index(("artex", "create")), events.index(("artex", "recorder")))
+        self.assertLess(events.index(("artex", "recorder")), events.index(("artex", "cleanup")))
         self.assertLess(events.index(("artex", "cleanup")), events.index(("antifox", "start")))
         starts = sum(operation == "start" for _, operation in events)
         self.execute()

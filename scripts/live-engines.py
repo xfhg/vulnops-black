@@ -48,11 +48,12 @@ def doctor(host):
                 images[name]["digest_matches"] = any(ref.endswith("@" + pin["image"].split("@")[1]) for ref in row["RepoDigests"])
             else:
                 images[name]["revision_matches"] = not pin.get("revision") or pin["revision"] == revision
-    try:
-        prepare_worker(host.pins, offline=True)
-        images["artex-worker"]["prepared"] = True
-    except RuntimeError:
-        images["artex-worker"]["prepared"] = False
+    for name in ("artex-worker", "artex-egress-proxy"):
+        try:
+            prepare_worker(host.pins, offline=True, proxy=name == "artex-egress-proxy")
+            images[name]["prepared"] = True
+        except RuntimeError:
+            images[name]["prepared"] = False
     return {"platform": platform.system() + "/" + platform.machine(), "compose": command(["docker", "compose", "version", "--short"]).stdout.strip(),
             "gateway_configured": gateway(host.values, required=False) is not None, "images": images,
             "model_source": "external" if any(host.values.get(k) for k in GATEWAY_KEYS) else "audit",

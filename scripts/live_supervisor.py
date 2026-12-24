@@ -301,11 +301,13 @@ def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
                 client.request_budget = remaining
                 host.firewall(data["scope"], provider=True)
                 remaining()
-                if tasks:
-                    if tasks[0].get("status") not in TERMINAL:
-                        client.control(receipt["task_id"], "resume")
-                else:
+                if not tasks:
                     receipt["task_id"] = client.create(data, profile_id)
+                if not tasks or tasks[0].get("status") not in TERMINAL:
+                    if engine == "artex":
+                        host.record_traffic(receipt["task_id"])
+                    if tasks:
+                        client.control(receipt["task_id"], "resume")
                 receipt["status"] = "running"
             atomic_json(receipt_path, receipt)
             if receipt["status"] == "running":

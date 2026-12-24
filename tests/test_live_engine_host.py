@@ -32,25 +32,48 @@ class LiveEngineHost(unittest.TestCase):
         command(["docker", "run", "--rm", "--pull=never", "--network", "none",
                  "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
                  "-e", "HTTP_PROXY=http://127.0.0.1:3128", worker["Id"], "python", "-B", "-c", """
-import http.client, os, requests, shutil, threading, websocket
+import http.client, os, requests, shutil, socket, threading, urllib.request, websocket
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from playwright.sync_api import sync_playwright
 assert os.geteuid() == 10001 and shutil.which("node") and shutil.which("chromium")
+url = "http://service.invalid:8080/path?q=1"
+seen = []
 class Proxy(BaseHTTPRequestHandler):
+    def do_GET(self):
+        seen.append((self.path, self.headers["Host"]))
+        self.send_response(200 if self.path == url else 403)
+        self.end_headers()
     def do_CONNECT(self):
+        seen.append(("CONNECT", self.path))
         self.send_response(200 if self.path == "service.invalid:8443" else 403)
         self.end_headers()
 with HTTPServer(("127.0.0.1", 3128), Proxy) as server:
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    conn = http.client.HTTPConnection("service.invalid", 8443, timeout=3)
+    conn = http.client.HTTPConnection("service.invalid", 8080, timeout=3)
     conn.connect()
+    conn.request("GET", "/path?q=1")
+    assert conn.getresponse().status == 200
     conn.close()
+    with urllib.request.urlopen(url, timeout=3) as response:
+        assert response.status == 200
+    assert requests.get(url, timeout=3).status_code == 200
+    assert seen == [(url, "service.invalid:8080")] * 3
     try:
-        http.client.HTTPConnection("service.invalid", 8444, timeout=3).connect()
+        conn.request("GET", "http://other.invalid/", headers={"Authorization": "test-only"})
+    except http.client.InvalidURL:
+        pass
+    else:
+        raise AssertionError("Cross-host request accepted")
+    assert len(seen) == 3
+    with socket.create_connection(("service.invalid", 8443), timeout=3):
+        pass
+    try:
+        http.client.HTTPSConnection("service.invalid", 8444, timeout=3).connect()
     except OSError as exc:
         assert "403" in str(exc)
     else:
         raise AssertionError("Proxy refusal ignored")
+    assert seen[-2:] == [("CONNECT", "service.invalid:8443"), ("CONNECT", "service.invalid:8444")]
     server.shutdown()
 """])
 

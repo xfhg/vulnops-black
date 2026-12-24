@@ -194,16 +194,30 @@ The administrator needs Docker, systemd, nftables, Bubblewrap, `nsenter`, `setpr
 Connected installation builds the [worker](artex-worker/Dockerfile) once
 from the locked ARTEX worker and controller. It installs [hash-checked
 Python wheels](artex-worker/requirements.txt) and reuses the controller's
-Chromium. Keep the resulting image in the offline cache. Its name depends
-on the image pins and build inputs. The doctor checks for that exact build.
-Changing those inputs requires a new connected install. Engine startup
-and offline installation never build or download the worker.
+Chromium. It also builds the [recording proxy](artex-worker/proxy.Dockerfile)
+from the locked egress binary and worker base. Cache both local images.
+Their names depend on the image pins and build inputs. The doctor checks
+each build. Changing those inputs requires a new connected install.
+Engine startup and offline installation never build or download them.
 
 Python, Requests, Node and Playwright run inside the task sandbox. The worker
 routes Python standard-library connections and Chromium through the existing
 per-task proxy. A refused tunnel fails without a direct retry. The runner
 still uses a read-only root filesystem, a private network, a single task
 mount and UID 10001. The controller does not start a browser verification pass.
+
+ARTEX records HTTP exchanges through its native recorder before the task
+proxy enforces scope. The [relay](artex-worker/recorder.py) uses the private
+audit mount and loopback. It publishes no new port. The worker receives
+only the public recording certificate. HTTPS capture requires a client
+that trusts that certificate and sends a server name. A numeric HTTPS
+address without SNI can fail certificate validation. Raw sockets and
+SOCKS connections do not constitute recorded HTTP proof.
+
+When ARTEX attaches traffic to a finding, VulnOps checks the snapshot link
+and uses its original exchange ID for lookup. Raw messages stay in private
+engine storage. A recorded request alone does not establish impact.
+Independent replay determines the live verdict.
 
 The [image lock](images.lock.json) pins seven Linux AMD64 images, Compose
 and the [Strix CLI](https://github.com/usestrix/strix/releases/tag/v1.8.1).

@@ -132,10 +132,16 @@ to open task directories. Traffic and transcript directories stay private.
 The writable leaf belongs to a task. The supervisor's state directory stays
 private (0700), and the native file tools enforce their workspace boundary.
 
-The installer prepares a worker from the locked ARTEX images and pinned
-Python wheels. The runner selects the local image by ID. Python's
-`socket.create_connection` and Chromium use the existing task proxy. Direct external
-routes stay unavailable. The adapter removes only the worker binding for
+The installer prepares worker and proxy images from the locked ARTEX
+images and pinned Python wheels. The runner selects both by local image ID.
+The worker's HTTP proxy sends requests through ARTEX's native recorder
+and then the task's original egress policy. Two Unix sockets on the
+existing private audit mount connect these services. The worker has
+neither this mount nor a direct route to the target. Recorder failure
+closes the connection. The supervisor checks capture, binding and the
+upstream proxy before dispatch. It publishes only the original exchange
+reference, evidence role and binding digest from a matching snapshot.
+A native binding alone cannot confirm a finding. The adapter removes only the worker binding for
 `ask_operator` and verifies that change before the task starts. It neither
 grants permissions nor answers a human challenge.
 

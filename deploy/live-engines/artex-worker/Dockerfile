@@ -30,6 +30,10 @@ COPY --from=tools /usr/share/fonts/truetype/ /usr/share/fonts/truetype/
 COPY --from=tools /etc/fonts/ /etc/fonts/
 COPY sitecustomize.py /opt/python/
 ENV PYTHONPATH=/opt/python NODE_PATH=/opt/node PLAYWRIGHT_BROWSERS_PATH=/opt/browsers
+# The controller stages this public certificate in the task mount before dispatch.
+RUN mkdir -p /app/data/traffic/_ca && ln -s /workspace/.artex-recorder.crt /app/data/traffic/_ca/mitmproxy-ca-cert.pem
+ENV SSL_CERT_FILE=/workspace/.artex-recorder.crt REQUESTS_CA_BUNDLE=/workspace/.artex-recorder.crt \
+    CURL_CA_BUNDLE=/workspace/.artex-recorder.crt NODE_EXTRA_CA_CERTS=/workspace/.artex-recorder.crt
 RUN ln -s /usr/bin/python3 /usr/local/bin/python && python -B -c "import requests, playwright.sync_api, websocket" \
     && node -e "require('playwright').chromium.executablePath()"
 USER 10001:10001
