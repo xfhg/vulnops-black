@@ -351,6 +351,7 @@
           "$ref": "#/$defs/strings"
         },
         "assessment": {"$ref": "#/$defs/assessment"},
+        "method": {"type": "string", "enum": ["browser"]},
         "title": {
           "type": "string",
           "minLength": 1

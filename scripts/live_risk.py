@@ -80,6 +80,8 @@ def reporting(data, bundle, results):
                    "native": linked[key], "service_risk": risk, "assessment": assessment,
                    "chain": source.get("finding_kind") == "chain" or bool(assessment and assessment["chain"]),
                    "baseline_ids": source.get("baseline_ids", [])}
+            if result.get("method") == "browser":
+                row["method"] = "browser"
             if data["mode"] == "verify":
                 row.update(disposition=result.get("disposition", result["outcome"]),
                            reason=result.get("observation"), next_step=result.get("next_step"))
@@ -145,5 +147,7 @@ def report_lines(review, prose):
             evidence = prose(row["reason"]) + " **Next step** " + prose(row["next_step"])
         source = prose(row["source_severity"]) if row["source_severity"] else "Unreported"
         replay = REPLAY_LABELS[row["replay_status"]]
+        if row.get("method") == "browser":
+            replay += " (browser)"
         lines.append(f"| {label} | {status} | {source} | {native or '—'} | {replay} | {risk} | {evidence} |")
     return lines

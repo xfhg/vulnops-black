@@ -264,6 +264,8 @@ On the prepared Linux host, add the approved services to **`context/target.json`
 | Can I settle an open source finding directly? | `/verify-live` | Direct probes against the lab. No autonomous engine. |
 | Does one case require investigation? | `/verify-live --engine artex --case audit:F-001` | A single eligible case. Substitute its actual report ID. |
 | Can an engine resolve the remaining cases? | `/verify-live --engine antifox` | All eligible cases that still need the environment. |
+| What can a direct test establish for the complete audit? | `/verify-live --from-audit` | Scoped baseline with the same eligible cases as the engines. Starts no engine. |
+| How can I keep source and earlier reports out of a trial? | `/scan-live --blind --engine strix` | Use only the authorized endpoints and scope. Keep service names neutral and context limited to authorization. |
 | Which reviewed findings can an engine demonstrate on the deployment? | `/verify-live --engine strix --from-audit` | Also includes confirmed findings and their supporting source evidence. |
 | What can an engine discover on its own? | `/scan-live` | AntiFox by default. No completed source audit required. |
 
@@ -271,7 +273,7 @@ Select `artex`, `antifox` or `strix` for any single-engine investigation or disc
 
 ### How the audit reaches the engines
 
-VulnOps selects the completed ordinary audit and its linked Advantage investigation. Standard verification takes `needs_environment` findings and reviewed ThreatHunter cases marked `environment_required` that still lack a final decision. Use `--from-audit` with an explicit engine to include confirmed cases.
+VulnOps selects the completed ordinary audit and its linked Advantage investigation. Standard verification takes `needs_environment` findings and reviewed ThreatHunter cases marked `environment_required` that still lack a final decision. Add `--from-audit` to include confirmed cases with either direct verification or a selected engine.
 
 Standard engine verification passes each case ID, title, source artifact and missing proof. With `--from-audit`, the handoff works as follows.
 
@@ -312,7 +314,7 @@ The engines reported positive effects for 42 of 57 cases. Twenty-five of those n
 
 The supervisor verifies the audit gateway and issues temporary access to the chosen model. It runs one stack at a time and closes target access during cleanup. No default scan timer, token allocation or worker count is imposed by VulnOps. Native engine settings, explicit operator limits, model quotas and available resources still apply. The session can consume substantial quota.
 
-**Network boundary.** Engine runs enforce approved destinations, protocols, ports and exclusions. URL paths are starting routes. Direct probes retain host network access unless a scope file or exclusions activate the scoped runner. A status check cannot establish a vulnerability. Publishing a report starts no browser. An analyst can request scoped browser replay for a claim that depends on a rendered effect.
+**Network boundary.** Engine runs enforce approved destinations, protocols, ports and exclusions. URL paths are starting routes. Direct probes use the scoped runner with `--from-audit`, a scope file or exclusions. Other direct probes retain host network access. A status check cannot establish a vulnerability. Publishing a report starts no browser. When an effect needs rendering, an independent helper uses a fresh browser session inside the lab. Its receipt must identify the control and the measured effect. Publication never starts an automatic browser pass.
 
 [Prepare the host](deploy/live-engines/README.md#host-preparation) · [Verification workflow](WORKFLOWS.md#live-verification-after-publication) · [Trust boundaries](ARCHITECTURE.md#live-verification-and-discovery) · [Image pins](deploy/live-engines/images.lock.json)
 

@@ -9,6 +9,8 @@ Use this guide on a Linux AMD64 auditor. Provision the host once. Each operator 
 | Test HTTP reachability only | `/verify-live --check` |
 | Verify outstanding evidence directly | `/verify-live` |
 | Investigate one eligible case | `/verify-live --engine artex --case audit:F-001` |
+| Baseline the full audit without an external engine | `/verify-live --from-audit` |
+| Discover with no source or prior audit links | `/scan-live --blind --engine strix` |
 | Include confirmed cases from the ordinary audit and Advantage | `/verify-live --engine strix --from-audit` |
 | Start without a source finding list | `/scan-live --engine antifox` |
 
@@ -81,6 +83,7 @@ To include confirmed findings from the completed audit and its linked
 Advantage investigation, run one of these commands.
 
 ```text
+/verify-live --from-audit
 /verify-live --engine artex --from-audit
 /verify-live --engine antifox --from-audit
 /verify-live --engine strix --from-audit
@@ -291,6 +294,13 @@ Read the operator's `report.md` and `results.json` first. Verification publicati
 | Discovery's `source-review-leads.json` | Which leads should the next source audit check against current code? |
 
 The operator or controller must independently replay decisive evidence. A native success is insufficient. Verify the starting access, control, endpoint and measured effect. Record a browser result only when the claim requires a rendered effect and a scoped session can reproduce it. A missing inventory or inconclusive test stays visible. Never treat it as a clean assessment.
+
+Compare scoped baseline and engine results only when their input fingerprints
+match (`comparison.inputs_sha256`), and verify the lab state separately.
+For blind discovery, limit endpoint context to authorization. Keep scoring
+material outside the worker. Use a fresh browser inside the scoped sandbox
+when verification depends on rendering. A decisive `method: "browser"`
+result requires the measured marker and control in the independent receipt.
 
 For comparisons, replay and publish each selected engine's evidence before
 starting the next run. See [the comparison workflow](../../WORKFLOWS.md#comparing-independent-engine-runs).

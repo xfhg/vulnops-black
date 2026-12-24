@@ -98,7 +98,7 @@ to its main session. Each path uses a different level of host access.
 | Request | Execution boundary |
 |---|---|
 | `/verify-live --check` | The HTTP client connects to an approved address, preserves the host name and TLS identity and follows no redirects. It returns status and timing without a model turn, gateway, engine or finding verdict. |
-| `/verify-live` | Direct probes run in Bubblewrap with the checkout and imported reports mounted read-only and a writable probe workspace. Without exclusions or a scope file they retain the invoking account's host tools, filesystem access outside those mounts and host network access. |
+| `/verify-live` | Direct probes run in Bubblewrap with the checkout and imported reports mounted read-only and a writable probe workspace. Without `--from-audit`, exclusions or a scope file they retain the invoking account's host tools, filesystem access outside those mounts and host network access. |
 | Direct verification with exclusions or a scope file | The scoped runner gives probes a filtered network namespace, system tools, read-only prepared input and a writable workspace. It does not mount the operator's home, audit login or source tree. |
 | Explicit engine verification or `/scan-live` | The supervisor enforces the compiled network scope. Discovery defaults to AntiFox and needs no source checkout. `both` runs ARTEX followed by AntiFox. Strix runs separately. |
 
@@ -106,10 +106,17 @@ The default verification set contains environment-dependent ordinary and
 linked Advantage cases plus supported SAST candidates still awaiting a final
 disposition. `--case` selects one eligible ID. With zero eligible cases VulnOps
 publishes immediately without DNS resolution or engine startup. With
-`--from-audit`, an explicitly selected engine also receives confirmed
-findings. Intake checks the repository, completed publications,
+`--from-audit`, both direct verification and explicit engine assignments
+include confirmed findings and enforce scoped replay. Intake checks the repository, completed publications,
 baseline link and available review bindings. It uses corrected final findings
 and verifies unresolved Advantage reviews against their recorded dossiers.
+
+Blind discovery with `--blind` skips source inventory and report lookup.
+It excludes local repository paths while retaining the approved service
+routes and operator authorization. Scoped reports hash the case list,
+endpoints and permissions for comparison. Browser-dependent results
+reuse the independent receipt validator for a fresh session, a control,
+an observed effect and the measured marker.
 
 The prepared input binds the selected cases and reviewed evidence to the run.
 All three adapters serialize the same assignment. The first admitted endpoint

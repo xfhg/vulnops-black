@@ -155,7 +155,7 @@ scope path or an existing `context/live-scope.json`. A
 allowlist. Target `exclusions` still apply. A missing
 explicit file stops the request. Unapproved destinations remain untested.
 
-Direct probes use Bubblewrap on Linux. Without a scope file or exclusions,
+Direct probes use Bubblewrap on Linux. Without `--from-audit`, a scope file or exclusions,
 the checkout and imported reports are read-only, but the probe can follow
 other authorized lab services on the host network. To enforce a specific
 allowlist for direct verification, use `/verify-live --scope <file>`.
@@ -195,10 +195,12 @@ empty linked report without resolving target hosts or starting an engine.
 
 ### Hand off reviewed evidence
 
-Use one of these commands to give an engine the full set of eligible cases.
-`--from-audit` requires a named engine and also works with `both`.
+Use one of these commands to verify the full set of eligible cases.
+`--from-audit` activates scoped replay for direct verification. It also works
+with each named engine and `both`.
 
 ```text
+/verify-live --from-audit
 /verify-live --engine artex --from-audit
 /verify-live --engine antifox --from-audit
 /verify-live --engine strix --from-audit
@@ -319,6 +321,21 @@ when they share the same starting access, path, prerequisites and effect.
 
 ### Comparing independent engine runs
 
+1. Start with `/verify-live --from-audit` on a fresh instance. Record each effect
+   with its own replay. Do not review prior live results or re-use their receipts.
+2. Repeat with each autonomous engine on an equivalent clean target. Compare
+   `comparison.inputs_sha256` in the scoped `metrics.json` files. It binds the
+   compiled permissions, endpoints and complete prepared cases. It cannot
+   establish application version, database state, identities or model parity.
+   Verify those separately. Compare the union of reproduced IDs and each
+   engine's additional IDs against the direct baseline.
+3. For an unfamiliar target, run `/scan-live --blind --engine strix` or select
+   another engine. No source checkout is required. Intake omits the inventory,
+   repository paths, source cases and prior audit links. Keep service names
+   neutral and use endpoint context for authorization only. Withhold the
+   scoring inventory until the independent blind results are complete.
+   Record unique effects, controls and blockers separately from audit coverage.
+
 Run AntiFox, Strix and ARTEX as separate selections when attribution matters.
 For each selection, collect the native evidence, close engine access, replay
 with clean state and publish. Then start the next selection. Retain the
@@ -372,7 +389,11 @@ privileged operation has a minimum priority of High. A source chain needs
 an end-to-end replay, even when its components have separate proofs.
 
 Use a scoped browser replay with a fresh session and a control only when
-the claim depends on rendered behavior. Publication never starts a browser.
+the claim depends on rendered behavior. Set `method` to `browser` on that
+result. The linked replay observation must record a fresh session, the control,
+the observed effect and a boolean `browser_marker`. A missing marker alone
+cannot refute a claim. Check the original actor, origin, cookies and login state.
+Publication never starts a browser.
 
 | Scoped evidence | What to check |
 |---|---|

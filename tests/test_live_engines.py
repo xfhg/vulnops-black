@@ -345,6 +345,22 @@ class ScopeAndDeployment(unittest.TestCase):
         self.assertIn("ct direction reply ct state established,related accept", nft)
         self.assertLess(nft.index("192.0.2.11/32"), nft.index("192.0.2.0/24"))
 
+    def test_blind_discovery_omits_local_inventory_and_source_links(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            endpoint = {"url": "https://192.0.2.10/api", "service": "portal", "context": "No destructive actions."}
+            put(root / "context/target.json", {"endpoints": [dict(endpoint, repo="local-source")]})
+            with patch.object(assessment, "inventory", side_effect=AssertionError("source consulted")):
+                for engine in ("artex", "antifox", "strix"):
+                    run = assessment.prepare(root, engine, blind=True)
+                    data = json.loads(Path(run["input"]).read_text())
+                    self.assertIsNone(data["source_root"])
+                    self.assertEqual((data["sources"], data["cases"], data["endpoints"]), ({}, [], [endpoint]))
+                    brief = api.Client.create_body(Mock(engine=engine), data, 1)["goal"]
+                    self.assertNotIn("local-source", brief)
+                    self.assertIn("No destructive actions.", brief)
+                    self.assertNotIn("cases", json.loads(brief))
+
     def test_one_file_discovery_pins_names_ports_and_preserves_legacy_exclusions(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -1241,6 +1257,38 @@ class ReplayPublication(unittest.TestCase):
             self.assertEqual(summary["outcome_counts"]["reproduced"], 3)
             self.assertEqual(summary["disposition_counts"], {"reproduced": 3})
             self.assertTrue(all(r["service_risk"] is None for r in summary["risk_assessments"]))
+
+    def test_browser_verdict_needs_fresh_session_control_and_observed_marker(self):
+        with tempfile.TemporaryDirectory() as temp:
+            data = make_data(temp, engine="direct")
+            data["mode"] = "verify"
+            host = FakeHost(temp, data)
+            helper = Path(data["workspace"]) / "helpers/view.py"
+            helper.parent.mkdir()
+            helper.write_text("print('view')\n")
+            row = dict(cases=["CASE-1"], method="browser", outcome="reproduced",
+                       response_urls=[host.endpoint], scripts=["helpers/view.py"])
+            evidence = dict(method="browser", fresh_session=True, control="No change in clean profile.",
+                            observed="Isolated page marker changed.", browser_marker=True)
+
+            def verify(observation):
+                def runner(*args, **kwargs):
+                    return 0, json.dumps(dict(outcome=row["outcome"], response_urls=row["response_urls"],
+                                             observation=json.dumps(observation))).encode()
+                receipt = replay.replay(data, host, row["scripts"][0], runner=runner)
+                records = dict(observations=[], replays={receipt["id"]: receipt}, receipts=[])
+                bundle.verify_reviews(data, [row], records)
+                self.assertEqual(bundle.reporting(data, records, [row])["risk_assessments"][0]["method"], "browser")
+
+            for change in (dict(fresh_session=False), dict(method="http"), dict(browser_marker=False),
+                           dict(control=""), dict(observed="")):
+                with self.assertRaises(ValueError):
+                    verify(dict(evidence, **change))
+            verify(evidence)
+            row["outcome"] = "contradicted"
+            with self.assertRaises(ValueError):
+                verify(evidence)
+            verify(dict(evidence, observed="Both sessions denied.", browser_marker=False))
 
     def test_scoped_verification_requires_replay_without_engine_findings(self):
         with tempfile.TemporaryDirectory() as temp:

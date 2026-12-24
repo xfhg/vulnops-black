@@ -21,10 +21,10 @@ from report_bundle import publication_identity
 from workflow_log import log_publication
 
 
-def prepare(root, engine=None, scope_path=None):
-    target = target_config(root, require_source=False)
+def prepare(root, engine=None, scope_path=None, *, blind=False):
+    target = target_config(root, require_source=False, blind=blind)
     declared = target["endpoints"]
-    source = inventory(root, optional=True)
+    source = None if blind else inventory(root, optional=True)
     sources, limitations = {}, []
     if source:
         runs = root / "scans" / component(source["application_id"]) / "runs"
@@ -134,8 +134,9 @@ if __name__ == "__main__":
     p = sub.add_parser("prepare")
     p.add_argument("--engine", choices=("artex", "antifox", "strix", "both"))
     p.add_argument("--scope", type=Path)
+    p.add_argument("--blind", action="store_true", help="Exclude source inventory and prior audit links")
     args = parser.parse_args()
     try:
-        print(json.dumps(prepare(ROOT, args.engine, args.scope)))
+        print(json.dumps(prepare(ROOT, args.engine, args.scope, blind=args.blind)))
     except (OSError, ValueError, KeyError, TypeError) as exc:
         parser.exit(1, "[live-assessment] " + str(exc) + "\n")

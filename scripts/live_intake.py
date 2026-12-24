@@ -24,7 +24,7 @@ def assert_idle(root):
         raise ValueError("finish or close this session's ordinary audit before live testing")
 
 
-def target_config(root, *, require_source=True):
+def target_config(root, *, require_source=True, blind=False):
     target = (root / "target").resolve(strict=require_source)
     value = document(root, "context/target.json")
     validate_publication_schema(value, "live-target.schema.json")
@@ -33,7 +33,11 @@ def target_config(root, *, require_source=True):
         if (not parts.scheme or parts.scheme == "file" or not parts.hostname or parts.port == 0
                 or parts.username is not None or re.search(r"[\s\\\x00-\x1f\x7f]", endpoint["url"])):
             raise ValueError(f"context/target.json endpoints[{i}].url must be a network URL without credentials")
-        if "repo" in endpoint:
+        if blind:
+            # Retain operator authorization, but never resolve or send a repository path.
+            endpoint.pop("repo", None)
+            endpoint.setdefault("service", f"service-{i+1}")
+        elif "repo" in endpoint:
             repo = Path(endpoint["repo"])
             location = (target / repo).resolve()
             if repo.is_absolute() or ".." in repo.parts or not location.is_relative_to(target) or not location.is_dir():

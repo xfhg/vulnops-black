@@ -171,8 +171,7 @@ def advantage_cases(publication, *, from_audit=False):
 
 
 def prepare(root, audit_path=None, advantage_path=None, *, engine="direct", scope_path=None, case_id=None, from_audit=False):
-    if not selected_engines(engine) and from_audit:
-        raise ValueError("--from-audit requires an explicit live engine")
+    selected_engines(engine)  # Validate even when no case is eligible.
     session = os.environ.get("VULNOPS_LAUNCHER_SESSION_ID")
     pointer = Path(os.environ.get("VULNOPS_AUDIT_CONTEXT", root / ".harness/audit-context.json"))
     if session and pointer.is_file() and document(pointer.parent, pointer.name).get("launcher_session_id") == session:
@@ -215,7 +214,7 @@ def prepare(root, audit_path=None, advantage_path=None, *, engine="direct", scop
             raise ValueError("requested case is not eligible in the selected audit and investigation")
         limitations.append("This verification covers only the requested case.")
     # Empty audits use the ordinary publisher without resolving a single host.
-    if cases and (engine != "direct" or target.get("exclusions") or scope_file(root, scope_path)):
+    if cases and (from_audit or engine != "direct" or target.get("exclusions") or scope_file(root, scope_path)):
         data = input_record(root, "verify", engine, scope_path, declared, target=target, application=app, sources=sources, cases=cases,
                             source_root=inventory["source_root"], limitations=limitations)
         return prepared_reply(data)
@@ -288,6 +287,8 @@ def finish(root, run, *, bundle=None, host=None, cancelled=lambda: False):
                 if row["replay_status"] not in ("pending", "not_performed", "unavailable"):
                     raise ValueError("only missing independent checks can have an explicit replay_status")
                 allowed.add("replay_status")
+        if data.get("scope") and row.get("method") == "browser":
+            allowed.add("method")
         if data.get("scope") and "assessment" in row:
             allowed.add("assessment")
         if data.get("scope") and "replays" in row:

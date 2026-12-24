@@ -43,6 +43,22 @@ replay. The sandbox exposes system tools, the prepared input and this workspace.
 It cannot read the audit login. Leave cases unresolved if required test access
 is missing. Never put credentials in helpers or published observations.
 
+When an effect depends on a rendered session, use a fresh, disposable browser
+inside the scoped replay sandbox. Derive the test from the claim and evidence.
+Use separate controlled users where needed. Compare the normal action against
+the claimed action and verify the resulting state or a harmless execution
+marker. Preserve the real origin and cookie rules. Do not send requests to
+undeclared destinations. Reflected text and a successful HTTP response alone
+do not establish a rendered effect. If a browser or necessary origin is
+unavailable, record the blocker instead of substituting an HTTP-only result.
+
+For these checks set `method` to `browser` on the result row. The helper's
+`observation` is a JSON string containing `fresh_session: true`, `method: "browser"`,
+nonempty `control` and `observed` descriptions, and `browser_marker` with the
+measured boolean. A false marker alone cannot contradict a case. Demonstrate
+the effective control under the stated conditions. End the browser session
+before the helper exits. Other cases need no browser or method field.
+
 For `mode: verify`, add a `replays` array of the exact receipt IDs to each decisive
 `results.json` row. Use distinct receipts for distinct effects. Group cases only
 when the same test proves the same effect. Also write
@@ -55,8 +71,10 @@ Every decisive case must have a successful independent replay, including a case
 that no engine reported. The case's `scripts` must include its exact replay
 helper. Publication records the matching receipts in `case-replays.json`.
 Unmapped or unreviewed
-observations remain visible, unresolved leads. A scoped `direct` request uses
-the existing verification results and does not start an external engine.
+observations remain visible, unresolved leads. For scoped `direct`, work from the prepared cases and target alone.
+Do not start an external engine, inspect other trials or import earlier proofs.
+Write an empty engine review array. Create fresh independent receipts for each
+decisive effect.
 
 Reconcile every prepared case exactly once, including cases with no native
 observation. Preserve the source rating in the input. For each unresolved

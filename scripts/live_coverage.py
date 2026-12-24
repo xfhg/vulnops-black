@@ -73,12 +73,16 @@ def begin_guided(data, state, name):
 def _session_evidence(row, replay):
     if "finding" not in row and replay["script"] != "helpers/guided/" + row["id"] + ".py":
         raise ValueError("guided receipt belongs to a different scenario")
+    check_session_evidence(replay, row["method"], row["status"] == "demonstrated")
+
+
+def check_session_evidence(replay, method, demonstrated):
     evidence = json.loads(replay["result"]["observation"])
     if (not isinstance(evidence, dict) or evidence.get("fresh_session") is not True
-            or evidence.get("method") != row["method"]
+            or evidence.get("method") != method
             or not all(isinstance(evidence.get(k), str) and evidence[k].strip() for k in ("control", "observed"))):
-        raise ValueError("guided evidence needs fresh session, method, control and observation")
-    if row["method"] == "browser" and evidence.get("browser_marker") is not (row["status"] == "demonstrated"):
+        raise ValueError("replay evidence needs fresh session, method, control and observation")
+    if method == "browser" and evidence.get("browser_marker") is not demonstrated:
         raise ValueError("browser evidence requires a measured marker result")
 
 

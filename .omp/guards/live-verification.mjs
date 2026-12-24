@@ -64,7 +64,7 @@ export function installLiveVerification(pi, sessionState, parseArgs) {
     },
   });
   pi.registerCommand("scan-live", {
-    description: "Discover live weaknesses with AntiFox (default), ARTEX, Strix, or both. Options: --engine artex|antifox|strix|both, --scope file.",
+    description: "Discover live weaknesses with AntiFox (default), ARTEX, Strix, or both. Options: --engine artex|antifox|strix|both, --scope file, --blind to omit source and audit links.",
     handler: async (args) => pi.sendUserMessage(("scan-live " + args).trim()),
   });
 
@@ -90,7 +90,7 @@ export function installLiveVerification(pi, sessionState, parseArgs) {
       for (let i = 0; i < parsed.length; i++) {
         const raw = parsed[i];
         if (!raw.startsWith("--")) { positions.push(raw); continue; }
-        if (raw === "--from-audit" && !discovery && !seen.has(raw)) {
+        if (raw === (discovery ? "--blind" : "--from-audit") && !seen.has(raw)) {
           seen.add(raw); options.push(raw);
           continue;
         }
@@ -101,7 +101,7 @@ export function installLiveVerification(pi, sessionState, parseArgs) {
         if (flag === "--engine" && !(discovery ? ["artex", "antifox", "strix", "both"] : ["direct", "artex", "antifox", "strix", "both"]).includes(value)) throw new Error("invalid live engine");
         seen.add(flag); options.push(flag, value);
       }
-      if (positions.length > (discovery ? 0 : 2)) throw new Error(discovery ? "usage: /scan-live [--engine artex|antifox|strix|both] [--scope file]" : "usage: /verify-live [audit-directory [advantage-directory]] [--case ID] [--engine direct|artex|antifox|strix|both] [--from-audit] [--scope file]");
+      if (positions.length > (discovery ? 0 : 2)) throw new Error(discovery ? "usage: /scan-live [--engine artex|antifox|strix|both] [--blind] [--scope file]" : "usage: /verify-live [audit-directory [advantage-directory]] [--case ID] [--engine direct|artex|antifox|strix|both] [--from-audit] [--scope file]");
       if (!discovery && !positions.length && baseline) positions.push(baseline);
       const script = path.join(root, discovery ? "scripts/live-assessment.py" : "scripts/live-verification.py");
       const prepared = await pi.exec("python3", [script, "prepare", ...positions, ...options], { cwd: root });

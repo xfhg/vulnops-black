@@ -15,6 +15,7 @@ from advantage_contract import inside
 from live_contract import atomic_json, checked_json, checked_publication, digest, operator_files, public_url, safe_text, url_allowed
 from live_host import STATE
 from live_replay import helper_bytes
+from live_coverage import check_session_evidence
 from live_risk import check_assessment, reporting, report_lines
 from live_supervisor import private_records
 
@@ -77,6 +78,15 @@ def check_replays(data, bundle, ids, outcome, scripts, response_urls):
     return decisive
 
 
+def check_result(data, row, bundle, ids):
+    decisive = check_replays(data, bundle, ids, row["outcome"], row["scripts"], row["response_urls"])
+    if row.get("method") == "browser" and row["outcome"] != "unresolved":
+        for rid in decisive:
+            check_session_evidence(bundle["replays"][rid], "browser", row["outcome"] == "reproduced")
+    check_assessment(data, row, decisive, bundle["replays"])
+    return decisive
+
+
 def verify_reviews(data, results, bundle):
     by_id = {row["id"]: row for row in bundle["observations"]}
     case_results = {case: row for row in results for case in row["cases"]}
@@ -95,8 +105,7 @@ def verify_reviews(data, results, bundle):
                 raise ValueError("ambiguous case evidence: specify the exact replay IDs")
         if ids and "replay_status" in row:
             raise ValueError("a recorded independent replay cannot be marked pending, unavailable or not performed")
-        decisive = check_replays(data, bundle, ids, row["outcome"], row["scripts"], row["response_urls"])
-        check_assessment(data, row, decisive, bundle["replays"])
+        decisive = check_result(data, row, bundle, ids)
         if used.intersection(ids):
             raise ValueError("a replay cannot prove separate results, group cases sharing the same effect")
         if row["outcome"] != "unresolved" and (decisive != ids or any(
@@ -153,8 +162,7 @@ def discovery_reviews(data, results, bundle):
             raise ValueError("discovery has duplicate, missing, or unknown engine observations")
         seen.update(ids)
         row["response_urls"] = list(dict.fromkeys(public_url(url) for url in row["response_urls"]))
-        decisive = check_replays(data, bundle, row["replays"], row["outcome"], row["scripts"], row["response_urls"])
-        check_assessment(data, row, decisive, bundle["replays"])
+        check_result(data, row, bundle, row["replays"])
         if used.intersection(row["replays"]):
             raise ValueError("a replay cannot prove separate findings, group observations sharing the same effect")
         used.update(row["replays"])
@@ -284,5 +292,8 @@ def stage_sidecars(staged, data, bundle, results, prose):
         dest.write_bytes(content)
     atomic_json(staged / "attachments.json", [])
     review = reporting(data, bundle, results)
-    atomic_json(staged / "metrics.json", {**metrics(data, bundle, results), **review})
+    # Compare like-for-like trials without publishing source data or per-run paths.
+    comparison = {"mode": data["mode"], "engine": data["engine"],
+                  "inputs_sha256": digest({key: data[key] for key in ("scope", "endpoints", "cases")})}
+    atomic_json(staged / "metrics.json", {**metrics(data, bundle, results), **review, "comparison": comparison})
     return report_lines(review, prose)

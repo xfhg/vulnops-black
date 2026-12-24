@@ -83,7 +83,7 @@ try {
   assert.equal(notices.at(-1).level, "warning");
   assert.deepEqual(traffic.splice(0), [["GET", "/api/order", undefined]]);
   const start = hooks.get("before_agent_start");
-  for (const prompt of ["scan-live --from-audit", "verify-live --from-audit --from-audit", "verify-live --from-audit=false"]) {
+  for (const prompt of ["verify-live --blind", "scan-live --blind --blind", "scan-live --from-audit", "verify-live --from-audit --from-audit", "verify-live --from-audit=false"]) {
     const invalid = await start({prompt, systemPrompt: []}, ctx);
     assert.match(invalid.systemPrompt.at(-1), /invalid or duplicate/);
   }
@@ -95,6 +95,12 @@ try {
   await selected.handler("--from-audit --engine strix", ctx);
   const empty = await start({prompt: submitted, systemPrompt: []}, ctx);
   assert.match(empty.systemPrompt.at(-1), /zero eligible cases/);
+  pi.exec = async (_, args) => {
+    assert.deepEqual(args.slice(1), ["prepare", "--blind", "--engine", "artex"]);
+    return {code: 1, stderr: "checked blind command"};
+  };
+  const blind = await start({prompt: "scan-live --blind --engine artex", systemPrompt: []}, ctx);
+  assert.match(blind.systemPrompt.at(-1), /checked blind command/);
   pi.exec = exec;
   await selected.handler("--case audit:F-001", ctx);
   const focused = await hooks.get("before_agent_start")({prompt: submitted, systemPrompt: []}, ctx);

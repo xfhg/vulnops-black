@@ -125,8 +125,13 @@ class AuditHandoff(unittest.TestCase):
     def test_full_report_is_explicit_and_never_relaxes_case_selection(self):
         for engine in ("direct", "artex", "antifox", "strix", "both"):
             self.assertEqual(self.prepare(engine, from_audit=False)["cases"], [])
-        with self.assertRaisesRegex(ValueError, "explicit live engine"):
-            self.prepare("direct")
+        direct = self.prepare("direct")
+        for engine in ("artex", "antifox", "strix", "both"):
+            sample = self.prepare(engine)
+            for key in ("scope", "endpoints", "cases", "sources"):
+                self.assertEqual(direct[key], sample[key])
+        self.assertEqual(direct["engine"], "direct")
+        self.assertTrue(direct["case_reconciliation"])
         only, = self.prepare("both", case_id="advantage:AF-711")["cases"]
         self.assertEqual(only["id"], "advantage:AF-711")
         self.publish(self.audit, [], rejections=[self.original])
