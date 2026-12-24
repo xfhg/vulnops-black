@@ -311,6 +311,12 @@ follow-up also showed execution in an administrator's session for F-029,
 where the direct check used another ordinary reader. These results measure
 one source-assisted comparison. Use separate blind trials to assess discovery.
 
+In a separate [blind API trial](deploy/live-engines/BENCHMARKS.md#vampi-blind-api-discovery),
+AntiFox, Strix and ARTEX each covered the same **five of six** eligible
+effects without the source audit or a checklist. All three missed the
+difference between invalid login responses for registered and absent users.
+Later controls verified the difference and left the blind scores unchanged.
+
 ### Engine selection and containment
 
 | Engine | Runtime on BlackArch | What to inspect |

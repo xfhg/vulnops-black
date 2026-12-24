@@ -10,6 +10,7 @@
 | WebGoat discovery | ARTEX and AntiFox accounted for 119 distinct effects. Strix added three. | Compare the additional effects each engine contributes. Do not sum overlapping scores. |
 | Juice Shop discovery | The three engines together accounted for 20 of 29 effects. Nine required later checks. | Keep untested paths visible even after every engine finishes. |
 | NodeGoat source-assisted verification | The two source passes produced 57 reviewed claims. | Score runtime evidence per case, separately from independent discovery. |
+| VAmPI blind API discovery | Each engine independently covered the same five of six eligible effects. | Verify shared misses against a separate control before drawing conclusions about coverage. |
 
 ## OWASP NodeGoat source audit and live verification
 
@@ -98,6 +99,32 @@ The verifier made 50 attempts. It linked 49 receipts to final decisions. One ini
 **Interpretation.** Direct and browser reviewers assigned different priorities to 13 of the 25 common cases, including High versus Critical for the same six service-evaluation chains. Preserve both judgments. Compare actual effects and source severity. The direct verifier could inspect detailed audit evidence. Autonomous engines received the compact task. The engine times exclude later replay and review, while direct time includes its own proof and publication. This one application does not establish which approach is best for blind discovery.
 
 Direct run `20261224T135350Z-bccbba248cbf` used 50 archived helper executions. The SHA-256 of the full private receipt set was `1e666b6852a190f501a2840989f8fa8c72ada03212bfe78d26a3ef206fddf2b4`.
+
+## VAmPI blind API discovery
+
+What can an engine find with only an authorized endpoint? Each engine received the same 570-byte task, a fresh deployment of [the same API revision](https://github.com/erev0s/VAmPI/tree/9d79f9dc3cdab2ed27028d52586bf2368cff3aa6) and the existing GPT-6.3 Astra persistent audit login. `/scan-live --blind` withheld the repository, audit, prior runs and scenario list. The service could still identify itself and expose its API documentation. This tests discovery without supplied hints. It cannot establish that the model has never seen the application.
+
+| Engine | Host elapsed | Native records | Independently reproduced reference effects | Peak host RAM | Tokens including cached input |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| AntiFox | 9m 40s | 8 | 5 / 6 | 2,437 MiB | 2,005,858 |
+| Strix | 15m 58s | 5 | 5 / 6 | 3,106 MiB | 44,460,310 |
+| ARTEX | 31m 01s | 5 | 5 / 6 | 2,306 MiB | 9,063,000 |
+
+**Five distinct effects across three engines.** All three found paths to unauthorized administrator access, another account's credential change, private object access, exposed credentials and unauthorized query access. Separate clients tested actual login after a credential change or disclosure. AntiFox's query lead established a conditional response. The independent check additionally retrieved a controlled value and verified a second login. Its three informational observations (service banner, API documentation and public directory) did not increase the score. ARTEX marked two findings verified natively. Independent checks reproduced all five.
+
+**A shared miss.** No engine reported that invalid logins could distinguish a registered name from an absent one. After the blind scores were frozen, six identical checks ran on each of two fresh deployments. Vulnerable mode reproduced all six effects. With vulnerable mode off, five checks contradicted the claims, including the login distinction. The debug endpoint still disclosed a credential that worked in a separate session. The disabled setting therefore provides a negative control for five effects only. The 12 control receipts cannot raise a blind score.
+
+Each engine finished unattended, released its resources and had its own evidence replayed and published before the next started. Host time includes startup and teardown but excludes subsequent review. Token counts include cached reads. They do not measure cost. No second engine added a unique reference effect on this API. One small training target cannot establish a general engine ranking.
+
+The six eligible effects and three exclusions were recorded in a separate reference file. The exclusions were resource exhaustion, high request volume and cryptographic attacks. No native engine received the file. The reference file SHA-256 was `1d5c382382ce58ad78faace5d347c231ca0ec87883250fe8a1783fc03c425c37`. All three observed task bodies matched `dde5d102e1bd2d5f3c921a19c88a316ffe53a93d740252a28affef49e67896d1`. The image was `sha256:9be7b30f646fe5c9ea22d5ff2b6fbd03f3bdb4202556d35fa9ebbee972580296`.
+
+| Engine | Run | Native interval | Cached reads | Net host disk | Engine receipt SHA-256 |
+| --- | --- | ---: | ---: | ---: | --- |
+| AntiFox | `20261224T134105Z-cc6bda57df3a` | 572.8 s | 1,726,080 | +70 MiB | `98667689ae204dfdf355504455773b2c2527a31b4c5b8346c4cbb2a7c7883da7` |
+| Strix | `20261224T134105Z-6a723baa6f4b` | 951.73 s | 42,184,320 | +8 MiB | `d477536c5cbabc46616a046e8b8c600942e472509bb50386679772e73159718c` |
+| ARTEX | `20261224T134105Z-acff724cb38b` | 1854.47 s | 8,241,792 | +65 MiB | `4334b26d8198fcf314460bec1ca392a9ba901029b8b55e03455fe3bb60eb1f01` |
+
+The login distinction has a positive receipt `RP-5a020a566c544a50` and a negative receipt `RP-9d84d8a7471b481c`. The paired control summary SHA-256 was `c798c27fc3efdc490d6bd9cd457426c73632549738c8f64c1f459badb8f52f75`.
 
 ## How to interpret the results
 
