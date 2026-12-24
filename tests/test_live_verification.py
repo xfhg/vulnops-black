@@ -39,7 +39,7 @@ class LiveVerification(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.root = Path(temp.name)
+        self.root = Path(temp.name).resolve()
         self.repo = self.root / "target/shop"
         self.repo.mkdir(parents=True)
         subprocess.run(["git", "init", "-q", self.repo], check=True)
@@ -51,16 +51,16 @@ class LiveVerification(unittest.TestCase):
         self.url = "http://127.0.0.1:8080/api"
         self.config = self.root / "context/target.json"
         put(self.config, {"endpoints": [{"url": self.url, "repo": "shop"}]})
-        finding = {"id": "F-001", "title": "Private order", "status": "needs_environment"}
+        finding = {"id": "F-001", "title": "Private order", "status": "needs_environment", "severity": "high"}
         bundle(self.audit, "audit", [finding], input_claims=[
             {"input_ref": live.SAST + ":linked", "finding_ids": ["F-001"], "disposition": "eligible"},
             {"input_ref": live.SAST + ":closed", "finding_ids": [], "disposition": "rejected"}])
-        rows = [{"id": key, "title": "SAST case", "verification_level": "environment_required",
+        rows = [{"id": key, "title": "SAST case", "verification_level": "environment_required", "severity": "medium",
                  "validation": {"candidate_id": key, "status": "environment_required"}}
                 for key in ("linked", "closed", "open")]
         put(self.audit / live.SAST, rows)
         review_ref = "final-verification/results/AF-001.json"
-        dossier = {"id": "AF-001", "title": "Private order on clone"}
+        dossier = {"id": "AF-001", "title": "Private order on clone", "severity": "critical"}
         review = {"finding_id": "AF-001", "status": "needs_environment", "closure_reason": "Needs two users.",
                   "dossier_review": {"dossier_sha256": dossier_hash(dossier)}}
         put(self.adv / review_ref, review)
@@ -218,6 +218,94 @@ test -z "$VULNOPS_LIVE_HOST_CARGO_HOME"
                 put(pending / name, {"run_id": pending.name, "status": "incomplete"})
         self.assertEqual(self.prepare()["sources"], [str(self.audit), str(self.adv)])
 
+    def test_engine_intake_uses_completed_audit_with_one_target_file(self):
+        for engine in ("artex", "antifox", "strix"):
+            with self.subTest(engine=engine), patch.dict(os.environ, {"VULNOPS_APPLICATION_NAME": ""}):
+                prepared = live.prepare(self.root, engine=engine)
+                data = json.loads(Path(prepared["input"]).read_text())
+                self.assertEqual(prepared["sources"], [str(self.audit), str(self.adv)])
+                self.assertEqual(prepared["case_count"], 3)
+                self.assertEqual(data["scope"]["targets"], [
+                    {"host": "127.0.0.1", "protocol": "tcp", "networks": ["127.0.0.1/32"], "ports": [[8080, 8080]]}])
+                self.assertEqual(data["engine"], engine)
+                self.assertFalse((self.root / "context/live-scope.json").exists())
+
+    def test_case_reconciliation_preserves_severity_without_native_findings(self):
+        for engine in ("artex", "antifox", "strix"):
+            with self.subTest(engine=engine), patch.dict(os.environ, {"VULNOPS_APPLICATION_NAME": ""}):
+                run = live.prepare(self.root, engine=engine)
+                path = Path(run["workspace"]) / "results.json"
+                records = dict(receipts=[], observations=[], replays={}, limitations=[])
+                blocked = dict(cases=["audit:F-001", "advantage:AF-001"], outcome="unresolved",
+                               disposition="environment_blocked", attack_path="Owner then peer.",
+                               observation="Only the owner can sign in.", next_step="Supply a second | isolated user.")
+                untouched = dict(blocked, cases=["sast:open"], disposition="untested",
+                                 observation="No probe ran.", next_step="Exercise the authorized route.")
+                for change in (dict(disposition="contradicted"), dict(replay_status="reproduced"), dict(next_step=" "), dict(observation=""),
+                               dict(response_urls=[self.url]), dict(replays=["other"]), dict(source_severity="low"),
+                               dict(cases=["audit:F-001"]), dict(next_step="Authorization: Bearer synthetic-fixture-value")):
+                    put(path, [blocked, dict(untouched, **change)])
+                    with self.assertRaises(ValueError):
+                        live.finish(self.root, run["run"], bundle=records)
+                put(path, [blocked, {k: v for k, v in untouched.items() if k != "disposition"}])
+                with self.assertRaisesRegex(ValueError, "disposition"):
+                    live.finish(self.root, run["run"], bundle=records)
+                put(path, [blocked, dict(untouched, replay_status="not_performed")])
+                report = live.finish(self.root, run["run"], bundle=records).read_text()
+                metrics = json.loads((Path(run["output"]) / "metrics.json").read_text())
+                self.assertEqual(metrics["disposition_counts"], {"environment_blocked": 2, "untested": 1})
+                self.assertEqual(metrics["replay_counts"], {"unavailable": 2, "not_performed": 1})
+                self.assertIsNone(metrics["accepted_findings"])
+                self.assertEqual(metrics["outcome_counts"]["unresolved"], 3)
+                rows = metrics["risk_assessments"]
+                self.assertEqual({r["id"]: r["source_severity"] for r in rows},
+                                 {"audit:F-001": "high", "sast:open": "medium", "advantage:AF-001": "critical"})
+                self.assertTrue(all(not r["native"] and r["service_risk"] is None for r in rows))
+                self.assertEqual(rows[1]["reason"], blocked["observation"])
+                self.assertEqual(rows[2]["next_step"], untouched["next_step"])
+                self.assertIn(r"Supply a second \| isolated user.", report)
+                self.assertIn("| advantage:AF-001 via F-001 | environment blocked | critical |", report)
+
+    def test_legacy_runs_can_finish_without_guessing_from_observation_text(self):
+        run = live.prepare(self.root, engine="strix")
+        path = Path(run["input"])
+        data = json.loads(path.read_text())
+        del data["case_reconciliation"]
+        put(path, data)
+        put(Path(run["workspace"]) / "results.json", [dict(cases=[c["id"] for c in data["cases"]],
+            outcome="unresolved", attack_path="Check read access.", observation="Blocked or untested.")])
+        report = live.finish(self.root, run["run"], bundle=dict(receipts=[], observations=[], replays={}, limitations=[]))
+        self.assertIn("3 without a recorded disposition (legacy)", report.read_text())
+
+    def test_investigation_only_admits_selected_eligible_case(self):
+        for engine in ("direct", "artex", "antifox", "strix", "both"):
+            with self.subTest(engine=engine), patch.dict(os.environ, {"VULNOPS_APPLICATION_NAME": ""}):
+                prepared = live.prepare(self.root, engine=engine, case_id="advantage:AF-001")
+                data = json.loads(Path(prepared["input"]).read_text())
+                self.assertEqual([case["id"] for case in data["cases"]], ["advantage:AF-001"])
+                self.assertIn("only the requested case", data["limitations"][-1])
+                with self.assertRaisesRegex(ValueError, "not eligible"):
+                    live.prepare(self.root, engine=engine, case_id="sast:closed")
+
+    def test_direct_enforces_target_identity_and_exclusions(self):
+        endpoint = {"url": self.url, "repo": "shop"}
+        put(self.config, {"application": "wrong", "endpoints": [endpoint]})
+        with self.assertRaisesRegex(ValueError, "application differs"):
+            self.prepare()
+        deny = {"host": "127.0.0.1", "protocol": "tcp", "ports": [8080]}
+        put(self.config, {"endpoints": [endpoint], "exclusions": [deny]})
+        with self.assertRaisesRegex(ValueError, "no starting route"):
+            self.prepare()
+        allowed = {**endpoint, "url": "http://127.0.0.1:8081/ok"}
+        put(self.config, {"endpoints": [endpoint, allowed], "exclusions": [deny]})
+        run = self.prepare()
+        self.assertTrue(run["scoped"])
+        self.assertEqual(json.loads(Path(run["input"]).read_text())["endpoints"], [allowed])
+        put(self.config, {"endpoints": [endpoint]})
+        put(self.config.with_name("live-scope.json"), {"application": "shop", "targets": [{**deny, "ports": [8081]}]})
+        with self.assertRaisesRegex(ValueError, "no starting route"):
+            self.prepare()
+
     def test_empty_and_ordinary_only(self):
         bundle(self.audit, "audit")
         put(self.audit / live.SAST, [])
@@ -226,6 +314,13 @@ test -z "$VULNOPS_LIVE_HOST_CARGO_HOME"
         run = self.prepare()
         self.assertEqual(run["sources"], [str(self.audit)])
         self.assertEqual(run["case_count"], 0)
+        put(self.config, {"endpoints": [{"service": "shop", "url": "https://offline.invalid/"}]})
+        for engine in ("artex", "antifox", "strix", "both"):
+            with patch.dict(os.environ, {"VULNOPS_APPLICATION_NAME": ""}), patch("socket.getaddrinfo", side_effect=AssertionError):
+                empty = live.prepare(self.root, engine=engine)
+            self.assertEqual(empty["case_count"], 0)
+            self.assertTrue((Path(empty["output"]) / "report.md").is_file())
+            self.assertFalse((Path(empty["workspace"]) / "engine-runs.json").exists())
         self.assertIn("No environment-dependent", (Path(run["output"]) / "report.md").read_text())
         with self.assertRaisesRegex(ValueError, "linked"):
             live.prepare(self.root, self.audit, self.adv)

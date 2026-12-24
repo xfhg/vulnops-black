@@ -19,7 +19,7 @@ export function structuralSearchGuard(event, ctx) {
     if (typeof file !== "string" || !/^\/[\w./-]+$/u.test(file) ||
         realpathSync(file) !== file || !statSync(file).isFile()) return fallback;
     const root = realpathSync(process.env.VULNOPSV3_ROOT);
-    if (readFileSync(path.join(root, "bins/.omp.version"), "utf8").trim().replace(/^v/, "") !== "19.2.1") return fallback;
+    if (readFileSync(path.join(root, "bins/.omp.version"), "utf8").trim().replace(/^v/, "") !== "19.7.0") return fallback;
     const context = JSON.parse(readFileSync(process.env.VULNOPS_AUDIT_CONTEXT || path.join(root, ".harness/audit-context.json"), "utf8"));
     const source = realpathSync(context.source_root);
     if (!inside(realpathSync(path.join(root, "target")), source) ||

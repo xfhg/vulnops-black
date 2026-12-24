@@ -17,7 +17,7 @@ let report;
 let input;
 const pi = {
   on(event, handler) { hooks.set(event, handler); },
-  registerCommand(name, command) { assert.equal(name, "verify-live"); selected = command; },
+  registerCommand(name, command) { assert.ok(["verify-live", "scan-live"].includes(name)); if (name === "verify-live") selected = command; },
   async sendUserMessage(prompt) { submitted = prompt; },
   async exec(command, argv, options) {
     let result;
@@ -36,7 +36,9 @@ const pi = {
     return { ...result, code: 0 };
   },
 };
-const ctx = {agent: {id: "fixture-session", kind: "main"}, cwd: root};
+const notices = [];
+const ctx = {agent: {id: "fixture-session", kind: "main"}, cwd: root,
+  ui: {notify: (text, level) => notices.push({text, level})}};
 ctx.invokeTool = async (params, {signal}) => {
   const result = await pi.exec("/bin/bash", ["-c", params.command], {cwd: params.cwd, signal});
   return {content: [{type: "text", text: result.stdout + result.stderr}], isError: result.code !== 0};
@@ -71,6 +73,40 @@ try {
   process.env.VULNOPS_LIVE_HOST_HOME = hostDir;
   const url = "http://127.0.0.1:" + server.address().port + "/api/order";
   await writeFile(path.join(root, "context/target.json"), JSON.stringify({endpoints: [{url, repo: "shop"}]}));
+  await selected.handler("--check --engine strix", ctx);
+  assert.equal(notices.at(-1).level, "error");
+  assert.deepEqual(traffic, []);
+  await selected.handler("--check", ctx);
+  assert.equal(submitted, undefined, "a status check must never start a model turn");
+  assert.equal(input, undefined);
+  assert.match(notices.at(-1).text, /Endpoint 1 HTTP 403/);
+  assert.equal(notices.at(-1).level, "warning");
+  assert.deepEqual(traffic.splice(0), [["GET", "/api/order", undefined]]);
+  const start = hooks.get("before_agent_start");
+  for (const prompt of ["verify-live --blind", "scan-live --blind --blind", "scan-live --from-audit", "verify-live --from-audit --from-audit", "verify-live --from-audit=false"]) {
+    const invalid = await start({prompt, systemPrompt: []}, ctx);
+    assert.match(invalid.systemPrompt.at(-1), /invalid or duplicate/);
+  }
+  const exec = pi.exec;
+  pi.exec = async (_, args) => {
+    assert.deepEqual(args.slice(1), ["prepare", "--from-audit", "--engine", "strix"]);
+    return {code: 0, stdout: JSON.stringify({case_count: 0, output: root})};
+  };
+  await selected.handler("--from-audit --engine strix", ctx);
+  const empty = await start({prompt: submitted, systemPrompt: []}, ctx);
+  assert.match(empty.systemPrompt.at(-1), /zero eligible cases/);
+  pi.exec = async (_, args) => {
+    assert.deepEqual(args.slice(1), ["prepare", "--blind", "--engine", "artex"]);
+    return {code: 1, stderr: "checked blind command"};
+  };
+  const blind = await start({prompt: "scan-live --blind --engine artex", systemPrompt: []}, ctx);
+  assert.match(blind.systemPrompt.at(-1), /checked blind command/);
+  pi.exec = exec;
+  await selected.handler("--case audit:F-001", ctx);
+  const focused = await hooks.get("before_agent_start")({prompt: submitted, systemPrompt: []}, ctx);
+  assert.equal(input?.case_count, 1, focused.systemPrompt.at(-1));
+  assert.equal(input.scoped, undefined);
+  await hooks.get("agent_end")();
   await selected.handler("", ctx);
   const policy = await hooks.get("before_agent_start")({prompt: submitted, systemPrompt: ["audit"]}, ctx);
   assert.ok(input?.case_count > 0, policy.systemPrompt.at(-1));

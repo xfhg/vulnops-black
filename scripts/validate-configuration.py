@@ -10,6 +10,7 @@ from advantage_config import resolve_budget
 from dependency_contract import load_requirements_input_reviews
 from harness_contract import resolve_gap_exploration_budget
 from model_routing import resolve_routing
+from live_contract import config as live_config
 
 
 def only(mapping, allowed, label):
@@ -41,7 +42,8 @@ def main() -> None:
     if selected and provider.get("auth", "api-key") != "none" and not str(llm.get("api_key", "")).strip():
         raise SystemExit("selected custom provider requires llm.api_key")
     harness = cfg.get("harness", {})
-    only(harness, {"default_depth", "scans", "reproduction", "network", "advantage"}, "harness")
+    only(harness, {"default_depth", "scans", "reproduction", "network", "advantage", "live"}, "harness")
+    live_config(values=harness.get("live", {}))
     for depth in ("quick", "balanced", "full"):
         resolve_budget(depth, cfg)
         resolve_gap_exploration_budget(cfg, depth)
