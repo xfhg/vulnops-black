@@ -317,6 +317,14 @@ when they share the same starting access, path, prerequisites and effect.
 | `contradicted` | The test exercised the relevant path and showed a control or behavior that contradicts the claim. |
 | `unresolved` | Missing access, an unverified responder, a timeout or insufficient evidence prevented a decision. |
 
+Apply the verdict to the precise claim. If a case predicts a login redirect
+for an unrelated site, observing that redirect confirms the negative control.
+A separate claim about an attacker-controlled origin within the same site
+still needs that environment. Record the missing prerequisite and the blocked
+attempt separately. Use `contradicted` when the test refutes the claim under
+its stated conditions or establishes a control that rules out its prerequisite
+across the claimed deployment.
+
 For a decisive outcome, check the effective response URL or socket peer.
 VulnOps attributes it to the most specific matching route, otherwise the
 observed origin. Scoped runs require independent replay for each decisive

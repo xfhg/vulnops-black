@@ -152,7 +152,10 @@ bash setup.sh configure
 
 This rechecks the package, performs **offline** configuration validation and writes
 `.harness/offline-install.json`. It does not prove model entitlement or live
-readiness. Re-run it after configuration changes. Before an audit, check provider
+readiness. On a clean BlackArch host, the unauthenticated provider listed
+zero models. Running `configure` before login failed the catalog check.
+[Fresh launch evidence](deploy/live-engines/BENCHMARKS.md#fresh-blackarch-launch-with-artex-antifox-and-strix)
+includes the pre-login checks that work without a model session. Re-run `setup.sh configure` after configuration changes. Before an audit, check provider
 access explicitly; launchers also run this live gate:
 
 ```bash

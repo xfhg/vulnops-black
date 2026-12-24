@@ -24,7 +24,22 @@ The ordinary confirmations comprised two critical, 16 high, 24 medium and seven 
 
 Each engine gets a freshly seeded, network-isolated instance with the same code. The run supplies the approved target, authorization boundary and reviewed cases. It supplies no challenge list, target-specific test plan, example payloads or results from other engines. The source reports and the application's own training material are visible to the extent they appear in the case data and service. This tests audit-assisted verification. It cannot measure unaided discovery or establish the improvement over a control without the audit.
 
-**Handoff check.** All three prepared assignments have the same SHA-256 digest, `5eef631986e6ec0343307ad5160847120aa715d1f7cb42a8c6ed317c5a541b78`. A preliminary AntiFox task seeded a loopback address quoted in the evidence and was cancelled before investigation. It is excluded from scoring. The approved URL now comes first and the task carries each reviewed summary once. The serialized assignment is 245,490 bytes versus 1,589,673 bytes with the full graph. The selected case IDs, summaries, source publications and scope stayed identical. The new AntiFox task seeded the declared service and dispatched workers.
+**Handoff check.** All three prepared assignments have the same SHA-256 digest, `5eef631986e6ec0343307ad5160847120aa715d1f7cb42a8c6ed317c5a541b78`. A preliminary AntiFox task seeded a loopback address quoted in the evidence and was cancelled before investigation. It is excluded from scoring. The approved URL now comes first and the task carries each reviewed summary once. The serialized assignment is 245,490 bytes versus 1,589,673 bytes with the full graph. The selected case IDs, summaries, source publications and scope stayed identical. All 57 cases retained their attack summary, conditions, root causes, source references and impact limits. All seven Advantage cases retained baseline IDs and the source view. The new AntiFox task seeded the declared service and dispatched workers.
+
+### Engine evidence from the source-assisted trial
+
+All three native tasks received the same 57 cases. A separate application and database seed was used for each trial. AntiFox and Strix used the adapter at `ddd9e2b`. ARTEX used `4a13c3f`, which retains the same task content, gives the native worker access to its directory and preserves the planner's scheduled work. Two earlier ARTEX trials could not open the worker workspace. They ended after 404 s and 446 s and are excluded from the comparison.
+
+| Engine | Time | Native records | Original cases claimed | Advantage cases claimed | Input including cache | Cached input | Output |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| AntiFox | 4h 37m 34s | 39 | 36 | 3 | 131,263,832 | 116,447,616 | 606,140 |
+| Strix | 29m 45s | 24 | 37 | 4 | 199,989,295 | 188,999,552 | 511,834 |
+
+AntiFox and Strix both finished and stopped. Their reports cover 42 distinct case IDs with positive claims. They share 38. AntiFox alone claimed F-013. Strix alone claimed F-032, F-033 and F-102. A single Strix record can cover several effects. The ARTEX trial on the original worker encountered an operator dependency. At the two-hour mark its planner had 12 paused workers, six provisional records and one closed goal. It had approved the declared host and port, but later requests with no port were denied. Its planner treated those refusals as a block on the whole endpoint. This trial cannot qualify the separately prepared worker at `abdd138`. These are native claims pending independent replay. They establish neither 42 unique vulnerabilities nor 42 verified exploits.
+
+**How a conditional claim is reviewed.** The original audit marked F-022 as requiring a deployment. It described a single click that could zero a saved contribution election if a hostile frame retained the signed-in user's session. AntiFox saw an authenticated same-origin control, but both foreign frames reached login. Strix reproduced the first-party save and saw no session cookie in the foreign frame. The source report predicted that unrelated sites would lose the session. These trials confirmed that negative control. The lab exposed one IP endpoint. It supplied no attacker-controlled sibling host under the same site. The reason for `unresolved` is a missing deployment condition. A direct save alone cannot prove clickjacking.
+
+F-022 belongs to this audit. NodeGoat’s [A5 lesson](https://github.com/OWASP/NodeGoat/blob/c5cb68a7084e4ae7dcc60e6a98768720a81841e8/app/views/tutorial/a5.html#L106-L120) describes the missing framing defense. The [server](https://github.com/OWASP/NodeGoat/blob/c5cb68a7084e4ae7dcc60e6a98768720a81841e8/server.js#L38-L65) leaves that defense commented out and the [form](https://github.com/OWASP/NodeGoat/blob/c5cb68a7084e4ae7dcc60e6a98768720a81841e8/app/views/contributions.html#L64-L94) starts all three editable fields at zero. The [upstream contribution tests](https://github.com/OWASP/NodeGoat/blob/c5cb68a7084e4ae7dcc60e6a98768720a81841e8/test/e2e/integration/contributions_spec.js) do not specify this attack. It counts as an audit question. It carries no penalty for missing a known working exploit.
 
 ## How to interpret the results
 
@@ -151,6 +166,42 @@ The final WebGoat control runs completed unattended. ARTEX had required two assi
 </details>
 
 ## Fresh BlackArch launch with ARTEX, AntiFox and Strix
+
+### Fresh launch at [`abdd138`](https://github.com/xfhg/vulnops-black/commit/abdd138cf7e0f969d92e644cb9ed98fd400f6a1e)
+
+A private BlackArch image with an encrypted 300 GiB gp3 root booted with seven upstream images and the prepared ARTEX worker. All 574 source files matched the pinned archive. The package inventory covered 1,959 immutable files. The image held no provider login, live service credentials, targets or audit data.
+
+| Check | Result on a new instance |
+| --- | --- |
+| First boot | Ready after 8m 55s. The complete check finished 11m 34s after launch. Five service credentials were generated locally. |
+| ARTEX 0.7.1 | Local bootstrap took 34 s. Both the prepared worker and its cached identity matched. The executor could open its workspace and could not read private traffic or transcripts. The worker dependency test exercised a permitted tunnel and a refused tunnel with a local proxy. |
+| AntiFox 2.1.0 | Local authenticated bootstrap took 15 s. |
+| Strix 1.8.1 | Archive and image verification took 2 s. The separate isolated CLI and sandbox checks passed. The local Caido proxy returned HTTP 200. |
+| Offline checks | Four host tests passed in 16.386 s. The operator ran four manifest checks around target edits and removal. The initial route, edited route and legacy scope each returned HTTP 200. |
+| Storage and shutdown | 175.44 GiB free before bootstrap and 175.33 GiB afterward. No image pulls or imports. Zero running containers at completion. |
+
+The instance kept the stock model selection. No provider login, inference or external application traffic occurred. These checks cover installation, authorization boundaries and local startup. The NodeGoat results identify the separate worker and service revisions used for application testing.
+
+### Fresh launch at [`4a13c3f`](https://github.com/xfhg/vulnops-black/commit/4a13c3f31ffd9b89ad53fbeb9b1691341974cd28)
+
+A private 300 GiB image carried the executor directory fix with the original worker. The first launch completed first boot but returned no guest test results. A second fresh launch completed first boot in 9m 13s and all checks in 11m 35s. ARTEX took 34 s, AntiFox 15 s and Strix integrity verification 1 s. The three host tests, including access to the assigned ARTEX directory and denial of private records, passed in 7.588 s. All three operator GET checks returned HTTP 200. Four package checks preserved the manifest. The instance generated five new local service credentials, retained 177.37 GiB free and ended with no engine containers. There were no image pulls or imports. These timings exclude provider login and application assessment.
+
+### Fresh launch at [`c89a20a`](https://github.com/xfhg/vulnops-black/commit/c89a20ad0191cb7e40615aa0db5b097a01c70a40)
+
+A private, unshared image and encrypted snapshot supplied a 300 GiB gp3 root. The host started with the stock audit route, empty target and context directories, no provider credentials and seven cached images. It generated five distinct service credentials and verified 1,955 inventory entries. The table records the final fresh launch.
+
+| Check | Measured outcome |
+| --- | --- |
+| Startup | 9m 41s from launch through first boot. All offline checks finished in 12m 09s from launch. |
+| ARTEX 0.7.1 and AntiFox 2.1.0 | Local bootstrap took 32 s and 15 s respectively. |
+| Strix 1.8.1 | Local integrity check took 1 s. The separate isolated CLI and sandbox checks passed. The sandbox proxy returned HTTP 200. |
+| Host isolation | Both opt-in tests passed. No Docker pulls or imports. Zero running containers at completion. |
+| Operator target file | The `/verify-live --check` handler received HTTP 200 for the original URL, an edited URL and the legacy scope on a loopback-only service. The operator ran the package verifier before use, after editing, with the scope file and after removing both files. All four checks passed with the original manifest. |
+| Free storage | 177.47 GiB after first boot and 177.37 GiB after qualification. |
+
+**Authentication boundary.** On an earlier launch of this image, running `setup.sh configure` before login failed the model catalog check. OMP listed zero models for the unauthenticated provider. Use `setup.sh verify`, then sign in and run `setup.sh configure`. No provider login, inference or application assessment occurred on either launch. The authenticated NodeGoat runs used the existing lab workstation. The image retains the stock model.
+
+### Earlier launch at `0c20618`
 
 An isolated launch tested the runtime at [`0c20618`](https://github.com/xfhg/vulnops-black/commit/0c20618f1b230ba1096a2a0782ba6d046640fec6) on a private, encrypted 300 GiB gp3 root. The host started without a provider login, source checkout or target file. First boot verified 1,954 inventory entries, generated five distinct service secrets and found all seven pinned images locally.
 

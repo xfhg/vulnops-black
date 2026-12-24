@@ -283,6 +283,15 @@ Standard engine verification passes each case ID, title, source artifact and mis
 | 4 · Review | Stop the stack and examine its observations. Independently test each decisive claim with a control. Record the responding URL or socket peer. |
 | 5 · Publish | Mark every case **reproduced**, **contradicted** or **unresolved**. Preserve the original source reports and write `report.md` and `results.json` under `scans/<app>/live-verifications/<run>/`. |
 
+### Source-assisted verification on NodeGoat
+
+The full audit found 49 source-confirmed cases and one that needed a live environment. Deep Advantage added five chains and two impact expansions. All three native tasks received the same 57 reviewed cases. Each ran against a separate seed of the audited application with the same model and authorization. The [case counts, elapsed time, token use and evidence limits](deploy/live-engines/BENCHMARKS.md#owasp-nodegoat-source-audit-and-live-verification) separate engine claims from independent proof.
+
+| Source pass | Time | Cases sent | Total tokens including cached input |
+| --- | ---: | ---: | ---: |
+| Ordinary audit | 3h 13m 48s | 50 | 171,253,257 |
+| Deep Advantage | 1h 39m 31s | 7 | 67,058,939 |
+
 ### Engine selection and containment
 
 | Engine | Runtime on BlackArch | What to inspect |
