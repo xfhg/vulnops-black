@@ -124,6 +124,8 @@ def ordinary_cases(audit, *, from_audit=False):
 def case(kind, row, artifact, reason, *, publication=None, status=None):
     item = {"id": f"{kind}:{row['id']}", "title": row["title"], "artifact": artifact,
             "source_id": row["id"], "missing_proof": reason}
+    if row.get("severity") is not None:
+        item["severity"] = row["severity"]
     if publication:
         return report_case(item, row, publication["run_id"], status)
     return item
@@ -277,6 +279,11 @@ def finish(root, run, *, bundle=None, host=None, cancelled=lambda: False):
         explicit_endpoints = "endpoints" in row
         row.setdefault("endpoints", [])
         allowed = {"cases", "endpoints", "response_urls", "attack_path", "observation", "outcome", "scripts"}
+        if data.get("scope") and row.get("outcome") == "unresolved" and (
+                data.get("case_reconciliation") or "disposition" in row or "next_step" in row):
+            from live_risk import check_disposition
+            check_disposition(row)
+            allowed.update(("disposition", "next_step"))
         if data.get("scope") and "assessment" in row:
             allowed.add("assessment")
         if data.get("scope") and "replays" in row:

@@ -51,16 +51,16 @@ class LiveVerification(unittest.TestCase):
         self.url = "http://127.0.0.1:8080/api"
         self.config = self.root / "context/target.json"
         put(self.config, {"endpoints": [{"url": self.url, "repo": "shop"}]})
-        finding = {"id": "F-001", "title": "Private order", "status": "needs_environment"}
+        finding = {"id": "F-001", "title": "Private order", "status": "needs_environment", "severity": "high"}
         bundle(self.audit, "audit", [finding], input_claims=[
             {"input_ref": live.SAST + ":linked", "finding_ids": ["F-001"], "disposition": "eligible"},
             {"input_ref": live.SAST + ":closed", "finding_ids": [], "disposition": "rejected"}])
-        rows = [{"id": key, "title": "SAST case", "verification_level": "environment_required",
+        rows = [{"id": key, "title": "SAST case", "verification_level": "environment_required", "severity": "medium",
                  "validation": {"candidate_id": key, "status": "environment_required"}}
                 for key in ("linked", "closed", "open")]
         put(self.audit / live.SAST, rows)
         review_ref = "final-verification/results/AF-001.json"
-        dossier = {"id": "AF-001", "title": "Private order on clone"}
+        dossier = {"id": "AF-001", "title": "Private order on clone", "severity": "critical"}
         review = {"finding_id": "AF-001", "status": "needs_environment", "closure_reason": "Needs two users.",
                   "dossier_review": {"dossier_sha256": dossier_hash(dossier)}}
         put(self.adv / review_ref, review)
@@ -229,6 +229,51 @@ test -z "$VULNOPS_LIVE_HOST_CARGO_HOME"
                     {"host": "127.0.0.1", "protocol": "tcp", "networks": ["127.0.0.1/32"], "ports": [[8080, 8080]]}])
                 self.assertEqual(data["engine"], engine)
                 self.assertFalse((self.root / "context/live-scope.json").exists())
+
+    def test_case_reconciliation_preserves_severity_without_native_findings(self):
+        for engine in ("artex", "antifox", "strix"):
+            with self.subTest(engine=engine), patch.dict(os.environ, {"VULNOPS_APPLICATION_NAME": ""}):
+                run = live.prepare(self.root, engine=engine)
+                path = Path(run["workspace"]) / "results.json"
+                records = dict(receipts=[], observations=[], replays={}, limitations=[])
+                blocked = dict(cases=["audit:F-001", "advantage:AF-001"], outcome="unresolved",
+                               disposition="environment_blocked", attack_path="Owner then peer.",
+                               observation="Only the owner can sign in.", next_step="Supply a second | isolated user.")
+                untouched = dict(blocked, cases=["sast:open"], disposition="untested",
+                                 observation="No probe ran.", next_step="Exercise the authorized route.")
+                for change in (dict(disposition="contradicted"), dict(next_step=" "), dict(observation=""),
+                               dict(response_urls=[self.url]), dict(replays=["other"]), dict(source_severity="low"),
+                               dict(cases=["audit:F-001"]), dict(next_step="Authorization: Bearer synthetic-fixture-value")):
+                    put(path, [blocked, dict(untouched, **change)])
+                    with self.assertRaises(ValueError):
+                        live.finish(self.root, run["run"], bundle=records)
+                put(path, [blocked, {k: v for k, v in untouched.items() if k != "disposition"}])
+                with self.assertRaisesRegex(ValueError, "disposition"):
+                    live.finish(self.root, run["run"], bundle=records)
+                put(path, [blocked, untouched])
+                report = live.finish(self.root, run["run"], bundle=records).read_text()
+                metrics = json.loads((Path(run["output"]) / "metrics.json").read_text())
+                self.assertEqual(metrics["disposition_counts"], {"environment_blocked": 2, "untested": 1})
+                self.assertEqual(metrics["outcome_counts"]["unresolved"], 3)
+                rows = metrics["risk_assessments"]
+                self.assertEqual({r["id"]: r["source_severity"] for r in rows},
+                                 {"audit:F-001": "high", "sast:open": "medium", "advantage:AF-001": "critical"})
+                self.assertTrue(all(not r["native"] and r["service_risk"] is None for r in rows))
+                self.assertEqual(rows[1]["reason"], blocked["observation"])
+                self.assertEqual(rows[2]["next_step"], untouched["next_step"])
+                self.assertIn(r"Supply a second \| isolated user.", report)
+                self.assertIn("| advantage:AF-001 via F-001 | environment blocked | critical |", report)
+
+    def test_legacy_runs_can_finish_without_guessing_from_observation_text(self):
+        run = live.prepare(self.root, engine="strix")
+        path = Path(run["input"])
+        data = json.loads(path.read_text())
+        del data["case_reconciliation"]
+        put(path, data)
+        put(Path(run["workspace"]) / "results.json", [dict(cases=[c["id"] for c in data["cases"]],
+            outcome="unresolved", attack_path="Check read access.", observation="Blocked or untested.")])
+        report = live.finish(self.root, run["run"], bundle=dict(receipts=[], observations=[], replays={}, limitations=[]))
+        self.assertIn("3 without a recorded disposition (legacy)", report.read_text())
 
     def test_investigation_only_admits_selected_eligible_case(self):
         for engine in ("direct", "artex", "antifox", "strix", "both"):

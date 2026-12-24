@@ -59,7 +59,7 @@ def inventory(root, *, optional=False):
 
 def report_case(item, finding, run_id, status):
     """Project reviewed facts, without copying generated examples, secrets or runner state."""
-    fields = ("finding_kind", "category", "severity", "risk_score", "confidence", "attacker", "intended_behavior",
+    fields = ("finding_kind", "category", "risk_score", "confidence", "attacker", "intended_behavior",
               "attack_summary", "affected_components", "root_cause", "root_cause_location", "root_causes",
               "trace", "conditions", "exploitation", "primitive_steps", "transitions", "impact", "impact_limits",
               "source_refs", "evidence_refs", "independent_verification_ref", "reproduction_ref")
@@ -109,6 +109,8 @@ def input_record(root, mode, engine, scope_path, declared, *, target=None, appli
             "workspace": str(workspace), "output": str(output), "scope": scope, "live_config": settings,
             "endpoints": admitted, "unexecuted_leads": unexecuted, "target": str(root / "target"),
             "source_root": source_root, "sources": sources or {}, "cases": cases or [], "limitations": limitations or []}
+    if mode == "verify":
+        data["case_reconciliation"] = True  # Previously prepared runs can still finish.
     atomic_json(working / "input.json", data)
     return data
 

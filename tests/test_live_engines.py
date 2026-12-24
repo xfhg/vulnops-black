@@ -1220,6 +1220,7 @@ class ReplayPublication(unittest.TestCase):
             self.assertEqual((metrics["accepted_findings"], metrics["duplicate_observations"]), (2, 1))
             summary = bundle.reporting({**data, "mode": "verify"}, {**records, "reviews": []}, results)
             self.assertEqual(summary["outcome_counts"]["reproduced"], 3)
+            self.assertEqual(summary["disposition_counts"], {"reproduced": 3})
             self.assertTrue(all(r["service_risk"] is None for r in summary["risk_assessments"]))
 
     def test_scoped_verification_requires_replay_without_engine_findings(self):
@@ -1229,7 +1230,7 @@ class ReplayPublication(unittest.TestCase):
             helper = Path(data["workspace"]) / "helpers/control.py"
             helper.parent.mkdir(); helper.write_text("print('checked control')\n")
             row = {"cases": ["CASE-1"], "outcome": "contradicted", "response_urls": [host.endpoint], "scripts": ["helpers/control.py"]}
-            records = {"observations": [], "replays": {}}
+            records = {"observations": [], "replays": {}, "receipts": []}
             with self.assertRaisesRegex(ValueError, "independent replay"):
                 bundle.verify_reviews(data, [row], records)
             def observed_control(_data, _host, _argv, **_kwargs):
@@ -1238,6 +1239,7 @@ class ReplayPublication(unittest.TestCase):
             records["replays"][receipt["id"]] = receipt
             bundle.verify_reviews(data, [row], records)
             self.assertEqual(records["case_replays"], [{"cases": ["CASE-1"], "outcome": "contradicted", "replays": [receipt["id"]]}])
+            self.assertEqual(bundle.reporting(data, records, [row])["disposition_counts"], {"contradicted": 1})
 
     def test_replay_publication_docx_selection_and_source_handoff(self):
         with tempfile.TemporaryDirectory() as temp, server("antifox") as service:

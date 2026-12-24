@@ -238,6 +238,13 @@ reads the private records again and checks the [receipt schema](schemas/v2/live-
 | `replays/` | Each replay binds its run, input and scope to the helper's SHA-256, exit status, response URLs and result. The runner checks the helper before and after execution. Publication checks the archived and referenced helper bytes against the receipt. |
 | `engine-reviews.json` and verification's `case-replays.json` | Each source case has one disposition. Decisive reviews must agree with the case and cite its proof. Unreviewed observations remain unresolved. One receipt cannot prove separate effects. |
 
+The verification publisher rejects missing, duplicate and foreign case IDs.
+It expands grouped results by prepared ID in `metrics.json`, joins the source
+severity from intake and keeps the native ratings separate. New scoped runs
+require an explicit disposition, observation and next step for unresolved
+cases. Older inputs can finish without these fields. Their missing dispositions
+remain visible as legacy unresolved cases.
+
 Decisive scoped results require successful independent replays covering every
 claimed responding URL in scope. A demonstrated effect is `reproduced`. A
 control that refutes the claim yields `contradicted`. Missing access, timeouts

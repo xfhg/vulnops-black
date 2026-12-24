@@ -311,6 +311,9 @@ and CVSS scores. VulnOps assigns at least **High** priority to reproduced
 unauthorized privileged access or takeover of an account, session, server or
 other resource. A chain needs a replay of its final effect. Reports distinguish
 case outcomes from engine diagnostics such as missing coverage entries.
+Each scoped verification report retains the source severity for every case,
+even when no engine reports it. [Case reconciliation](WORKFLOWS.md#case-reconciliation)
+explains what prevented a decision and which safe test or prerequisite comes next.
 
 ## Live discovery
 

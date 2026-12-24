@@ -292,6 +292,11 @@ follow-up entries, agents without coverage entries and unmatched risk labels.
 A missing diagnostic breakdown means unknown. Never add those counts to
 unresolved cases. Discovery keeps its separate scenario inventory.
 
+For verification, `disposition_counts` counts each supplied case once.
+`risk_assessments` gives each case its own `disposition`, `reason` and
+`next_step` for follow-up. See [case reconciliation](../../WORKFLOWS.md#case-reconciliation).
+An absent source severity appears as unreported.
+
 `risk_assessments` preserves source severity and the engine's own rating
 and numeric CVSS when available. The [reviewer](../../.omp/main/vulnops-live-engines.md#impact-review-for-verification-and-discovery)
 assesses the actual consequence for a critical service. Unauthorized privileged

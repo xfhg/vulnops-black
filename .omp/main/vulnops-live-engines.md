@@ -52,6 +52,20 @@ Unmapped or unreviewed
 observations remain visible, unresolved leads. A scoped `direct` request uses
 the existing verification results and does not start an external engine.
 
+Reconcile every prepared case exactly once, including cases with no native
+observation. Preserve the source rating in the input. For each unresolved
+result, explain the evidence or blocker in `observation`, give a specific safe
+`next_step` and set `disposition` to one of the following values.
+
+- `inconclusive` means an attempt or lead lacks decisive independent evidence.
+- `environment_blocked` identifies a missing prerequisite for a valid test.
+- `safety_excluded` identifies a test that would exceed authorized limits.
+- `not_applicable` requires evidence the deployment lacks the relevant feature.
+- `untested` means no meaningful attempt is documented. Claim no responses or replays.
+
+Split cases with different blockers or follow-ups. Never infer a contradiction
+from an absent engine record. Do not add these fields to decisive results.
+
 For `mode: discover`, write `results.json` as an array matching the `discovery`
 definition in `schemas/v2/live-engine.schema.json`.
 

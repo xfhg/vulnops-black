@@ -317,6 +317,21 @@ when they share the same starting access, path, prerequisites and effect.
 | `contradicted` | The test exercised the relevant path and showed a control or behavior that contradicts the claim. |
 | `unresolved` | Missing access, an unverified responder, a timeout or insufficient evidence prevented a decision. |
 
+### Case reconciliation
+
+Scoped verification accounts for each selected source ID exactly once,
+including cases without an engine finding. A shared proof may cover several
+IDs. Each keeps its own source severity. The report separates reproduced
+and contradicted cases from the following five unresolved dispositions.
+
+| Disposition | What the reviewer must record |
+|---|---|
+| `inconclusive` | The observation or lead and which evidence would decide the claim. |
+| `environment_blocked` | The missing access, service or other prerequisite for a valid test. |
+| `safety_excluded` | The scope or safety boundary and a safe alternative or review step. |
+| `not_applicable` | Evidence that this deployment lacks the feature and when to reassess. |
+| `untested` | Why no meaningful attempt was documented and which test is outstanding. |
+
 Apply the verdict to the precise claim. If a case predicts a login redirect
 for an unrelated site, observing that redirect confirms the negative control.
 A separate claim about an attacker-controlled origin within the same site
