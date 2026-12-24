@@ -338,6 +338,26 @@ class Artex(Client):
     engine, username = "artex", "ARTEX"
     actions = {"pause", "resume", "resume_planning"}
 
+    def prepare_settings(self):
+        super().prepare_settings()
+        # This dedicated service has no human chat operator. Remove the handoff
+        # tool from workers before dispatch, without answering any challenge
+        # or changing target, intercept or permission decisions.
+        def handoff():
+            rows = self.request("GET", "/api/tools").get("tools", [])
+            matches = [t for t in rows if t.get("key") == "ask_operator"]
+            if len(matches) != 1 or matches[0].get("system") is not True:
+                raise APIError("ARTEX operator tool is missing or ambiguous")
+            return matches[0]
+
+        tool = handoff()
+        if tool["enabled"] and "worker" in tool["agents"]:
+            update = {k: tool[k] for k in ("description", "schema", "enabled")}
+            update["agents"] = [a for a in tool["agents"] if a != "worker"]
+            self.request("PUT", "/api/tools/ask_operator", update)
+            if "worker" in handoff()["agents"]:
+                raise APIError("ARTEX retained the interactive worker binding")
+
     @staticmethod
     def declared_target(data, target):
         # A pin belongs to one named starting endpoint. Never turn a network

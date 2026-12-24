@@ -113,6 +113,34 @@ def gateway(values, *, required=True):
     return {key: values[key] for key in GATEWAY_KEYS}
 
 
+WORKER_DIR = ROOT / "deploy/live-engines/artex-worker"
+
+
+def worker_image(pins):
+    # The cache key covers both immutable base images and the complete recipe.
+    inputs = [pins[key]["image"] for key in ("artex", "artex-worker")]
+    for path in ("Dockerfile", "requirements.txt", "chromium", "sitecustomize.py"):
+        inputs.append(hashlib.sha256((WORKER_DIR / path).read_bytes()).hexdigest())
+    return "vulnops-artex-worker:" + digest(inputs)
+
+
+def prepare_worker(pins, *, offline):
+    image = worker_image(pins)
+    inspect = ["docker", "image", "inspect", image]
+    cached = command(inspect, check=False)
+    if cached.returncode:
+        if offline:
+            raise RuntimeError("missing prepared ARTEX worker; run live-engines.py install on the build host")
+        command(["docker", "build", "--pull=false", "--tag", image,
+                 "--build-arg", "ARTEX=" + pins["artex"]["image"],
+                 "--build-arg", "WORKER=" + pins["artex-worker"]["image"], str(WORKER_DIR)], timeout=1800)
+        cached = command(inspect)
+    row = json.loads(cached.stdout)[0]
+    if (row["Os"], row["Architecture"], row["Config"]["User"]) != ("linux", "amd64", "10001:10001"):
+        raise RuntimeError("unexpected ARTEX worker platform or user")
+    return row
+
+
 def compose_document(state=STATE, pins=None):
     pins = pins or locks()
     state = str(Path(state))
@@ -134,7 +162,7 @@ def compose_document(state=STATE, pins=None):
     runner = base("artex-runner", "artex")
     runner.update(networks=["artex-private"], volumes=["/var/run/docker.sock:/var/run/docker.sock",
         state + "/artex/data/tasks:/app/data/tasks", state + "/artex/data/egress-audit:/app/data/egress-audit"], environment={
-        "ARTEX_RUNNER_TOKEN": "${ARTEX_RUNNER_TOKEN}", "ARTEX_WORKER_IMAGE": pins["artex-worker"]["image"],
+        "ARTEX_RUNNER_TOKEN": "${ARTEX_RUNNER_TOKEN}", "ARTEX_WORKER_IMAGE": "${ARTEX_WORKER_IMAGE:-" + worker_image(pins) + "}",
         "ARTEX_EGRESS_PROXY_IMAGE": pins["artex-egress-proxy"]["image"], "ARTEX_WORKSPACE_ROOT": "/app/data/tasks",
         "ARTEX_HOST_WORKSPACE_ROOT": state + "/artex/data/tasks", "ARTEX_AUDIT_ROOT": "/app/data/egress-audit",
         "ARTEX_HOST_AUDIT_ROOT": state + "/artex/data/egress-audit", "ARTEX_TASK_NET_PREFIX": PREFIX, "ARTEX_EGRESS_NET": NETWORK},
@@ -359,6 +387,9 @@ class Host:
             self.strix = self.client(engine)
             self.strix.health()
             return self.strix
+        if engine == "artex":
+            # Pin the runner to the inspected local image even if a tag moves.
+            self.values["ARTEX_WORKER_IMAGE"] = prepare_worker(self.pins, offline=True)["Id"]
         self.configure_files()
         self.compose("up", "-d", "--wait", "--wait-timeout", "180", engine, timeout=240)
         client = self.client(engine)
@@ -523,5 +554,6 @@ class Host:
             sizes[name] = image["Size"]
             if name != "strix" and pin.get("revision") and image.get("Config", {}).get("Labels", {}).get("org.opencontainers.image.revision") != pin["revision"]:
                 raise RuntimeError(name + " image revision differs from lock")
+        sizes["artex-worker-prepared"] = prepare_worker(self.pins, offline=offline)["Size"]
         return {"free_disk_gib": self.disk_check(), "expanded_image_bytes": sizes,
                 "compose": command(["docker", "compose", "version", "--short"]).stdout.strip()}

@@ -132,6 +132,13 @@ class RESTFixture:
             return 200, {"token": "fixture-session"}
         if auth != "Bearer fixture-session":
             return 401, {"error": "authentication required"}
+        if self.engine == "artex" and path == "/api/tools":
+            tool = self.data.setdefault("handoff", {"key": "ask_operator", "system": True, "enabled": True,
+                                       "description": "human input", "agents": ["worker", "pentest"], "schema": {"type": "object"}})
+            return 200, {"tools": [tool]}
+        if self.engine == "artex" and path == "/api/tools/ask_operator" and method == "PUT":
+            self.data["handoff"].update(body)
+            return 200, {"ok": True}
         if path == "/api/settings" or path in {"/api/llm/pool", "/api/llm/profiles/active"}:
             return 200, {"ok": True}
         if path == "/api/llm/profiles":
@@ -646,16 +653,33 @@ class Adapters(unittest.TestCase):
         scope["exclusions"] = [{"cidr": "192.0.2.10/32", "protocol": "tcp", "ports": [443]}]
         self.assertFalse(api.Artex.declared_target(compile_data(), target))
 
+    def test_worker_cache_tracks_both_inputs_and_never_builds_at_runtime(self):
+        pins = contract.locks()
+        original = host_module.worker_image(pins)
+        for key in ("artex", "artex-worker"):
+            with patch.dict(pins[key], image="changed"):
+                self.assertNotEqual(original, host_module.worker_image(pins))
+        with patch.object(host_module, "command", return_value=Mock(returncode=1)) as run:
+            with self.assertRaisesRegex(RuntimeError, "missing prepared"):
+                host_module.prepare_worker(pins, offline=True)
+            run.assert_called_once_with(["docker", "image", "inspect", original], check=False)
+
     def test_host_authenticates_before_checking_protected_build_identity(self):
         for engine in contract.PAIR:
             with self.subTest(engine=engine), tempfile.TemporaryDirectory() as temp, server(engine) as service:
                 with patch.object(host_module, "read_env", return_value={}):
                     host = host_module.Host(state=Path(temp), env_file=Path(temp) / "engines.env")
-                with patch.object(host_module.os, "chown") as chown, patch.object(host, "compose"), patch.object(host, "firewall"), \
+                with patch.object(host_module, "prepare_worker", return_value={"Id": "sha256:local"}) as prepare, \
+                     patch.object(host_module.os, "chown") as chown, patch.object(host, "compose"), patch.object(host, "firewall"), \
                      patch.object(host, "assert_no_foreign_workers"), patch.object(host, "remove_workers"), \
                      patch.object(host, "worker_inventory", return_value=([], [])), \
                      patch.object(host, "client", side_effect=lambda _: service.client()):
                     self.assertEqual(host.start(engine).health()["version"], service.data["health"]["version"])
+                    if engine == "artex":
+                        prepare.assert_called_once_with(host.pins, offline=True)
+                        self.assertEqual(host.environment()["ARTEX_WORKER_IMAGE"], "sha256:local")
+                    else:
+                        prepare.assert_not_called()
                     chown.assert_called_once_with(Path(temp) / "artex/data", 0, 10001)
                     self.assertEqual((Path(temp) / "artex/data").stat().st_mode & 0o777, 0o750)
                     first_health = next(row for row in service.requests if row[1] == "/api/health")
@@ -673,10 +697,25 @@ class Adapters(unittest.TestCase):
                     client = service.client()
                     client.authenticate()
                     client.prepare_settings()
-                    self.assertEqual(service.requests[-1][3], {"web_search_enabled": False})
+                    self.assertEqual([r[3] for r in service.requests if r[1] == "/api/settings"], [{"web_search_enabled": False}])
+                    client.prepare_settings()
+                    writes = [r[3] for r in service.requests if r[:2] == ("PUT", "/api/tools/ask_operator")]
+                    self.assertEqual(writes, [{"agents": ["pentest"], "description": "human input", "enabled": True,
+                                               "schema": {"type": "object"}}] if engine == "artex" else [])
                     client.create(data, 3)
                     body = next(row[3] for row in service.requests if row[:2] == ("POST", "/api/tasks"))
                     self.assertFalse({"timeout_seconds", "plan_quiet_mode", "coverage_enabled", "seed_first_intent"} & body.keys())
+
+    def test_unavailable_or_unchanged_operator_tool_blocks_unattended_launch(self):
+        with server("artex") as service:
+            client = service.client()
+            client.authenticate()
+            service.overrides["PUT", "/api/tools/ask_operator"] = (200, {"ok": True})
+            with self.assertRaisesRegex(api.APIError, "interactive worker binding"):
+                client.prepare_settings()
+            service.overrides["GET", "/api/tools"] = (200, {"tools": []})
+            with self.assertRaisesRegex(api.APIError, "missing or ambiguous"):
+                client.prepare_settings()
 
     def test_collect_preserves_late_rows_and_full_redacted_text(self):
         rows = [{"id": i, "summary": "x" * 13000 + " end"} for i in range(1, 132)]

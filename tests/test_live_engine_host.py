@@ -16,7 +16,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 from live_contract import compile_scope, config
-from live_host import Host, command
+from live_host import Host, command, prepare_worker
 import live_strix
 from live_replay import scoped_process
 from live_bundle import publication_directory
@@ -26,6 +26,34 @@ from live_supervisor import ownership, recover_orphans
 @unittest.skipUnless(platform.system() == "Linux" and os.environ.get("VULNOPS_LIVE_HOST_TEST") == "1",
                      "requires explicit VULNOPS_LIVE_HOST_TEST=1 on the installed Linux host")
 class LiveEngineHost(unittest.TestCase):
+    def test_artex_worker_dependencies_and_tunnel(self):
+        # A local proxy inside a networkless worker. No live target or browser.
+        worker = prepare_worker(Host().pins, offline=True)
+        command(["docker", "run", "--rm", "--pull=never", "--network", "none",
+                 "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
+                 "-e", "HTTP_PROXY=http://127.0.0.1:3128", worker["Id"], "python", "-B", "-c", """
+import http.client, os, requests, shutil, threading, websocket
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from playwright.sync_api import sync_playwright
+assert os.geteuid() == 10001 and shutil.which("node") and shutil.which("chromium")
+class Proxy(BaseHTTPRequestHandler):
+    def do_CONNECT(self):
+        self.send_response(200 if self.path == "service.invalid:8443" else 403)
+        self.end_headers()
+with HTTPServer(("127.0.0.1", 3128), Proxy) as server:
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    conn = http.client.HTTPConnection("service.invalid", 8443, timeout=3)
+    conn.connect()
+    conn.close()
+    try:
+        http.client.HTTPConnection("service.invalid", 8444, timeout=3).connect()
+    except OSError as exc:
+        assert "403" in str(exc)
+    else:
+        raise AssertionError("Proxy refusal ignored")
+    server.shutdown()
+"""])
+
     def test_artex_executor_can_open_task_but_not_private_records(self):
         with tempfile.TemporaryDirectory() as tmp:
             host = Host(state=Path(tmp))

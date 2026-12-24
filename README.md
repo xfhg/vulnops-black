@@ -287,7 +287,7 @@ Standard engine verification passes each case ID, title, source artifact and mis
 
 | Engine | Runtime on BlackArch | What to inspect |
 | --- | --- | --- |
-| [ARTEX](https://github.com/BaaRai/ARTEX) 0.7.1 | Planner, private runner, sandboxed workers, egress proxy and a dedicated database | Target permissions, traffic-bound findings and outstanding operator decisions. |
+| [ARTEX](https://github.com/BaaRai/ARTEX) 0.7.1 | Planner, private runner, sandboxed Python and Chromium workers, egress proxy and a dedicated database | Workers run without chat handoffs. Target permissions and evidence checks stay active. |
 | [AntiFox](https://github.com/AntiFox-AI/antifox) 2.1.0 | Investigation service, captured traffic and a separate database | Task observations and replayed effects. The native DOCX remains in private storage. |
 | [Strix](https://github.com/usestrix/strix) 1.8.1 | Unprivileged non-interactive CLI with a per-run Docker interface and a pinned sandbox | Native finding records, final report, run identity and coverage gaps. |
 

@@ -127,9 +127,15 @@ It cannot write the mount root or open the private transcript and traffic
 directories. A symlink error can also indicate a parent permission failure.
 Keep the native path checks enabled.
 
-ARTEX keeps its target gate enabled. A request for operator input pauses
-the affected work item. The planner can still dispatch other goals or
-wait for a scheduled check. The adapter does not invent an answer or choose a worker tool.
+VulnOps removes the interactive `ask_operator` binding from ARTEX workers
+before dispatch. It verifies the setting through the native API. Other
+bindings, target approvals and tool permissions are unchanged. A missing
+credential or inaccessible prerequisite remains a limitation. VulnOps
+never submits an operator reply or executes a worker's requested command.
+The native planner can still dispatch other goals and schedule checks.
+ARTEX can still pause a work item if it detects repeated polling or
+identical probes. These safeguards stay enabled. If the planner exhausts
+its recovery options, VulnOps records the limitation and closes the run.
 An engine report alone does not establish an exploit.
 
 ARTEX and AntiFox renew an expired local API session on HTTP 401 and retry
@@ -183,7 +189,21 @@ run. An external gateway must support Chat Completions and function calls.
 
 ## Host preparation
 
-The administrator needs Docker, systemd, nftables, Bubblewrap, `nsenter`, `setpriv` and privileged host access. Install the [offline audit package](../../offline.md) separately from the live runtime cache. A preloaded host must have all seven images, the correct Compose executable and the verified Strix CLI archive. Preparing an offline image does not authenticate a user.
+The administrator needs Docker, systemd, nftables, Bubblewrap, `nsenter`, `setpriv` and privileged host access. Install the [offline audit package](../../offline.md) separately from the live runtime cache. A preloaded host must have all seven upstream images, the prepared ARTEX worker, the correct Compose executable and the verified Strix CLI archive. Preparing an offline image does not authenticate a user.
+
+Connected installation builds the [worker](artex-worker/Dockerfile) once
+from the locked ARTEX worker and controller. It installs [hash-checked
+Python wheels](artex-worker/requirements.txt) and reuses the controller's
+Chromium. Keep the resulting image in the offline cache. Its name depends
+on the image pins and build inputs. The doctor checks for that exact build.
+Changing those inputs requires a new connected install. Engine startup
+and offline installation never build or download the worker.
+
+Python, Requests, Node and Playwright run inside the task sandbox. The worker
+routes Python standard-library connections and Chromium through the existing
+per-task proxy. A refused tunnel fails without a direct retry. The runner
+still uses a read-only root filesystem, a private network, a single task
+mount and UID 10001. The controller does not start a browser verification pass.
 
 The [image lock](images.lock.json) pins seven Linux AMD64 images, Compose
 and the [Strix CLI](https://github.com/usestrix/strix/releases/tag/v1.8.1).

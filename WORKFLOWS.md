@@ -279,8 +279,9 @@ for a native terminal state, cancellation, an explicit deadline or a failure.
 Target access closes before collection. Cleanup stops the stack and removes
 owned workers and sandboxes. A cleanup failure blocks the next engine.
 
-- ARTEX keeps its target gate enabled. A request that needs an operator
-  decision stays unresolved. VulnOps supplies no invented reply.
+- ARTEX runs with the worker chat handoff disabled. The target gate stays
+  enabled. A request that needs an operator decision stays unresolved.
+  VulnOps supplies no invented reply.
 - AntiFox can restart with target access closed to produce a private English
   DOCX for independently reproduced AntiFox IDs. An empty selection skips export.
 - The Strix adapter checks the native run, targets, instructions, findings

@@ -13,7 +13,7 @@ import sys
 import time
 
 from live_contract import ENGINES, ROOT, atomic_json, checked_json, config, safe_text, selected_engines
-from live_host import STATE, GATEWAY_KEYS, Host, close_firewall, command, gateway, initialize_env
+from live_host import STATE, GATEWAY_KEYS, Host, close_firewall, command, gateway, initialize_env, prepare_worker
 from live_supervisor import cancel_run, execute, now, owner_alive, ownership, prepared, recover_orphans
 
 
@@ -48,6 +48,11 @@ def doctor(host):
                 images[name]["digest_matches"] = any(ref.endswith("@" + pin["image"].split("@")[1]) for ref in row["RepoDigests"])
             else:
                 images[name]["revision_matches"] = not pin.get("revision") or pin["revision"] == revision
+    try:
+        prepare_worker(host.pins, offline=True)
+        images["artex-worker"]["prepared"] = True
+    except RuntimeError:
+        images["artex-worker"]["prepared"] = False
     return {"platform": platform.system() + "/" + platform.machine(), "compose": command(["docker", "compose", "version", "--short"]).stdout.strip(),
             "gateway_configured": gateway(host.values, required=False) is not None, "images": images,
             "model_source": "external" if any(host.values.get(k) for k in GATEWAY_KEYS) else "audit",

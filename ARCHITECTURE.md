@@ -132,6 +132,13 @@ to open task directories. Traffic and transcript directories stay private.
 The writable leaf belongs to a task. The supervisor's state directory stays
 private (0700), and the native file tools enforce their workspace boundary.
 
+The installer prepares a worker from the locked ARTEX images and pinned
+Python wheels. The runner selects the local image by ID. Python's
+`socket.create_connection` and Chromium use the existing task proxy. Direct external
+routes stay unavailable. The adapter removes only the worker binding for
+`ask_operator` and verifies that change before the task starts. It neither
+grants permissions nor answers a human challenge.
+
 The engine chooses its own tests. The assignment excludes the checkout,
 generated examples, scenario inventories and other engines' findings.
 Discovery may link an audit for navigation but sends no cases. Neither
