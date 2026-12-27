@@ -83,6 +83,9 @@ def aggregate(data, state, record):
             if observation["id"] in owners:
                 raise ValueError("native task reused an earlier observation identity")
             owners[observation["id"]] = entry
+        identities = {(r["engine"], r["task_id"]) for r in receipts if r["task_id"] is not None}
+        if any((r["engine"], r["task_id"]) in identities for r in runs):
+            raise ValueError("native task reused across assignments")
         receipts.extend(runs)
         rows.extend(observations)
     return receipts, rows, owners

@@ -46,8 +46,10 @@ def contributions(data, bundle):
         validate(row, "contribution")
         oid, key, rid, fact = row["observation_id"], row["case"], row["replay"], row["fact"]
         review = reviews.get(oid, {})
-        if (review.get("outcome") != "reproduced" or key not in review["cases"] or rid not in review["replays"]
-                or (oid, key, rid, row["requirement"]) in seen):
+        original = (review.get("outcome") == "reproduced" and key in review["cases"] and rid in review["replays"])
+        related = any(d["outcome"] == "reproduced" and rid in d["replays"] and oid in d["observations"]
+                      and any(o["case"] == key for o in d["origins"]) for d in bundle.get("related", []))
+        if not (original or related) or (oid, key, rid, row["requirement"]) in seen:
             raise ValueError("invalid or duplicate contribution")
         seen.add((oid, key, rid, row["requirement"]))
         replay = bundle["replays"][rid]

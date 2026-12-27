@@ -45,12 +45,13 @@ class Benchmark(unittest.TestCase):
                 save("scope.json", dict(sha256="scope"))
                 save("engine-reviews.json", [])
                 save("observations.json", [])
-                save("engine-runs.json", dict(receipts=[]))
+                tasks = [] if name == "direct" else [dict(run=name, engine=name, cleanup="complete", scope_sha256="scope")]
+                save("engine-runs.json", dict(receipts=tasks))
                 save("case-replays.json", [dict(cases=["audit:X"], replays=["RP-case"])])
-                (publication / "replays/fixture.py").write_text("print(1)")
+                (publication / "replays/RP-case.py").write_text("print(1)")
                 save("replays/RP-case.json", dict(id="RP-case", run=name, scope_sha256="scope", exit_code=0,
                      limitation="", result=dict(outcome="reproduced", response_urls=["http://fixture"]),
-                     helper_artifact="replays/fixture.py", script_sha256=hashlib.sha256(b"print(1)").hexdigest()))
+                     helper_artifact="replays/RP-case.py", script_sha256=hashlib.sha256(b"print(1)").hexdigest()))
             path = folder / "trials.json"
             path.write_text(json.dumps(trials))
             output = evaluate(path)
@@ -61,6 +62,31 @@ class Benchmark(unittest.TestCase):
                 evaluate(path)
             trials[1]["instance"] = "artex"
             path.write_text(json.dumps(trials))
-            (publication / "replays/fixture.py").write_text("changed")
+            # A distinct effect may be proven even when the original claim stays open.
+            case = "audit:X"
+            measured = dict(case=case, effect="delegation", authority="peer", consequence="new role")
+            extra = dict(outcome="reproduced", relationship="additional_consequence",
+                         origins=[dict(case=case)], replays=["RP-extra"], effect="delegation",
+                         proof={"authority": "peer", "consequence": "new role"})
+            save("results.json", dict(run=name, results=[dict(cases=[case], outcome="unresolved")],
+                                      related_discoveries=[extra]))
+            save("case-replays.json", [dict(cases=[case], replays=[])])
+            (publication / "replays/RP-extra.py").write_bytes(b"print(1)")
+            replay = json.loads((publication / "replays/RP-case.json").read_text())
+            replay.update(id="RP-extra", helper_artifact="replays/RP-extra.py")
+            replay["result"]["observation"] = json.dumps(dict(related=[measured]))
+            save("replays/RP-extra.json", replay)
+            effect = dict(effect_id="new role", receipt="RP-extra", material=True, reason="delegated role")
+            trials[1]["review"] = {case: dict(review, outcome="unresolved", effects=[effect, effect])}
+            path.write_text(json.dumps(trials))
+            changed = evaluate(path)["trials"][1]
+            self.assertEqual(changed["counts"]["unresolved"], 1)
+            self.assertEqual(changed["operator_value"]["added_effects"], ["new role"])
+            measured.update(case="wrong")
+            replay["result"]["observation"] = json.dumps(dict(related=[measured]))
+            save("replays/RP-extra.json", replay)
+            with self.assertRaisesRegex(ValueError, "unmeasured"):
+                evaluate(path)
+            (publication / "replays/RP-extra.py").write_text("changed")
             with self.assertRaisesRegex(ValueError, "invalid replay"):
                 evaluate(path)

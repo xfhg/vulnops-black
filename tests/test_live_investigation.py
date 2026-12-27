@@ -305,6 +305,11 @@ class Paired(unittest.TestCase):
                    fact="Fixture control", reason="Identifies the control path.")
         put(self.work / "contributions.json", [row])
         self.assertEqual(contributions(self.data, bundle)[0]["engine"], "artex")
+        bundle["reviews"][0].update(outcome="unresolved", replays=[])
+        with self.assertRaisesRegex(ValueError, "contribution"):
+            contributions(self.data, bundle)
+        bundle["related"] = [dict(outcome="reproduced", observations=[oid], origins=[dict(case=self.key)], replays=[rid])]
+        self.assertEqual(contributions(self.data, bundle)[0]["task"], "7")
         for change in (dict(fact="other"), dict(observation_id="antifox:8:41")):
             put(self.work / "contributions.json", [dict(row, **change)])
             with self.assertRaises(ValueError):
@@ -313,6 +318,15 @@ class Paired(unittest.TestCase):
         put(self.work / "resource-metrics.json", dict(run=self.data["run"], source="operator", target_errors=-1))
         with self.assertRaises(ValueError):
             telemetry(self.data)
+
+    def test_gateway_failure_preserves_both_unstarted_tasks(self):
+        from live_bundle import load_records
+        def fail():
+            raise RuntimeError("unavailable")
+        self.host.check_gateway = fail
+        self.assertEqual([r["status"] for r in self.execute()["engines"]], ["not_started"] * 2)
+        self.assertEqual(len(load_records(self.data, self.host.state)["receipts"]), 2)
+        self.assertFalse(self.goals)
 
     def test_foreign_reference_cleanup_and_stop(self):
         from live_supervisor import cancel_run

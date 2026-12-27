@@ -119,6 +119,8 @@ class Client:
                 self.token = None
                 self.login()
                 return self.request(method, route, body, binary=binary, limit=limit, _renew=False)
+            if code in {408, 502, 503, 504} and route.startswith("/api/tasks/") and method == "GET":
+                raise TransportError(f"{self.engine} task status unavailable over HTTP {code}") from None
             if code in {401, 403}:
                 raise APIError(f"{self.engine} {method} {route.split('?')[0]} returned HTTP {code}") from None
             raise APIError(f"{self.engine} {method} {route.split('?')[0]} returned HTTP {code}: " + message) from None

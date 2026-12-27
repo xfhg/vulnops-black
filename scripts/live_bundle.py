@@ -36,7 +36,10 @@ def load_records(data, state=STATE):
     if record:
         receipts, observations, owners = aggregate(data, state, record)
     else:
-        receipts, observations = private_records(data, state)
+        # An operator may stop before the first assignment. No proof can be admitted in that case.
+        receipts, observations = private_records(data, state, complete=not data.get("investigation_version"))
+        if data.get("investigation_version") and receipts:
+            raise ValueError("missing investigation history for existing native receipts")
         owners = {}
     replay_dir = Path(state) / "runs" / data["run"] / "replays"
     replays, replay_helpers = {}, {}
@@ -47,7 +50,7 @@ def load_records(data, state=STATE):
         helper = inside(replay_dir, replay_dir.parent / row["helper_artifact"]).read_bytes()
         if hashlib.sha256(helper).hexdigest() != row["script_sha256"]:
             raise ValueError("archived replay helper integrity check failed")
-        if record and row.get("assignment") not in {a["id"] for a in record["assignments"]}:
+        if data.get("investigation_version") and (not record or row.get("assignment") not in {a["id"] for a in record["assignments"]}):
             raise ValueError("unassigned replay")
         if "parts" in row or "parts_sha256" in row:
             if not row.get("parts") or digest(row["parts"]) != row.get("parts_sha256"):

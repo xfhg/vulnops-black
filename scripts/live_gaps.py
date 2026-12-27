@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from live_assignments import aggregate, bind, save, task_input
-from live_contract import checked_json, digest, mirror_json
+from live_contract import checked_json, digest, safe_text, selected_engines
 from live_investigation import facts, validate
 
 
@@ -81,7 +81,17 @@ def dispatch(data, host, *, follow=False, cancelled=lambda: False, execute_task=
         from live_supervisor import private_records
         rows, _ = private_records(task, host.state, complete=False)
         if not rows:
-            (execute_task or execute)(task, host, cancelled=cancelled)
+            try:
+                (execute_task or execute)(task, host, cancelled=cancelled)
+            except (OSError, RuntimeError, ValueError) as exc:
+                # A failed gateway preflight must not strand the run or invent native execution.
+                if private_records(task, host.state, complete=False)[0]:
+                    raise
+                from live_supervisor import new_receipt, save_record
+                for engine in selected_engines(task["engine"]):
+                    receipt = new_receipt(task, engine, host.pins, host.values.get("LIVE_LLM_MODEL", ""),
+                                          not_started="Preflight failed. " + safe_text(str(exc), 400))
+                    save_record(host.state / "runs" / entry["id"] / engine, receipt, [])
         else:
             # Partial jobs can be reconciled by recovery alone.
             private_records(task, host.state)

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter, defaultdict
+from datetime import datetime
 import hashlib
 import json
 import math
@@ -10,6 +11,8 @@ from pathlib import Path
 import statistics
 
 BASE = "0ac3d9a9de59676ee6fdfead84432c6dfeca676a"
+CHECKPOINTS = {"baseline": BASE, "stage4": "19e8d737958aed751673b7f452bdd0f40fdfff05",
+               "stage5": "0079a51ddef8585664d885a5fa43a93cd86c62d5"}
 METHODS = ("direct", "artex", "antifox", "strix", "both")
 APPLICATIONS = ("NodeGoat", "VAmPI", "Juice Shop", "WebGoat", "holdout")
 PARITY = ("revision", "audit", "advantage", "configuration", "identities", "seed", "permissions",
@@ -50,6 +53,28 @@ def number(value):
     return type(value) in (float, int) and math.isfinite(value) and value >= 0
 
 
+def sha(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()
+
+
+def proof(root, rid, run, scope, outcome):
+    replay = read(contained(root, "replays/" + rid + ".json"))
+    if (replay["id"] != rid or replay["run"] != run or replay["exit_code"] != 0
+            or replay["scope_sha256"] != scope or not replay["result"]["response_urls"]
+            or replay["limitation"] or replay["result"]["outcome"] != outcome
+            or not replay["helper_artifact"].startswith("replays/" + rid + ".")
+            or hashlib.sha256(contained(root, replay["helper_artifact"]).read_bytes()).hexdigest() != replay["script_sha256"]):
+        raise ValueError("invalid replay")
+    if replay.get("parts_sha256") or "parts" in replay:
+        if sha(replay["parts"]) != replay["parts_sha256"]:
+            raise ValueError("replay manifest differs")
+        for index, part in enumerate(replay["parts"], 1):
+            if (part["path"] != f"replays/{rid}-{index}.part"
+                    or sha(read(contained(root, part["path"]))) != part["sha256"]):
+                raise ValueError("replay evidence changed")
+    return replay
+
+
 def adjudicate(entry, directory):
     """Use a separate review against frozen, already published evidence in every arm."""
     root = contained(directory, entry["publication"])
@@ -57,8 +82,10 @@ def adjudicate(entry, directory):
     comparison = metrics["comparison"]
     if comparison["mode"] != "verify" or comparison["engine"] != entry["method"]:
         raise ValueError("wrong publication for trial")
-    if entry["version"] == "baseline" and entry["commit"] != BASE:
-        raise ValueError("baseline changed")
+    if entry["version"] in CHECKPOINTS and entry["commit"] != CHECKPOINTS[entry["version"]]:
+        raise ValueError("frozen checkpoint changed")
+    if entry["operator_minutes"] is not None and not number(entry["operator_minutes"]):
+        raise ValueError("invalid operator time")
     if any(not entry["controls"].get(k) for k in PARITY):
         raise ValueError("incomplete controls (use 'none' for an absent linked audit)")
     if any(not number(entry["seconds"][phase]) for phase in PHASES):
@@ -69,12 +96,27 @@ def adjudicate(entry, directory):
     by_case = {c: row["replays"] for row in read(root / "case-replays.json") for c in row["cases"]}
     if set(by_case) != set(selected):
         raise ValueError("incomplete case-to-replay mapping")
+    related = defaultdict(list)
+    for discovery in results.get("related_discoveries", []):
+        if discovery["outcome"] != "reproduced" or discovery["relationship"] == "unrelated":
+            continue
+        for origin in discovery["origins"]:
+            if origin["case"] not in selected:
+                raise ValueError("foreign discovery origin")
+            for rid in discovery["replays"]:
+                related[origin["case"], rid].append(discovery)
     scope_hash = read(root / "scope.json")["sha256"]
     effects, counts, chains = set(), Counter(), set()
     credited = {}
     engine_reviews = {r["observation_id"]: r for r in read(root / "engine-reviews.json")}
     observations = {r["id"]: r for r in read(root / "observations.json")}
     receipts = read(root / "engine-runs.json")["receipts"]
+    expected = {"both": ["artex", "antifox"], "direct": []}.get(entry["method"], [entry["method"]])
+    assignments = defaultdict(list)
+    for receipt in receipts:
+        assignments[receipt["run"]].append(receipt["engine"])
+    if (expected and results["run"] not in assignments or any(v != expected for v in assignments.values())):
+        raise ValueError("missing or incorrect engine assignment")
     if any(r["cleanup"] != "complete" or r["scope_sha256"] != scope_hash for r in receipts):
         raise ValueError("incomplete cleanup or wrong scope")
     for case, review in entry["review"].items():
@@ -85,8 +127,12 @@ def adjudicate(entry, directory):
             raise ValueError("record the independent executable and chain determinations")
         if outcome != "unresolved" and (not review["executable"] or not by_case[case]):
             raise ValueError("a decisive claim requires matching executable evidence")
-        if outcome == "reproduced" and not review["effects"]:
-            raise ValueError("missing reviewed consequence")
+        if outcome == "reproduced" and not any(e["receipt"] in by_case[case] for e in review["effects"]):
+            raise ValueError("missing reviewed consequence for original claim")
+        if outcome == "contradicted":
+            if review.get("control_receipt") not in by_case[case]:
+                raise ValueError("missing independent control")
+            proof(root, review["control_receipt"], results["run"], scope_hash, outcome)
         counts[outcome] += 1
         counts["avoidable_exclusions"] += int(bool(review.get("avoidable_exclusion")))
         counts["recovered_gaps"] += int(bool(review.get("recovered_gap")))
@@ -100,14 +146,16 @@ def adjudicate(entry, directory):
             counts["overturned_" + original] += 1
         for effect in review["effects"]:
             rid = effect["receipt"]
-            if rid not in by_case[case] or Path(rid).name != rid:
+            extra = related[case, rid]
+            if (rid not in by_case[case] and not extra) or Path(rid).name != rid:
                 raise ValueError("unlinked evidence")
-            replay = read(contained(root, "replays/" + rid + ".json"))
-            if (replay["id"] != rid or replay["run"] != results["run"] or replay["exit_code"] != 0
-                    or replay["scope_sha256"] != scope_hash or not replay["result"]["response_urls"]
-                    or replay["limitation"] or replay["result"]["outcome"] != "reproduced"
-                    or hashlib.sha256(contained(root, replay["helper_artifact"]).read_bytes()).hexdigest() != replay["script_sha256"]):
-                raise ValueError("invalid replay")
+            replay = proof(root, rid, results["run"], scope_hash, "reproduced")
+            if extra:
+                measured = json.loads(replay["result"]["observation"]).get("related", [])
+                extra = [d for d in extra if any(m["case"] == case and m["effect"] == d["effect"]
+                                               and all(m[k] == v for k, v in d["proof"].items()) for m in measured)]
+                if not extra and rid not in by_case[case]:
+                    raise ValueError("unmeasured related consequence")
             if type(effect["material"]) is not bool or not effect["reason"].strip():
                 raise ValueError("explain materiality independently")
             if effect["material"]:
@@ -118,8 +166,14 @@ def adjudicate(entry, directory):
                     source = observations[oid]
                     linked = engine_reviews[oid]
                     native = next(r for r in receipts if r["engine"] == source["engine"] and r["task_id"] == source["task_id"])
-                    if (case not in linked["cases"] or rid not in linked["replays"] or linked["outcome"] != "reproduced"
-                            or not native["finished_at"] or native["finished_at"] > replay["started_at"]
+                    original = (case in linked["cases"] and rid in linked["replays"] and linked["outcome"] == "reproduced")
+                    recorded = any(c["case"] == case and c["observation_id"] == oid and c["replay"] == rid
+                                   and c["task"] == native["task_id"] and c["assignment"] == native["run"]
+                                   for c in metrics.get("attributed_contributions", []))
+                    if (not (original or any(oid in d["observations"] for d in extra))
+                            or ("attributed_contributions" in metrics and not recorded)
+                            or not native["finished_at"]
+                            or datetime.fromisoformat(native["finished_at"]) > datetime.fromisoformat(replay["started_at"])
                             or not effect.get("contribution", "").strip()):
                         raise ValueError("unsubstantiated engine attribution")
                     credited.setdefault(effect["effect_id"], set()).add(oid)
@@ -156,6 +210,8 @@ def evaluate(path):
         if key in trials or not any(all(entry[k] == v for k, v in row.items()) for row in schedule(entry["repetition"])):
             raise ValueError("invalid or duplicate trial")
         trials[key] = trial = dict(entry)
+        if entry["status"] not in ("complete", "blocked", "failed_start", "interrupted", "pending"):
+            raise ValueError("unrecognized trial disposition")
         if entry["status"] != "complete":
             if not entry["reason"]:
                 raise ValueError("explain incomplete trials")
