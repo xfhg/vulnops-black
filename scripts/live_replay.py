@@ -239,4 +239,7 @@ def replay(data, host, name, *, cancelled=lambda: False, runner=scoped_process):
     saved_helper.chmod(0o600)
     atomic_json(host.state / "runs" / data["run"] / "replays" / (rid + ".json"), receipt)
     mirror_json(data, rid + ".json", receipt, replay=True)
+    if data.get("investigation_version"):
+        from live_proof import update_coverage
+        update_coverage(data, host.state, receipt)
     return receipt

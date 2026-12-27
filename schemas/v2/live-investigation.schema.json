@@ -75,6 +75,101 @@
           }
         }
       }
+    },
+    "measurement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "case",
+        "requirement",
+        "value",
+        "evidence"
+      ],
+      "properties": {
+        "case": {"type":"string","minLength":1},
+        "requirement": {"type":"string","minLength":1},
+        "value": {"type":"string","minLength":1},
+        "evidence": {"type":"string","minLength":1}
+      }
+    },
+    "observation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "method",
+        "fresh_session",
+        "control",
+        "observed",
+        "checks",
+        "state_changes"
+      ],
+      "properties": {
+        "method": {"type":"string","minLength":1},
+        "fresh_session": {
+          "type": "boolean"
+        },
+        "control": {"type":"string","minLength":1},
+        "observed": {"type":"string","minLength":1},
+        "checks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/measurement"
+          }
+        },
+        "browser_marker": {
+          "type": "boolean"
+        },
+        "effective_control": {
+          "type": "boolean"
+        },
+        "state_changes": {
+          "type": "array",
+          "items": {"type":"string","minLength":1},
+          "uniqueItems": true
+        },
+        "impact": {
+          "enum": [
+            "takeover",
+            "privileged_access",
+            "other"
+          ]
+        }
+      }
+    },
+    "ledger": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "case",
+        "investigation",
+        "requirement",
+        "status",
+        "evidence",
+        "reason"
+      ],
+      "properties": {
+        "case": {"type":"string","minLength":1},
+        "investigation": {"type":"string","minLength":1},
+        "requirement": {"type":"string","minLength":1},
+        "status": {
+          "enum": [
+            "proven",
+            "contradicted",
+            "inconclusive",
+            "environment_blocked",
+            "safety_excluded",
+            "not_applicable",
+            "untested",
+            "execution_failed"
+          ]
+        },
+        "evidence": {
+          "type": "array",
+          "items": {"type":"string","minLength":1},
+          "uniqueItems": true
+        },
+        "reason": {"type":"string","minLength":1}
+      }
     }
   }
 }

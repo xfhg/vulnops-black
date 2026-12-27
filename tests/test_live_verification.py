@@ -74,9 +74,18 @@ class LiveVerification(unittest.TestCase):
         with patch.dict(os.environ, {"VULNOPS_APPLICATION_NAME": ""}):
             return live.prepare(self.root)
 
+    def legacy_direct(self):
+        # Pre-investigation direct publications remain readable without synthetic proof.
+        run = self.prepare()
+        path = Path(run["input"])
+        data = json.loads(path.read_text())
+        del data["investigation_version"]
+        put(path, data)
+        return run
+
     def test_intake_merges_shared_test_and_preserves_published_bytes(self):
         before = {p: p.read_bytes() for p in self.runs.rglob("*") if p.is_file()}
-        run = self.prepare()
+        run = self.legacy_direct()
         data = json.loads(Path(run["input"]).read_text())
         self.assertEqual([c["id"] for c in data["cases"]], ["audit:F-001", "sast:open", "advantage:AF-001"])
         self.assertEqual(data["cases"][-1]["baseline_ids"], ["F-001"])
@@ -131,7 +140,7 @@ class LiveVerification(unittest.TestCase):
         billing = gateway + "/billing"
         put(self.config, {"endpoints": [{"url": url, "service": name} for url, name in
                                         ((gateway, "gateway"), (billing, "billing"))]})
-        run = self.prepare()
+        run = self.legacy_direct()
         row = {"cases": [item["id"] for item in json.loads(Path(run["input"]).read_text())["cases"]],
                "endpoints": [gateway], "attack_path": "Request the fixture.", "observation": "Peer response.",
                "scripts": []}
@@ -153,7 +162,7 @@ class LiveVerification(unittest.TestCase):
     def test_lab_services_and_probe_paths_do_not_require_predeclared_routes(self):
         put(self.config, {"endpoints": [{"url": self.url, "repo": "shop"},
                                         {"url": "tcp://db.lab:5432", "service": "database"}]})
-        run = self.prepare()
+        run = self.legacy_direct()
         distinct = ["https://login.lab/callback", "tcp://db.lab:5432", self.url + "/..%2fprivate"]
         row = {"cases": [c["id"] for c in json.loads(Path(run["input"]).read_text())["cases"]],
                "response_urls": [distinct[0] + "?request=fixture#done", *distinct[1:]],
@@ -270,7 +279,7 @@ test -z "$VULNOPS_LIVE_HOST_CARGO_HOME"
         run = live.prepare(self.root, engine="strix")
         path = Path(run["input"])
         data = json.loads(path.read_text())
-        del data["case_reconciliation"]
+        del data["case_reconciliation"], data["investigation_version"]
         put(path, data)
         put(Path(run["workspace"]) / "results.json", [dict(cases=[c["id"] for c in data["cases"]],
             outcome="unresolved", attack_path="Check read access.", observation="Blocked or untested.")])

@@ -115,3 +115,56 @@ class Assignment(unittest.TestCase):
         cancel_run(self.data["run"], self.host.state)
         with self.assertRaisesRegex(ValueError, "cancelled"):
             bind(self.data, self.host.state)
+
+    def observed(self, **replace):
+        checks = [dict(case=self.key, requirement=r["id"], value=r["expected"], evidence="fixture measurement")
+                  for r in self.plan["investigations"][0]["requirements"]]
+        return dict({"fresh_session": True, "method": "browser", "control": "negative control",
+                     "observed": "marker set in independent session", "browser_marker": True, "impact": "other",
+                     "checks": checks, "state_changes": []}, **replace)
+
+    def test_require_actual_identity_environment_and_impact(self):
+        from live_proof import reconcile
+        from live_bundle import load_records
+        for error in ("identity", "method", "control", "marker", "impact", "omitted", "success"):
+            with self.subTest(error=error):
+                evidence = self.observed()
+                if error == "identity":
+                    evidence["checks"][1]["value"] = "ordinary reader"
+                if error == "method":
+                    evidence["method"] = "http"
+                if error == "control":
+                    evidence["control"] = " "
+                if error == "marker":
+                    evidence["browser_marker"] = False
+                if error == "omitted":
+                    evidence["checks"].pop()
+                rid = self.record(json.dumps(evidence))["id"]
+                bundle = load_records(self.data, self.host.state)
+                row = dict(cases=[self.key], replays=[rid], observation="observed change", outcome="reproduced")
+                bundle["case_replays"] = [row]
+                if error != "impact":
+                    row["assessment"] = {"replay": rid, "effect": "other"}
+                if error == "success":
+                    reconcile(self.data, [row], bundle)
+                    self.assertEqual(row["method"], "browser")
+                    self.assertTrue(all(r["status"] == "proven" for r in bundle["verification_coverage"]))
+                else:
+                    with self.assertRaises(ValueError):
+                        reconcile(self.data, [row], bundle)
+
+    def test_contradiction_requires_matching_conditions_and_measured_control(self):
+        from live_proof import review_attempt
+        evidence = self.observed(browser_marker=False)
+        evidence["checks"][-1]["value"] = "denied"
+        def review():
+            receipt = self.record(json.dumps(evidence))
+            receipt["result"]["outcome"] = "contradicted"
+            return review_attempt(self.history, self.plan["investigations"][0], receipt, "contradicted")
+        with self.assertRaisesRegex(ValueError, "control"):
+            review()
+        evidence["effective_control"] = True
+        self.assertEqual(review()[-1]["status"], "contradicted")
+        evidence["checks"][0]["value"] = "unknown"
+        with self.assertRaisesRegex(ValueError, "prerequisites"):
+            review()

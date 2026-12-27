@@ -147,6 +147,8 @@ def verify_reviews(data, results, bundle):
             raise ValueError("duplicate or unknown engine observation review")
         seen.add(oid)
         cases = list_of_ids(review["cases"], "review cases")
+        if oid in bundle.get("owners", {}) and not set(cases) <= set(bundle["owners"][oid]["cases"]):
+            raise ValueError("review cites another assignment")
         if not set(cases) <= set(case_results):
             raise ValueError("engine review maps to an unknown source case")
         if review["outcome"] != "unresolved" and not cases:
@@ -229,7 +231,8 @@ def collect_docx(data, bundle, host, *, cancelled=lambda: False):
                     attempted = True
                     client = host.start("antifox")
                     selected = client.task(task)
-                    if selected.get("name") != "vulnops-" + data["run"] + "-antifox":
+                    owner = next((r["run"] for r in bundle["receipts"] if r["engine"] == "antifox" and r["task_id"] == task), data["run"])
+                    if selected.get("name") != "vulnops-" + owner + "-antifox":
                         raise ValueError("AntiFox DOCX task ownership mismatch")
                     client.configure(g)
                     host.firewall(provider=True)

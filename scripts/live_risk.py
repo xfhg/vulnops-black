@@ -4,7 +4,7 @@ from collections import Counter, defaultdict
 from live_contract import checked_publication
 
 
-OPEN_DISPOSITIONS = ("inconclusive", "environment_blocked", "safety_excluded", "not_applicable", "untested")
+OPEN_DISPOSITIONS = ("inconclusive", "environment_blocked", "safety_excluded", "not_applicable", "untested", "execution_failed")
 REPLAY_LABELS = {
     "pending": "Awaiting independent replay",
     "not_performed": "Not performed",

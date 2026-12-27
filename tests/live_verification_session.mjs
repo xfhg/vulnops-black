@@ -156,10 +156,38 @@ try {
   const timed = await dispatch({command: "(sleep 0.5; touch timed-out) & wait", timeout: 0.1}, undefined, ctx);
   assert.equal(timed.isError, false);
   await readFile(path.join(input.workspace, "timed-out"));
-  const discovered = {...rows[0], response_urls: [observed, effective]};
+  const planPath = path.join(input.workspace, "investigation-plan.json");
+  const plan = JSON.parse(await readFile(planPath, "utf8"));
+  const values = {access: "peer", identity: "owner", state: "order exists", boundary: "order ACL",
+    capability: "read", consequence: "synthetic-owned-order"};
+  for (const inv of plan.investigations) {
+    inv.environment = "http";
+    inv.environment_reason = "An authenticated server-side read returns the fixture.";
+    for (const req of inv.requirements) req.expected = values[req.property];
+  }
+  await writeFile(planPath, JSON.stringify(plan));
+  const evidence = {method:"http", fresh_session:true, control:"owner created test order", observed:"peer response",
+    impact:"other", state_changes:[], checks:plan.investigations.filter(inv => rows[0].cases.includes(inv.case)).flatMap(
+      inv => inv.requirements.map(q => ({case:inv.case, requirement:q.id, value:q.expected, evidence:"owner then peer response"})))};
+  await writeFile(path.join(input.workspace, "helpers/check.py"), [
+    "import json", "from urllib.request import Request, urlopen",
+    'req = Request(' + JSON.stringify(url) + ', headers={"X-Test-Role":"peer"})',
+    'with urlopen(req) as response:',
+    '    assert response.read() == b"synthetic-owned-order"',
+    '    urls = [response.geturl(), urlopen(' + JSON.stringify(url + "/moved") + ').geturl()]',
+    "print(json.dumps(dict(outcome='reproduced',response_urls=urls,observation=" + JSON.stringify(JSON.stringify(evidence)) + ")))",
+  ].join("\n"));
+  const check = await shell("live-replay helpers/check.py");
+  assert.equal(check.isError, false, check.content[0].text);
+  const receipt = JSON.parse(check.content[0].text);
+  assert.equal(receipt.limitation, "");
+  const discovered = {...rows[0], response_urls: [observed, effective], replays:[receipt.id],
+    assessment:{severity:"high", effect:"other", chain:false, reason:"Peer read", replay:receipt.id}};
+  Object.assign(rows[1], {disposition:"environment_blocked", next_step:"Provide the missing service."});
   delete discovered.endpoints;
   await writeFile(results, JSON.stringify([discovered, rows[1]]));
-  await shell("live-finish");
+  const completed = await shell("live-finish");
+  assert.equal(completed.isError, false, completed.content[0].text);
   const published = await readFile(report, "utf8");
   assert.match(published, /helpers\/check.py/);
   assert.ok(published.includes(effective));

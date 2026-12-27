@@ -301,6 +301,7 @@ def finish(root, run, *, bundle=None, host=None, cancelled=lambda: False):
     lines.extend(["", *map(prose, data["limitations"])])
     if not remaining:
         lines.append("No environment-dependent cases were identified in the available inputs.")
+    active = data.get("scope") or data.get("investigation_version")
     for row in results:
         if not isinstance(row, dict):
             raise ValueError("each live result must be an object")
@@ -309,7 +310,7 @@ def finish(root, run, *, bundle=None, host=None, cancelled=lambda: False):
         explicit_endpoints = "endpoints" in row
         row.setdefault("endpoints", [])
         allowed = {"cases", "endpoints", "response_urls", "attack_path", "observation", "outcome", "scripts"}
-        if data.get("scope") and row.get("outcome") == "unresolved" and (
+        if active and row.get("outcome") == "unresolved" and (
                 data.get("case_reconciliation") or "disposition" in row or "next_step" in row):
             from live_risk import check_disposition
             check_disposition(row)
@@ -318,11 +319,11 @@ def finish(root, run, *, bundle=None, host=None, cancelled=lambda: False):
                 if row["replay_status"] not in ("pending", "not_performed", "unavailable"):
                     raise ValueError("only missing independent checks can have an explicit replay_status")
                 allowed.add("replay_status")
-        if data.get("scope") and row.get("method") == "browser":
+        if active and row.get("method") == "browser":
             allowed.add("method")
-        if data.get("scope") and "assessment" in row:
+        if active and "assessment" in row:
             allowed.add("assessment")
-        if data.get("scope") and "replays" in row:
+        if active and "replays" in row:
             from live_bundle import list_of_ids
             list_of_ids(row["replays"], "replays")
             allowed.add("replays")
@@ -365,12 +366,17 @@ def finish(root, run, *, bundle=None, host=None, cancelled=lambda: False):
             lines.append(f"- [{prose(name)}]({quote(rel.as_posix())})")
     if remaining:
         raise ValueError("missing results for " + ", ".join(sorted(remaining)))
-    if data.get("scope"):
+    if active:
         from live_bundle import load_records, verify_reviews, collect_docx
+        if not data.get("scope"):
+            bundle = load_records(data, workspace.parent / "authority")
         if bundle is None:
             raise ValueError("publish scoped verification through live-engines.py finish")
         verify_reviews(data, results, bundle)
-        if host:
+        if data.get("investigation_version"):
+            from live_proof import reconcile
+            reconcile(data, results, bundle)
+        if host and not cancelled():
             collect_docx(data, bundle, host, cancelled=cancelled)
         data["limitations"] = [*data["limitations"], *bundle["limitations"], *(text for receipt in bundle["receipts"] for text in receipt["limitations"])]
     from live_bundle import publication_directory
@@ -394,6 +400,9 @@ def finish(root, run, *, bundle=None, host=None, cancelled=lambda: False):
         if bundle is not None:
             from live_bundle import stage_sidecars
             lines.extend(stage_sidecars(staged, data, bundle, results, prose))
+            if data.get("investigation_version"):
+                from live_proof import stage
+                lines.extend(stage(staged, data, bundle))
             lines.extend(["", "Engine evidence: [receipts](engine-runs.json), [observations](observations.json), [reviews](engine-reviews.json), [case replays](case-replays.json), [metrics](metrics.json)."])
             lines.extend(["", *map(prose, data["limitations"])])
         (staged / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
