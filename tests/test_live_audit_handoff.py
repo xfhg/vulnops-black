@@ -153,6 +153,30 @@ class AuditHandoff(unittest.TestCase):
                     self.prepare("artex")
                 put(path, manifest)
 
+    def test_default_and_explicit_selection_retain_the_same_corrected_evidence(self):
+        ref = "final-verification/results/F-711.json"
+        row = dict(self.original, verdict="needs_environment", independent_verification_ref=ref)
+        self.publish(self.audit, [row])
+        review = {"finding_id": row["id"], "status": "needs_environment",
+                  "dossier_review": {"dossier_sha256": dossier_hash(row)},
+                  "objective_results": [{"status": "pending"}], "model": "do not send"}
+        put(self.audit / ref, review)
+        default = self.prepare("direct", from_audit=False)
+        selected = self.prepare("both", case_id="audit:F-711")
+        self.assertEqual(default["cases"], selected["cases"])
+        self.assertEqual(default["reviewed_evidence"], selected["reviewed_evidence"])
+        evidence = default["reviewed_evidence"]["audit:F-711"]
+        self.assertIn("transition_results", evidence["unavailable"])
+        self.assertEqual(evidence["review"]["objective_results"], review["objective_results"])
+        self.assertNotIn("model", evidence["review"])
+        related = self.prepare("both", case_id="advantage:AF-711")
+        self.assertEqual(len(related["cases"]), 1)
+        self.assertEqual(related["reviewed_evidence"]["advantage:AF-711"]["dependencies"]["F-711"]["attacker"],
+                         row["attacker"])
+        put(self.audit / ref, dict(review, finding_id="F-007"))
+        with self.assertRaisesRegex(ValueError, "selected finding"):
+            self.prepare("direct", from_audit=False)
+
     def test_dependency_and_review_references_survive_without_producer_details(self):
         dependency = {"advisory_id": "ADV-81", "package": "spectral-decoder", "installed_version": "3.1",
                       "affected_use": "Sample import", "reachability": "reachable"}

@@ -96,7 +96,7 @@ def ordinary_cases(audit, *, from_audit=False):
         status = finding.get("verdict", finding.get("status"))
         if status == "needs_environment" or (from_audit and status in {"confirmed", "verified"}):
             cases.append(case("audit", finding, FINAL, finding.get("closure_rationale", ""),
-                              publication=audit if from_audit else None, status=status))
+                              publication=audit, status=status))
     limitations = []
     if (base / SAST).is_file():
         rows = artifact_value(base, SAST)
@@ -114,8 +114,8 @@ def ordinary_cases(audit, *, from_audit=False):
             if not review or review.get("candidate_id") != row["id"] or review.get("status") not in {"source_verified", "environment_required"}:
                 limitations.append(f"SAST case {row['id']} lacks a supporting source review.")
                 continue
-            cases.append(case("sast", row, SAST, review.get("closure_reason", ""),
-                              publication=audit if from_audit else None, status=row["verification_level"]))
+            cases.append(case("sast", dict(row, validation=review), SAST, review.get("closure_reason", ""),
+                              publication=audit, status=row["verification_level"]))
     else:
         limitations.append("SAST supporting records are unavailable in the supplied ordinary publication.")
     return cases, limitations
@@ -163,7 +163,7 @@ def advantage_cases(publication, *, from_audit=False):
                 or hashlib.sha256((base / ref).read_bytes()).hexdigest() != row["sha256"]):
             raise ValueError(f"{fid} differs from its published Advantage review")
         item = case("advantage", dossiers[fid], "synthesis/findings.json", review["closure_reason"],
-                    publication=publication if from_audit else None, status=review["status"])
+                    publication=publication, status=review["status"])
         item.update(review_ref=ref, baseline_ids=links.get(fid, {}).get("baseline_ids", []),
                     source_view=links.get(fid, {}).get("source_view"))
         cases.append(item)
@@ -187,8 +187,11 @@ def prepare(root, audit_path=None, advantage_path=None, *, engine="direct", scop
         raise ValueError("context/target.json application differs from the selected audit")
 
     def read_source(path, kind):
-        publication = read_publication(Path(path), expected_kind=kind, require_complete=True, validate_evidence=from_audit)
-        if from_audit and publication["repository"] != inventory["application_name"]:
+        identity = publication_identity(Path(path), expected_kind=kind, require_complete=True)
+        # Retired reports predate the Markdown digest field. Keep their original intake path.
+        strict = from_audit or "markdown_sha256" in identity or "publication_method" in identity
+        publication = read_publication(Path(path), expected_kind=kind, require_complete=True, validate_evidence=strict)
+        if publication["repository"] != inventory["application_name"]:
             raise ValueError(f"{kind} repository differs from the selected application")
         return publication
 
@@ -213,10 +216,12 @@ def prepare(root, audit_path=None, advantage_path=None, *, engine="direct", scop
         if not cases:
             raise ValueError("requested case is not eligible in the selected audit and investigation")
         limitations.append("This verification covers only the requested case.")
+    from live_intake import review_context
+    evidence = review_context(cases, audit, followup)
     # Empty audits use the ordinary publisher without resolving a single host.
     if cases and (from_audit or engine != "direct" or target.get("exclusions") or scope_file(root, scope_path)):
         data = input_record(root, "verify", engine, scope_path, declared, target=target, application=app, sources=sources, cases=cases,
-                            source_root=inventory["source_root"], limitations=limitations)
+                            source_root=inventory["source_root"], limitations=limitations, evidence=evidence)
         return prepared_reply(data)
     run = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ-") + uuid4().hex[:12]
     output = inside(root, app_root / "live-verifications" / run)
@@ -226,7 +231,7 @@ def prepare(root, audit_path=None, advantage_path=None, *, engine="direct", scop
             raise ValueError("live verification output overlaps a completed publication")
     data = {"schema_version": "2.0", "application": app, "run": run, "sources": sources,
             "endpoints": declared, "source_root": inventory["source_root"], "target": str(root / "target"),
-            "output": str(output), "cases": cases, "limitations": limitations}
+            "output": str(output), "cases": cases, "limitations": limitations, "reviewed_evidence": evidence}
     working.mkdir(parents=True, exist_ok=False)
     atomic_json(working / "input.json", data)
     workspace = working / "probes"

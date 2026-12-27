@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 import re
 
 from advantage_contract import component, inside
-from live_contract import ROOT, atomic_json, config, load_scope, sanitized, scope_endpoints, selected_engines
+from live_contract import ROOT, digest, atomic_json, config, load_scope, sanitized, scope_endpoints, selected_engines
 from dossier_contract import validate_publication_schema
 from report_bundle import document
 
@@ -66,7 +66,7 @@ def report_case(item, finding, run_id, status):
     fields = ("finding_kind", "category", "risk_score", "confidence", "attacker", "intended_behavior",
               "attack_summary", "affected_components", "root_cause", "root_cause_location", "root_causes",
               "trace", "conditions", "exploitation", "primitive_steps", "transitions", "impact", "impact_limits",
-              "source_refs", "evidence_refs", "independent_verification_ref", "reproduction_ref")
+              "objective_ids", "objectives", "cvss", "source_refs", "evidence_refs", "independent_verification_ref", "reproduction_ref")
     item.update(source_run_id=run_id, source_status=status)
     if status in {"verified", "confirmed"}:
         item.pop("missing_proof")
@@ -74,6 +74,7 @@ def report_case(item, finding, run_id, status):
             item["closure_rationale"] = finding["closure_rationale"]
     item.update({k: finding[k] for k in fields if finding.get(k) is not None})
     for section, allowed in (
+        ("validation", ("candidate_id", "status", "closure_reason", "evidence_refs", "missing_fact")),
         ("dependency", ("advisory_id", "package", "installed_version", "affected_use", "reachability")),
         ("verification", ("level", "source_validation_refs", "reproduction_ref")),
     ):
@@ -85,7 +86,45 @@ def report_case(item, finding, run_id, status):
     return sanitized(item)
 
 
-def input_record(root, mode, engine, scope_path, declared, *, target=None, application=None, sources=None, cases=None, source_root=None, limitations=None):
+def review_context(cases, audit, advantage):
+    """Preserve final authority and validated review links outside the native task."""
+    from dossier_contract import dossier_hash
+
+    by_id = {row["id"]: row for row in audit["final"]["findings"]}
+    result = {}
+    for case in cases:
+        key, fid = case["id"], case["source_id"]
+        source = advantage if key.startswith("advantage:") else audit
+        ref = case.get("review_ref") or case.get("independent_verification_ref")
+        review = case.get("validation", {})
+        if ref:
+            if ref != f"final-verification/results/{component(fid)}.json":
+                raise ValueError("foreign live review reference")
+            review = document(Path(source["scan_base"]), ref)
+            if review.get("finding_id") != fid:
+                raise ValueError("review does not match the selected finding")
+            if case["artifact"] == "final-verification/findings.json":
+                final = next(x for x in source["final"]["findings"] if x["id"] == fid)
+                if review.get("dossier_review", {}).get("dossier_sha256") != dossier_hash(final):
+                    raise ValueError("review does not match the corrected finding")
+        sections = ("closure_reason", "primitive_results", "transition_results", "joint_conditions",
+                    "objective_results", "evidence_refs", "status")
+        dependencies = {}
+        for dep in case.get("baseline_ids", []):
+            row = by_id.get(dep)
+            dependencies[dep] = (report_case({"id": "audit:" + dep, "title": row["title"], "missing_proof": ""},
+                                              row, audit["run_id"], row.get("verdict", row.get("status")))
+                                 if row else None)
+        result[key] = sanitized({"source_run_id": source["run_id"], "claim_sha256": digest(case),
+                                 "review_ref": ref, "review_sha256": digest(review) if review else None,
+                                 "review": {k: review[k] for k in sections if k in review},
+                                 "dependencies": dependencies,
+                                 "unavailable": [k for k in sections if k not in review] +
+                                                ["audit:" + k for k, v in dependencies.items() if v is None]})
+    return result
+
+
+def input_record(root, mode, engine, scope_path, declared, *, target=None, application=None, sources=None, cases=None, source_root=None, limitations=None, evidence=None):
     root = Path(root).resolve()
     assert_idle(root)
     settings = config(root)
@@ -114,6 +153,7 @@ def input_record(root, mode, engine, scope_path, declared, *, target=None, appli
             "endpoints": admitted, "unexecuted_leads": unexecuted, "target": str(root / "target"),
             "source_root": source_root, "sources": sources or {}, "cases": cases or [], "limitations": limitations or []}
     if mode == "verify":
+        data["reviewed_evidence"] = evidence or {}
         data["case_reconciliation"] = True  # Previously prepared runs can still finish.
     atomic_json(working / "input.json", data)
     return data
