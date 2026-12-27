@@ -32,15 +32,21 @@ def admit(root, scan, context, *, include_new=True):
     application = context.get("repo_id") or context.get("application_id")
     leads = []
     if application and include_new:
-        base = inside(root, Path(root) / "scans" / component(application) / "live-assessments")
-        for path in sorted(base.glob("*/source-review-leads.json")):
-            path = inside(base, path)
+        app = inside(root, Path(root) / "scans" / component(application))
+        paths = [(kind, path) for kind in ("live-assessment", "live-verification")
+                 for path in sorted(inside(app, app / (kind + "s")).glob("*/source-review-leads.json"))]
+        for kind, path in paths:
+            path = inside(app, path)
             source = checked_publication(checked_json(path), "live-source-leads.schema.json")
             report_path = path.with_name("results.json")
             report = checked_json(report_path)
-            if source["application"] != application or source["run"] != path.parent.name or report.get("application") != application or report.get("run") != source["run"] or report.get("publication_status") != "complete" or report.get("execution_kind") != "live-assessment":
+            if source["application"] != application or source["run"] != path.parent.name or report.get("application") != application or report.get("run") != source["run"] or report.get("publication_status") != "complete" or report.get("execution_kind") != kind:
                 raise ValueError("invalid completed live-assessment lead source")
             report_hash = hashlib.sha256(report_path.read_bytes()).hexdigest()
+            if kind == "live-verification":
+                from live_related import source_leads
+                if source_leads(report, report_hash) != source:
+                    raise ValueError("verification leads differ from the published discoveries")
             expected_ref = report_path.relative_to(root).as_posix()
             for lead in source["leads"]:
                 if lead["live_run"] != source["run"] or lead["report_ref"] != expected_ref or lead["report_sha256"] != report_hash:

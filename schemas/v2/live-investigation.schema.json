@@ -127,6 +127,12 @@
           "items": {"type":"string","minLength":1},
           "uniqueItems": true
         },
+        "related": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/effect"
+          }
+        },
         "impact": {
           "enum": [
             "takeover",
@@ -265,6 +271,72 @@
           "items": {
             "$ref": "#/$defs/alternative"
           }
+        }
+      }
+    },
+    "effect": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "case",
+        "effect",
+        "authority",
+        "consequence",
+        "impact"
+      ],
+      "properties": {
+        "case": {"type":"string","minLength":1},
+        "effect": {"type":"string","minLength":1},
+        "authority": {"type":"string","minLength":1},
+        "consequence": {"type":"string","minLength":1},
+        "impact": {
+          "enum": [
+            "takeover",
+            "privileged_access",
+            "other"
+          ]
+        }
+      }
+    },
+    "discovery": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "case",
+        "effect",
+        "title",
+        "relationship",
+        "reason",
+        "observations",
+        "replays",
+        "source_locations"
+      ],
+      "properties": {
+        "case": {"type":"string","minLength":1},
+        "effect": {"type":"string","minLength":1},
+        "title": {"type":"string","minLength":1},
+        "relationship": {
+          "enum": [
+            "additional_consequence",
+            "distinct_weakness",
+            "unrelated"
+          ]
+        },
+        "reason": {"type":"string","minLength":1},
+        "observations": {
+          "type": "array",
+          "items": {"type":"string","minLength":1},
+          "uniqueItems": true
+        },
+        "replays": {
+          "type": "array",
+          "items": {"type":"string","minLength":1},
+          "uniqueItems": true
+        },
+        "source_locations": {
+          "type": "array",
+          "items": {"type":"string","minLength":1},
+          "uniqueItems": true
         }
       }
     }

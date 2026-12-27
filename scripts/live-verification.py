@@ -381,6 +381,8 @@ def finish(root, run, *, bundle=None, host=None, cancelled=lambda: False):
             reconcile(data, results, bundle)
             from live_gaps import close_gaps
             close_gaps(data, results, bundle)
+            from live_related import discoveries
+            bundle["related"] = discoveries(data, bundle)
         if host and not cancelled():
             collect_docx(data, bundle, host, cancelled=cancelled)
         data["limitations"] = [*data["limitations"], *bundle["limitations"], *(text for receipt in bundle["receipts"] for text in receipt["limitations"])]
@@ -400,8 +402,21 @@ def finish(root, run, *, bundle=None, host=None, cancelled=lambda: False):
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(source)
             dest.chmod(helper.stat().st_mode & 0o777)
-        atomic_json(staged / "results.json", {"schema_version": "2.0", "run": run, "sources": sources,
-                                            "results": results, "limitations": data["limitations"]})
+        publication = {"schema_version": "2.0", "run": run, "sources": sources,
+                       "results": results, "limitations": data["limitations"]}
+        if data.get("investigation_version"):
+            publication.update(application=data["application"], execution_kind="live-verification",
+                               publication_status="complete", related_discoveries=bundle["related"])
+        encoded = atomic_json(staged / "results.json", publication)
+        if publication.get("related_discoveries"):
+            from live_related import source_leads
+            leads = source_leads(publication, hashlib.sha256(encoded).hexdigest())
+            atomic_json(staged / "source-review-leads.json", leads)
+            atomic_json(staged / "related-discoveries.json", bundle["related"])
+            lines.extend(["", "## Related discoveries", "",
+                          "[Runtime evidence](related-discoveries.json) · [Leads for fresh source review](source-review-leads.json)"])
+            for item in bundle["related"]:
+                lines.append(f"- {item['id']} · {prose(item['title'])} · {item['outcome']}")
         if bundle is not None:
             from live_bundle import stage_sidecars
             lines.extend(stage_sidecars(staged, data, bundle, results, prose))

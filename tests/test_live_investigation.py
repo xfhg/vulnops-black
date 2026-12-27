@@ -188,6 +188,44 @@ class Assignment(unittest.TestCase):
         self.assertEqual(bundle["gaps"]["decisions"][0]["restriction_review"], review)
 
 
+    def test_related_lead_deduplication_and_fresh_source_admission(self):
+        import hashlib
+        from live_bundle import load_records
+        from live_related import discoveries, source_leads
+        from live_handoff import admit
+        from live_contract import atomic_json
+        fact = dict(case=self.key, effect="Unauthorised delegation", authority="peer",
+                    consequence="new delegated role", impact="privileged_access")
+        rid = self.record(json.dumps(self.observed(related=[fact])))["id"]
+        bundle = load_records(self.data, self.host.state)
+        row = dict(case=self.key, effect=fact["effect"], relationship="additional_consequence",
+                   reason="The original write also changes the role.", title="Linked impact", observations=[],
+                   replays=[rid], source_locations=[])
+        path = self.work / "related-discoveries.json"
+        put(path, [row, row])
+        found = discoveries(self.data, bundle)
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]["service_risk"], "high")
+        root = Path(self.data["harness_root"])
+        pub = root / "scans/shop/live-verifications" / self.data["run"]
+        report = dict(application="shop", run=self.data["run"], execution_kind="live-verification",
+                      publication_status="complete", related_discoveries=found)
+        content = atomic_json(pub / "results.json", report)
+        leads = source_leads(report, hashlib.sha256(content).hexdigest())
+        put(pub / "source-review-leads.json", leads)
+        index = admit(root, root / "fresh", dict(run_id="fresh", repo_id="shop"))
+        self.assertEqual(index["leads"], leads["leads"])
+        self.assertEqual((pub / "results.json").read_bytes(), content)
+        leads["leads"][0]["claim"] = "changed"
+        put(pub / "source-review-leads.json", leads)
+        with self.assertRaisesRegex(ValueError, "differ"):
+            admit(root, root / "fresh-2", dict(run_id="fresh-2", repo_id="shop"))
+        for change in ({"relationship": "unrelated"}, {"effect": "unobserved"}, {"case": "different"}):
+            put(path, [dict(row, **change)])
+            with self.assertRaises(ValueError):
+                discoveries(self.data, bundle)
+
+
 class Paired(unittest.TestCase):
     def setUp(self):
         from test_live_engines import FakeHost, make_data, Clock
