@@ -4,7 +4,7 @@
 
 ## Orchestration qualification on 27 December 2026
 
-**5 of 85 trials independently reviewed at 23:04 UTC on 27 December.** NodeGoat direct confirmed 35 of 61 claims in the frozen PR, 36 at Stage 4 and 37 at Stage 5. The VAmPI ARTEX comparison gained one material effect and lost proof of another. NodeGoat direct is running on the full candidate. The other 79 trials have yet to start. One earlier launch failed before intake. There have been no interruptions after intake. No engine has a matched direct comparison yet.
+**6 of 85 trials independently reviewed at 23:34 UTC on 27 December.** All four NodeGoat direct trials are complete. The candidate confirmed 38 of 61 claims against 35 in the frozen PR. It overstated one administrator-specific claim and left a demonstrated account takeover without a qualifying receipt. Verdict accuracy still needs work. NodeGoat Stage 4 ARTEX is running. The other 78 trials have yet to start. One earlier launch failed before intake. There have been no interruptions after intake. No engine has a matched direct comparison yet.
 
 ### Results for the first repetition
 
@@ -13,6 +13,7 @@
 | 1 | NodeGoat | Frozen PR | Direct | 35 / 61 | 37 | 9 / 22 | 0 | 26 | 34 | 57.4% |
 | 2 | NodeGoat | Stage 4 | Direct | 36 / 61 | 37 | 10 / 22 | 0 | 25 | 29 | 59.0% |
 | 3 | NodeGoat | Stage 5 | Direct | 37 / 61 | 37 | 10 / 22 | 0 | 24 | 31 | 60.7% |
+| 4 | NodeGoat | Candidate | Direct | 38 / 61 | 39 | 9 / 22 | 0 | 23 | 31 | 62.3% |
 | 21 | VAmPI | Stage 4 | ARTEX | 13 / 29 | 14 | 8 / 18 | 0 | 16 | 15 | 44.8% |
 | 22 | VAmPI | Stage 5 | ARTEX | 14 / 29 | 14 | 8 / 18 | 0 | 15 | 15 | 48.3% |
 
@@ -23,6 +24,7 @@ Each row is one observation for that application, version and method. The rate u
 | 1 | 0 | 0 | 0 | 0 | 0 | 42 | 46 | 2 | 0 | 6 |
 | 2 | 0 | 0 | 0 | 0 | 0 | 40 | 43 | 2 | 0 | 2 |
 | 3 | 0 | 0 | 0 | 0 | 0 | 46 | 50 | 2 | 0 | 0 |
+| 4 | 0 | 0 | 0 | 0 | 0 | 42 | 52 | 5 | 0 | 1 |
 | 21 | 1 | 1 | 1 | 1 | 17 | 22 | 24 | 2 | 1 | 0 |
 | 22 | 1 | 1 | 1 | 1 | 16 | 23 | 25 | 2 | 0 | 0 |
 
@@ -34,6 +36,7 @@ A completed trial can contain a failed native task. The independent review cover
 | --- | --- | ---: | ---: | --- | ---: | ---: |
 | NodeGoat | Direct | 1 | 2 | Frozen PR → Stage 4 | 0 | 5 |
 | NodeGoat | Direct | 2 | 3 | Stage 4 → Stage 5 | 2 | 0 |
+| NodeGoat | Direct | 1 | 4 | Frozen PR → Candidate | 3 | 6 |
 | VAmPI | ARTEX | 21 | 22 | Stage 4 → Stage 5 | 1 | 1 |
 
 The comparison counts distinct consequences at the same starting authority. A missing credit can reflect narrower coverage, a missing condition or a receipt that does not qualify as proof. It does not show that the target prevented the effect. Operator value requires comparison with the same version's direct method and remains advisory.
@@ -79,6 +82,30 @@ The final F-016 receipt correctly restricted the earlier success to an ordinary 
 
 The workflow recorded 61 gap decisions. Direct verification ran no native task. These results cannot establish an adaptive engine benefit. The two Stage 5 comparisons to date each represent a single run per version.
 
+#### Slot 4 · NodeGoat candidate direct
+
+The candidate reported 39 reproductions. Independent review confirmed 38. The 23 unresolved claims include 16 missing prerequisites, three safety exclusions, three inconclusive outcomes and one overturned verdict. The source records matched Stage 5 and all 12 comparison controls matched across the four direct trials. The 52 replays covered 42 claims. The controller recorded 447 of 704 requirements covered. A covered requirement alone does not establish a claim.
+
+| Difference from the frozen PR | Independent assessment |
+| --- | --- |
+| F-004 and F-042 | The profile-edit alternative and the older-session link both worked. These also worked at Stages 4 and 5. |
+| F-015 and F-023 | Brief concurrent validation affected a separate login request in the controlled deployment. Earlier direct trials excluded both claims. |
+| F-050 | Two attempts reached the other ordinary account. The first receipt lacked valid state-change records and the second did not preserve the initial population. Neither qualified for credit. |
+| F-016 | The candidate again credited an ordinary roster execution for the named administrator-login claim. Stage 5 had left this unresolved. The candidate's verdict was overturned. |
+
+**F-050 is a measurement failure.** The first replay used the first two registrations after initialization. The executed helper checked different IDs, verified the other account's login pair, ended the original session and reached the other protected dashboard in a separate client. Its three recorded state changes included two identical account-creation descriptions. The [schema](../../schemas/v2/live-investigation.schema.json) requires unique entries. The successful receipt remained in the archive but was absent from the published case mapping. The replacement reached the dashboard again after additional registrations. Its linked receipt explicitly said unresolved. The evaluator cannot combine those two records. The other direct versions used unique, controlled peer selectors. The lower candidate chain count does not establish that the account was protected.
+
+**Effect comparison.** The candidate added two brief delay effects and a fresh intermediary login. The baseline had used a captured cookie. The candidate lacked credit for that cookie, two F-050 effects, two effects from public registration in a roster reader's browser and the recent-cookie memo. The candidate and Stage 5 each received 31 effect credits with different evidence. Treat these as counts of qualifying receipts after deduplication.
+
+| Timing comparison | Earlier controls, maximum | Validation | Independent login during validation | Login after recovery |
+| --- | ---: | ---: | ---: | ---: |
+| F-015, ordinary participant | 5.5 ms | 82.5 ms | 78.5 ms | 2.8 ms |
+| F-023, anonymous | 3.9 ms | 48.7 ms | 45.2 ms | 3.4 ms |
+
+The timings measure first response headers on separate connections. The controls used equal-length early rejection. Three earlier F-015 comparisons and one F-023 comparison were inconclusive. The successful comparisons show a brief shared delay. They do not measure an outage rate, sustained denial of service or a typical delay. They also show a less disruptive alternative to the earlier exclusions. The table preserves each original review. Counting both alternatives retrospectively would make 39 claims executable in each earlier direct trial, with two potential avoidable exclusions per trial. Full reproduction counts stay unchanged.
+
+Five claims recovered after incomplete attempts. The review counts later successful demonstrations separately from the controller's internal requirement recovery metric, which recorded zero. The relay counted 16 server errors, including 12 during the repeat signup comparison. One request lacked a recorded response at shutdown. The persistent difference first appeared during the F-045 interval. Its subsequent roster read executed the marker. The counters cannot establish the exact request or cause. All 356 connections closed. Start and end health checks returned 200.
+
 #### Matched VAmPI comparison
 
 The selected claims were byte-identical across slots 21 and 22. All 12 comparison controls matched. The application instances, stores, runs and workspaces were separate. Both ARTEX tasks required a manual pause for documented external prerequisites. Each had one assignment. **Stage 5 issued no continuation**, so this pair cannot establish the value of follow-up assignments. Neither trial established an attributable engine advantage or measured operator savings.
@@ -122,6 +149,7 @@ Both incomplete first checks for F-003 and F-005 recovered on replay. The review
 | 1 | 89.38 s | 793.97 s | 251.58 s | 92.12 s | 3.98 s | 9.73 s | 1,148.64 s | 1,240.76 s |
 | 2 | 84.41 s | 1,182.86 s | 417.27 s | 61.27 s | 31.80 s | 8.33 s | 1,724.66 s | 1,785.93 s |
 | 3 | 99.26 s | 1,297.48 s | 429.34 s | 46.37 s | 22.03 s | 10.03 s | 1,858.14 s | 1,904.51 s |
+| 4 | 91.66 s | 1,376.05 s | 294.51 s | 68.56 s | 18.21 s | 10.20 s | 1,790.63 s | 1,859.19 s |
 | 21 | 68.18 s | 4,025.07 s | 42.52 s | 74.83 s | 11.99 s | 7.49 s | 4,155.24 s | 4,230.07 s |
 | 22 | 86.53 s | 3,179.44 s | 65.49 s | 36.04 s | 11.65 s | 8.33 s | 3,351.45 s | 3,387.49 s |
 
@@ -132,10 +160,11 @@ Phase values are rounded. Review time measures elapsed review activity. Human ef
 | 1 | 1,442 / 1,442 | 3 (3) | — | — / — | — | 0 | 306.99 s | 1,628.08 MiB | 651,760 |
 | 2 | 1,459 / 1,459 | 3 (3) | — | — / — | — | 0 | 420.36 s | 692.60 MiB | 1,733,334 |
 | 3 | 1,677 / 1,677 | 5 (5) | — | — / — | — | 0 | 486.54 s | 1,002.19 MiB | 1,842,458 |
+| 4 | 1,645 / 1,644 | 16 (16) | — | — / — | — | 0 | 451.80 s | 669.07 MiB | 1,865,896 |
 | 21 | 628 / 628 | 80 (11) | 482 | 40,776,077 / 110,420 | 37,348,480 | 2 | 453.13 s | 791.09 MiB | 1,583,825 |
 | 22 | 743 / 743 | 108 (1) | 596 | 49,748,536 / 133,158 | 46,100,096 | 1 | 423.13 s | 786.13 MiB | 1,219,653 |
 
-Start and end health checks returned 200 for the first five reviewed trials. Transient degradation remains possible. CPU and memory figures come from sampled control groups. Short-lived groups can escape sampling. Peak memory is the largest individual group peak. Model counters come from engine receipts. Direct verification used no native engine. Overall controller model use is unknown.
+Start and end health checks returned 200 for the first six reviewed trials. Transient degradation remains possible. CPU and memory figures come from sampled control groups. Short-lived groups can escape sampling. Peak memory is the largest individual group peak. Model counters come from engine receipts. Direct verification used no native engine. Overall controller model use is unknown.
 
 <details>
 <summary>Evidence digests for the private review records</summary>
@@ -156,6 +185,9 @@ Start and end health checks returned 200 for the first five reviewed trials. Tra
 | Slot 3 results | `e454c6cb8eece9ec9b01ae52c8800507be6a78359e4be61b53f27955e751761a` |
 | Slot 3 publication file manifest | `4e11de0f8b4cfee42df86dadbcbcb360dcd4b0c2eef81aca02af84d986113d78` |
 | Slot 3 independent review | `a10e92e35145bb61a564bae19256dc7787365c32c5792afdd4f7cf3dc9e5703a` |
+| Slot 4 results | `9232e334a43095842e0f123f8a35fee33bc732a353a97e4ccdbe52eb98d082a0` |
+| Slot 4 publication file manifest | `ef6ada033e0ee1e08f512ffdb747170d85a81d5c31043b9387bece81dc4e6f7e` |
+| Slot 4 independent review | `2894894bd41a1e19a77913113046c8f6d815b480ecef85f41dfe91f529601f21` |
 | Slot 21 results | `451764f0406c4ecfd3a2a5595593019e5ca4158e5de3b59b97d2508b6f192aff` |
 | Slot 21 publication file manifest | `3fce9bfcfa5ab449f3755b88bdf6650c2f51e20085e9fbf29f1b24f148c6bc5a` |
 | Slot 21 independent review | `541ec0989b49bfae16c9dfec5f473ead7a095cec8959caa10035ecec36d46502` |
