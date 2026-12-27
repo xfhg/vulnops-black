@@ -45,6 +45,8 @@ def service_risk(severity, effect):
 
 def check_assessment(data, row, decisive, replays):
     if "assessment" not in row:
+        if data.get("live_protocol") and row["outcome"] == "reproduced":
+            raise ValueError("new reproduced findings need an impact assessment")
         return  # Historical results have no structured impact review.
     review = checked_publication(row["assessment"], "live-engine.schema.json", "assessment")
     if row["outcome"] != "reproduced" or review["replay"] not in decisive:

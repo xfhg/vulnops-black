@@ -87,7 +87,7 @@ def finish(root, run, bundle, *, host=None, cancelled=lambda: False):
         raise ValueError("results.json must be an array")
     discovery_reviews(data, results, bundle)
     coverage = coverage_ledger(data, results, bundle, host.state if host else None)
-    if host:
+    if host and not cancelled():
         collect_docx(data, bundle, host, cancelled=cancelled)
     limitations = [*data["limitations"], *bundle["limitations"], *(text for receipt in bundle["receipts"] for text in receipt["limitations"])]
     lines = ["# Live assessment", "", "Application: " + prose(data["application"]), "", "Scope: `" + data["scope"]["sha256"] + "`", "",

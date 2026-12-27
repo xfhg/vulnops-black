@@ -246,6 +246,8 @@ def execute(data, host, *, cancelled=lambda: False, monotonic=time.monotonic, wa
 
 def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
     external_cancel = cancelled
+    lease = host.state / "current-run.json"
+    supervised = lease.exists()
     root_run = data.get("parent_run", data["run"])
     def cancelled():
         if external_cancel():
@@ -291,6 +293,11 @@ def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
         deadline = monotonic() + (receipt["deadline_unix"] - wall_time()) if receipt["deadline_unix"] else float("inf")
 
         def remaining():
+            if supervised:
+                owner = checked_json(lease) if lease.is_file() else {}
+                if owner.get("run") != root_run or owner.get("pid") != os.getpid() or not owner_alive(owner):
+                    stop(host.state, root_run)
+                    raise InterruptedError("lost supervisor ownership")
             if cancelled():
                 raise InterruptedError("live task cancelled")
             seconds = deadline - monotonic()
@@ -360,6 +367,7 @@ def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
                 except (TransportError, TimeoutError):
                     remaining()
                     if not host.is_running(engine):
+                        stop(host.state, root_run)
                         raise RuntimeError("native owner lost during status reconciliation")
                     message = "Status unavailable. Rechecked the same native task."
                     if message not in receipt["limitations"]:
@@ -368,6 +376,7 @@ def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
                     sleep(data["live_config"]["poll_seconds"])
                     continue
                 if str(task.get("id", receipt["task_id"])) != receipt["task_id"] or task.get("name", expected_name) != expected_name:
+                    stop(host.state, root_run)
                     raise RuntimeError("native task ownership changed")
                 remaining()
                 status = task.get("status")

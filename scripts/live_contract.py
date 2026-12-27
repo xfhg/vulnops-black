@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 import socket
 import tomllib
+import warnings
 from uuid import uuid4
 from urllib.parse import urlsplit, urlunsplit
 
@@ -148,6 +149,8 @@ def config(root=ROOT, values=None):
     if values is None:
         path = Path(os.environ.get("VULNOPS_CONFIG_PATH", Path(root) / "config.toml"))
         values = tomllib.loads(path.read_text()).get("harness", {}).get("live", {}) if path.is_file() else {}
+        if isinstance(values, dict) and values.get("timeout_seconds"):
+            warnings.warn("harness.live.timeout_seconds no longer governs new live work", stacklevel=2)
         # Ignore the old example's stock limits on upgrade. Never rewrite a
         # prepared run or relax the deadline saved in its private receipt.
         if isinstance(values, dict) and values.get("timeout_seconds") == 1800 and values.get("min_free_disk_gib") == 8:

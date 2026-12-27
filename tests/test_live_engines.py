@@ -996,13 +996,28 @@ class Supervisor(unittest.TestCase):
         self.data["live_config"]["timeout_seconds"] = 120
         for client in self.host.clients.values():
             client.statuses = ["running", "done"]
-        with supervisor.ownership(self.data, self.host.state, Path(self.temp.name) / "test.lock"):
+        with patch.object(supervisor, "process_start", return_value="fixture"), \
+                supervisor.ownership(self.data, self.host.state, Path(self.temp.name) / "test.lock"):
             lease = json.loads((self.host.state / "current-run.json").read_text())
             self.assertEqual(lease["deadline"], 0)
             self.clock.sleep = lambda seconds: setattr(self.clock, "value", self.clock.value + 7200)
             self.execute()
         self.assertGreater(self.clock.value, 7200)
         self.assertEqual([(r["status"], r["deadline_unix"]) for r in self.records()[0]], [("completed", 0)] * 2)
+
+    def test_loss_of_lease_closes_access_and_prevents_second_engine(self):
+        client = self.host.clients["artex"]
+        original = client.task
+        def lose_owner(tid):
+            (self.host.state / "current-run.json").unlink()
+            return original(tid)
+        client.task = lose_owner
+        with patch.object(supervisor, "process_start", return_value="fixture"), \
+                supervisor.ownership(self.data, self.host.state, Path(self.temp.name) / "test.lock"):
+            self.execute()
+        self.assertEqual([r["status"] for r in self.records()[0]], ["cancelled", "not_started"])
+        self.assertIn(("firewall", "closed"), self.host.events)
+        self.assertFalse(self.host.running)
 
     def test_idle_watchdog_does_not_take_the_engine_lock(self):
         cli = program("live-engines")

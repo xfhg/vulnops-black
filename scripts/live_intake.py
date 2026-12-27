@@ -155,6 +155,7 @@ def input_record(root, mode, engine, scope_path, declared, *, target=None, appli
             "workspace": str(workspace), "output": str(output), "scope": scope, "live_config": settings,
             "endpoints": admitted, "unexecuted_leads": unexecuted, "target": str(root / "target"),
             "source_root": source_root, "sources": sources or {}, "cases": cases or [], "limitations": limitations or []}
+    data["live_protocol"] = 1
     if mode == "verify":
         from live_investigation import initialize
         data["reviewed_evidence"] = evidence or {}

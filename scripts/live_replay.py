@@ -204,6 +204,12 @@ def replay(data, host, name, *, cancelled=lambda: False, runner=scoped_process):
         result = json.loads(raw)
         if not isinstance(result, dict):
             raise ValueError("expected replay object")
+        observation = result.get("observation")
+        if not isinstance(observation, str):
+            raise ValueError("observation must be sanitized text")
+        clean = sanitized(observation)
+        if clean != observation and (isinstance(clean, str) or clean != json.loads(observation)):
+            raise ValueError("unsafe replay observation")
         parts = []
         for value in evidence_parts(data, result):
             ref = f"replays/{rid}-{len(parts) + 1}.part"
@@ -215,12 +221,14 @@ def replay(data, host, name, *, cancelled=lambda: False, runner=scoped_process):
         result["response_urls"] = list(dict.fromkeys(public_url(url) for url in result["response_urls"]))
         if data.get("scope") and not all(url_allowed(data["scope"], url) for url in result["response_urls"]):
             raise ValueError("replay reported a response outside the declared scope")
+        if cancelled():
+            raise ValueError("replay interrupted by cancellation")
         if result["outcome"] != "unresolved" and (code != 0 or not result["response_urls"]):
             raise ValueError("a decisive replay requires exit 0 and an in-scope response")
         # Hash again after execution to reject a probe that replaced its own code.
         if helper_bytes(data["workspace"], name)[1] != content:
             raise ValueError("replay helper changed during execution")
-    except (OSError, ValueError, UnicodeDecodeError, KeyError, TypeError) as exc:
+    except (OSError, ValueError, UnicodeDecodeError, KeyError, TypeError, RecursionError) as exc:
         parts = []
         limitation = safe_text(str(exc), 500)
         result = {"outcome": "unresolved", "response_urls": [], "observation": "Replay was not accepted: " + limitation}

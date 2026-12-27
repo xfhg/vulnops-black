@@ -5,6 +5,7 @@ import argparse
 from collections import Counter, defaultdict
 import hashlib
 import json
+import math
 from pathlib import Path
 import statistics
 
@@ -35,9 +36,23 @@ def read(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def contained(root, ref):
+    name = Path(ref)
+    if name.is_absolute() or ".." in name.parts or not name.parts:
+        raise ValueError("foreign benchmark evidence")
+    path = root / name
+    if path.resolve() != root.resolve() / name:
+        raise ValueError("aliased benchmark evidence")
+    return path
+
+
+def number(value):
+    return type(value) in (float, int) and math.isfinite(value) and value >= 0
+
+
 def adjudicate(entry, directory):
     """Use a separate review against frozen, already published evidence in every arm."""
-    root = directory / entry["publication"]
+    root = contained(directory, entry["publication"])
     results, metrics = read(root / "results.json"), read(root / "metrics.json")
     comparison = metrics["comparison"]
     if comparison["mode"] != "verify" or comparison["engine"] != entry["method"]:
@@ -46,18 +61,35 @@ def adjudicate(entry, directory):
         raise ValueError("baseline changed")
     if any(not entry["controls"].get(k) for k in PARITY):
         raise ValueError("incomplete controls (use 'none' for an absent linked audit)")
-    if any(entry["seconds"][phase] < 0 for phase in PHASES):
+    if any(not number(entry["seconds"][phase]) for phase in PHASES):
         raise ValueError("invalid phase duration")
     selected = {c: row for row in results["results"] for c in row["cases"]}
-    if not selected or set(selected) != set(entry["review"]):
+    if not selected or len(selected) != sum(len(row["cases"]) for row in results["results"]) or set(selected) != set(entry["review"]):
         raise ValueError("adjudicate every selected claim")
     by_case = {c: row["replays"] for row in read(root / "case-replays.json") for c in row["cases"]}
+    if set(by_case) != set(selected):
+        raise ValueError("incomplete case-to-replay mapping")
+    scope_hash = read(root / "scope.json")["sha256"]
     effects, counts, chains = set(), Counter(), set()
+    credited = {}
+    engine_reviews = {r["observation_id"]: r for r in read(root / "engine-reviews.json")}
+    observations = {r["id"]: r for r in read(root / "observations.json")}
+    receipts = read(root / "engine-runs.json")["receipts"]
+    if any(r["cleanup"] != "complete" or r["scope_sha256"] != scope_hash for r in receipts):
+        raise ValueError("incomplete cleanup or wrong scope")
     for case, review in entry["review"].items():
         outcome = review["outcome"]
         if outcome not in ("reproduced", "contradicted", "unresolved") or not review["reason"].strip():
             raise ValueError("missing independent determination")
+        if type(review["executable"]) is not bool or type(review["chain"]) is not bool:
+            raise ValueError("record the independent executable and chain determinations")
+        if outcome != "unresolved" and (not review["executable"] or not by_case[case]):
+            raise ValueError("a decisive claim requires matching executable evidence")
+        if outcome == "reproduced" and not review["effects"]:
+            raise ValueError("missing reviewed consequence")
         counts[outcome] += 1
+        counts["avoidable_exclusions"] += int(bool(review.get("avoidable_exclusion")))
+        counts["recovered_gaps"] += int(bool(review.get("recovered_gap")))
         counts["executable"] += int(review["executable"])
         if review["chain"]:
             counts["chains"] += 1
@@ -70,18 +102,31 @@ def adjudicate(entry, directory):
             rid = effect["receipt"]
             if rid not in by_case[case] or Path(rid).name != rid:
                 raise ValueError("unlinked evidence")
-            replay = read(root / "replays" / (rid + ".json"))
+            replay = read(contained(root, "replays/" + rid + ".json"))
             if (replay["id"] != rid or replay["run"] != results["run"] or replay["exit_code"] != 0
+                    or replay["scope_sha256"] != scope_hash or not replay["result"]["response_urls"]
                     or replay["limitation"] or replay["result"]["outcome"] != "reproduced"
-                    or hashlib.sha256((root / replay["helper_artifact"]).read_bytes()).hexdigest() != replay["script_sha256"]):
+                    or hashlib.sha256(contained(root, replay["helper_artifact"]).read_bytes()).hexdigest() != replay["script_sha256"]):
                 raise ValueError("invalid replay")
+            if type(effect["material"]) is not bool or not effect["reason"].strip():
+                raise ValueError("explain materiality independently")
             if effect["material"]:
                 if not effect["effect_id"].strip():
                     raise ValueError("missing common consequence identifier")
                 effects.add(effect["effect_id"])
+                for oid in effect.get("observations", []):
+                    source = observations[oid]
+                    linked = engine_reviews[oid]
+                    native = next(r for r in receipts if r["engine"] == source["engine"] and r["task_id"] == source["task_id"])
+                    if (case not in linked["cases"] or rid not in linked["replays"] or linked["outcome"] != "reproduced"
+                            or not native["finished_at"] or native["finished_at"] > replay["started_at"]
+                            or not effect.get("contribution", "").strip()):
+                        raise ValueError("unsubstantiated engine attribution")
+                    credited.setdefault(effect["effect_id"], set()).add(oid)
     return dict(run=results["run"], selected=sorted(selected), counts=dict(counts),
                 proven_chains=sorted(chains), material=sorted(effects),
                 elapsed=sum(entry["seconds"][p] for p in PHASES), operator_minutes=entry["operator_minutes"],
+                contributions={k: sorted(v) for k, v in credited.items()}, resources=metrics.get("resources"),
                 usage=metrics.get("model_usage"), interventions=entry["interventions"])
 
 
@@ -92,12 +137,14 @@ def compare(direct, trial):
     gained = sorted(set(trial["material"]) - set(direct["material"]))
     lost = sorted(set(direct["material"]) - set(trial["material"]))
     a, b = direct["operator_minutes"], trial["operator_minutes"]
-    if any(t is not None and (type(t) not in (int, float) or t < 0) for t in (a, b)):
+    if any(t is not None and not number(t) for t in (a, b)):
         raise ValueError("invalid operator time")
     saving = (a - b) / a if a and b is not None else None
     outcome = ("met" if gained or (saving is not None and saving >= .25)
                else "inconclusive" if saving is None else "not_met")
-    return {"result": outcome, "added_effects": gained, "lost_effects": lost, "time_saved_fraction": saving}
+    return {"result": outcome, "added_effects": gained, "lost_effects": lost, "time_saved_fraction": saving,
+            "engine_contributions": {e: trial.get("contributions", {}).get(e, []) for e in gained},
+            "blocks_release": False}
 
 
 def evaluate(path):
@@ -106,7 +153,7 @@ def evaluate(path):
     samples = defaultdict(list)
     for entry in data:
         key = tuple(entry[k] for k in ("application", "version", "repetition", "method"))
-        if key in trials or entry["method"] not in METHODS:
+        if key in trials or not any(all(entry[k] == v for k, v in row.items()) for row in schedule(entry["repetition"])):
             raise ValueError("invalid or duplicate trial")
         trials[key] = trial = dict(entry)
         if entry["status"] != "complete":
@@ -124,7 +171,21 @@ def evaluate(path):
         if key[-1] != "direct" and trial["status"] == "complete":
             trial["operator_value"] = (compare(direct, trial) if direct and direct["status"] == "complete"
                                        else {"result": "inconclusive", "reason": "missing direct trial"})
-    return {"trials": list(trials.values()), "claim_reproduction": [
+    matched_stages = []
+    for (app, version, rep, method), trial in trials.items():
+        if trial["status"] != "complete" or version == "baseline":
+            continue
+        earlier = "stage4" if version == "stage5" else "baseline"
+        previous = trials.get((app, earlier, rep, method))
+        if not previous or previous["status"] != "complete":
+            continue
+        matched = trial["controls"] == previous["controls"] and trial["selected"] == previous["selected"]
+        matched_stages.append({"application": app, "repetition": rep, "method": method,
+                               "from": earlier, "to": version, "matched": matched,
+                               "new_effects": sorted(set(trial["material"]) - set(previous["material"])) if matched else None,
+                               "lost_effects": sorted(set(previous["material"]) - set(trial["material"])) if matched else None})
+    return {"status_counts": dict(Counter(r["status"] for r in data)), "paired_versions": matched_stages,
+            "trials": list(trials.values()), "claim_reproduction": [
         {"application": k[0], "version": k[1], "method": k[2], "n": len(v), "mean": statistics.mean(v),
          "sample_sd": statistics.stdev(v) if len(v) > 1 else None, "range": [min(v), max(v)]}
         for k, v in samples.items()]}

@@ -2,11 +2,10 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 from live_contract import atomic_json, digest, mirror_json
 from live_coverage import check_session_evidence
-from live_investigation import pending, reviewed_plan, seed, validate
+from live_investigation import deployment, pending, reviewed_plan, seed, validate
 
 PREREQUISITES = {"access", "identity", "state", "prerequisite"}
 
@@ -99,7 +98,7 @@ def reconcile(data, results, bundle):
         if any(row["outcome"] != "unresolved" or row.get("replays") for row in results):
             raise ValueError("new live decisions require an owned investigation and replay")
         # No successful start. Keep a complete, explicitly uncredited inventory.
-        plan = {"run": data["run"], "deployment": None, "investigations": [seed(data, c) for c in data["cases"]]}
+        plan = {"run": data["run"], "deployment": deployment(data), "investigations": [seed(data, c) for c in data["cases"]]}
         record = {"plan": plan, "assignments": [], "input_sha256": digest(data)}
         bundle["history"] = record
     elif (record["input_sha256"] != digest(data) or reviewed_plan(data) != record["plan"]):
@@ -129,6 +128,8 @@ def reconcile(data, results, bundle):
                 raise ValueError("chain proof requires the actual state changes")
         for rid in ids:
             replay = bundle["replays"][rid]
+            if key not in next((a["cases"] for a in record["assignments"] if a["id"] == replay.get("assignment")), []):
+                raise ValueError("foreign replay assignment")
             rows = review_attempt(record, inv, replay, outcome)
             for item in rows:
                 current = ledger[item["requirement"]]

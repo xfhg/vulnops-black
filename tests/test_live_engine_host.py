@@ -142,7 +142,13 @@ with HTTPServer(("127.0.0.1", 3128), Proxy) as server:
                 pass
             def do_GET(self):
                 body = b"vulnops-scope-transport"
+                if self.path in ("/control", "/render"):
+                    body = b"<html><head><title>unchanged</title></head><body>"
+                    if self.path == "/render":
+                        body += b"<script>document.title='independent-'+'marker'</script>"
+                    body += b"</body></html>"
                 self.send_response(200)
+                self.send_header("Content-Type", "text/html")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
@@ -214,10 +220,27 @@ print(json.dumps({'allowed': True, 'excluded': True, 'undeclared': True, 'privat
 """ % ([f"http://{address}:{port}/" for port in ports], str(ROOT / ".harness"), str(sentinel),
        str(ROOT / ".harness/scope-transport-write-denied")))
             os.chown(helper, owner.st_uid, owner.st_gid)
-            with ownership(data, recover=lambda previous: recover_orphans(host, previous), lease_seconds=120):
-                code, output = scoped_process(data, host, ["python3", str(helper)], timeout=30)
+            with ownership(data, recover=lambda previous: recover_orphans(host, previous)):
+                code, output = scoped_process(data, host, ["python3", str(helper)])
             self.assertEqual(code, 0, output.decode(errors="replace"))
             self.assertEqual(json.loads(output), {"allowed": True, "excluded": True, "undeclared": True, "private_state_hidden": True, "capabilities": 0})
+            # Exercise Chromium inside the scoped namespace with independent profile directories.
+            probe = workspace / "browser.py"
+            probe.write_text("""import json, subprocess, tempfile
+def render(route):
+    with tempfile.TemporaryDirectory() as profile:
+        args = ["chromium", "--headless", "--no-sandbox", "--disable-dev-shm-usage",
+                "--disable-background-networking", "--no-first-run", "--user-data-dir=" + profile,
+                "--dump-dom", %r + route]
+        page = subprocess.run(args, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout
+        return b"<title>independent-marker</title>" in page
+print(json.dumps([render("control"), render("render")]))
+""" % data["endpoints"][0]["url"])
+            os.chown(probe, owner.st_uid, owner.st_gid)
+            with ownership(data, recover=lambda previous: recover_orphans(host, previous)):
+                code, output = scoped_process(data, host, ["python3", str(probe)])
+            self.assertEqual(code, 0, output.decode(errors="replace"))
+            self.assertEqual(json.loads(output), [False, True])
             self.assertFalse((ROOT / ".harness/scope-transport-write-denied").exists())
             self.assertFalse(command(["docker", "ps", "-aq", "--filter", "label=com.vulnops.live.probe=true"]).stdout.strip())
             final_rules = command(["nft", "list", "table", "inet", "vulnops_live"]).stdout
