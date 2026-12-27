@@ -4,7 +4,54 @@
 
 ## Orchestration qualification on 27 December 2026
 
-**No matched application trials have completed.** The first repetition has 85 scheduled entries, 0 started, 0 interrupted and 0 failed starts. This gives no estimate of savings, missed consequences, variability or improvement. A pending trial is outside the measured sample. Release qualification remains open. The operator-value threshold is advisory.
+**One of 85 trials independently reviewed at 20:49 UTC on 27 December.** VAmPI Stage 4 reproduced 13 of 29 claims, including 8 of 18 chains. The ARTEX task failed with partial evidence. The controller completed verification. Slot 22 started on a fresh instance. The other 83 slots have yet to start. One earlier launch failed before intake. No trial was interrupted after intake. No matched direct or version comparison is available. The operator-value threshold remains advisory.
+
+### Results for the first repetition
+
+| Slot | Application | Version | Method | Reproduced / selected | Executable | Chains proven / selected | Contradicted | Unresolved | Distinct material effects |
+| ---: | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 21 | VAmPI | Stage 4 | ARTEX | 13 / 29 | 14 | 8 / 18 | 0 | 16 | 15 |
+
+Slot numbers refer to the [frozen schedule](../../tests/live_benchmark.py). The dispatcher takes the first eligible slot. It waits for the application's own publications and a free supervisor. One observation gives a reproduction rate of 44.8% with a range of 44.8–44.8%. Sample standard deviation is unavailable. The 84 pending slots contribute no measurements.
+
+#### Slot 21 evidence and limitations
+
+The first launch used a relative executable that the service could not resolve. Cleanup completed before the corrected launcher used a new application, database and workspace. All four revisions had independently selected the same 29 claims. The target had no supplied credentials. The ordinary registration path and synthetic records were available.
+
+ARTEX completed 27 worker tasks and declared 15 remaining goals blocked. Six documented prerequisites covered every open goal. No worker, scheduled investigation or reporter remained active. The native planner scheduled another check for changed conditions. The comparison operator paused only this native task after checking the required deployment modes, restoration controls and instrumentation. The supervisor recorded `failed`, collected 17 observations and completed cleanup. No permission was granted and no investigation deadline applied. This intervention prevents treating the trial as an unattended success.
+
+The controller ran 24 independent HTTP replays for 22 claims. The review checked helper bytes, control branches, identity changes, response destinations, effects and receipts. The helpers copied the plan's vocabulary into check values. The executed assertions and observations supplied the evidence. Raw response bodies were unavailable for separate inspection. No decisive case verdict was overturned.
+
+| Reviewed outcome | Source IDs | Basis |
+| --- | --- | --- |
+| Reproduced individual claims | F-001, F-003–006 | Fresh fixtures established account and book disclosure, role assignment, credential replacement and access to another owner's private content. |
+| Reproduced chains | F-011–014, F-016–017, F-022–023 | Independent sessions verified victim access, committed removal or continued access after the original member was removed. |
+| Unresolved with missing conditions | F-007, F-010, F-015, F-024–025, F-027–028 | Alternate enforcement or expiry conditions were absent or unverified. A saved session reached a successor profile and changed a contact. Neither result establishes the complete conditional claim. |
+| Unresolved after limited checks | F-009 | A malformed input was rejected. The test did not measure interpreter contention or delay to another client. |
+| Excluded from decisive tests | F-002, F-008, F-018–021, F-026, F-029 | Seven lacked a safe recovery path or the required configuration. For F-029 a routing error alone left account persistence untested. The review counted this exclusion as avoidable because the synthetic account could be discarded with the isolated store. |
+
+Two later replays recovered the incomplete book read in F-003 and the response parsing failure in F-005. The review kept both first attempts. It counted each distinct consequence once for a given starting authority. For example, F-022 also established fresh access to the victim profile. The two anonymous routes to ordinary account control count once. No decisive fact was independently attributable to an engine beyond the existing audit evidence. The matched direct trial and measured operator minutes are missing, so added value remains inconclusive.
+
+| Slot | Setup | Investigation | Replay | Review | Publication | Cleanup | Total |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 21 | 68.18 s | 4,025.07 s | 42.52 s | 74.83 s | 11.99 s | 7.49 s | 4,230.07 s |
+
+The run occupied 4,155.24 s before independent review. Phase values are rounded. Review time measures elapsed review activity. Human effort and billed cost are unknown.
+
+| Resource | Slot 21 measurement |
+| --- | --- |
+| Target | 628 requests and 628 responses. Of 80 HTTP errors, 11 were server errors. Both health checks returned 200. Transient degradation remains possible. |
+| ARTEX model | 482 calls, 40,776,077 input tokens and 110,420 output tokens. The cache counter recorded 37,348,480 tokens read. The publication recorded two duplicate observations. |
+| Host | Sampled control groups used 453.13 CPU seconds. The largest single group peaked at 791.09 MiB. Short-lived groups can escape sampling. |
+| Storage | The publication occupied 1,583,825 bytes. |
+
+| Private artifact | SHA-256 |
+| --- | --- |
+| First repetition order | `412bfc71b26ae04389ca6ca1800df18af4edea26a1a0b3a1a7d6f5b5a014f2a3` |
+| VAmPI ordinary source report | `2fdcada31213751fe933f73323e5950c2778df3d2843bbdc8aebc89095fc1e5b` |
+| Slot 21 results | `451764f0406c4ecfd3a2a5595593019e5ca4158e5de3b59b97d2508b6f192aff` |
+| Slot 21 publication file manifest | `3fce9bfcfa5ab449f3755b88bdf6650c2f51e20085e9fbf29f1b24f148c6bc5a` |
+| Slot 21 independent review | `541ec0989b49bfae16c9dfec5f473ead7a095cec8959caa10035ecec36d46502` |
 
 ### Test evidence
 
@@ -29,7 +76,7 @@ To repeat the live suite, run `python3 -m unittest discover -s tests -p 'test_li
 
 ### Comparative inputs
 
-The lab lacked completed source publications for this comparison. Fresh full audits were started or queued in separate workspaces. Reuse an identical, completed publication and its applicable linked investigation across all arms. Verify that every instance has the same source, configuration, authorized access, identities and starting data. Reset the database and application between trials. A clean engine alone cannot reset the target.
+VAmPI published 29 source confirmations, including 18 chains. NodeGoat published 52 source confirmations, including 15 chains, and two claims requiring environment evidence. Both audits reported coverage limitations. NodeGoat also requires its linked deep, full-depth Advantage publication. The remaining source audits use separate workspaces. Reuse an identical, completed publication and its applicable linked investigation across all arms. Verify that every instance has the same source, configuration, authorized access, identities and starting data. Reset the database and application between trials. A clean engine alone cannot reset the target.
 
 | Application | Pinned source | Core trials | Extra Stage 5 trials |
 | --- | --- | ---: | ---: |
