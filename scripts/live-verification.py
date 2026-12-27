@@ -233,9 +233,15 @@ def prepare(root, audit_path=None, advantage_path=None, *, engine="direct", scop
             "endpoints": declared, "source_root": inventory["source_root"], "target": str(root / "target"),
             "output": str(output), "cases": cases, "limitations": limitations, "reviewed_evidence": evidence}
     working.mkdir(parents=True, exist_ok=False)
-    atomic_json(working / "input.json", data)
     workspace = working / "probes"
     workspace.mkdir()
+    if cases:
+        from live_investigation import initialize
+        data.update(harness_root=str(root), mode="verify", engine=engine, case_reconciliation=True,
+                    input=str(working / "input.json"), workspace=str(workspace),
+                    prepared_at=datetime.now(timezone.utc).isoformat())
+        initialize(data)
+    atomic_json(working / "input.json", data)
     if not cases:
         atomic_json(workspace / "results.json", [])
         finish(root, run)

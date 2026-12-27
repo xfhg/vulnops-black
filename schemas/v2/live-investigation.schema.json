@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Live investigation records",
+  "$defs": {
+    "requirement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "property",
+        "expected",
+        "rationale"
+      ],
+      "properties": {
+        "id": {"type":"string","minLength":1},
+        "property": {"type":"string","minLength":1},
+        "expected": {"type":"string","minLength":1},
+        "rationale": {"type":"string","minLength":1}
+      }
+    },
+    "investigation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "case",
+        "claim_sha256",
+        "dependencies",
+        "question",
+        "environment",
+        "environment_reason",
+        "requirements",
+        "facts"
+      ],
+      "properties": {
+        "id": {"type":"string","minLength":1},
+        "case": {"type":"string","minLength":1},
+        "claim_sha256": {"type":"string","minLength":1},
+        "dependencies": {
+          "type": "array",
+          "items": {"type":"string","minLength":1},
+          "uniqueItems": true
+        },
+        "question": {"type":"string","minLength":1},
+        "environment": {"type":"string","minLength":1},
+        "environment_reason": {"type":"string","minLength":1},
+        "requirements": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/requirement"
+          }
+        },
+        "facts": {
+          "type": "array",
+          "items": {"type":"string","minLength":1},
+          "uniqueItems": true
+        }
+      }
+    },
+    "plan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "run",
+        "deployment",
+        "investigations"
+      ],
+      "properties": {
+        "run": {"type":"string","minLength":1},
+        "deployment": {"type":"string","minLength":1},
+        "investigations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/investigation"
+          }
+        }
+      }
+    }
+  }
+}
