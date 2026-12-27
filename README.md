@@ -275,14 +275,14 @@ Select `artex`, `antifox` or `strix` for any single-engine investigation or disc
 
 VulnOps selects the completed ordinary audit and its linked Advantage investigation. Standard verification takes `needs_environment` findings and reviewed ThreatHunter cases marked `environment_required` that still lack a final decision. Add `--from-audit` to include confirmed cases with either direct verification or a selected engine.
 
-Standard engine verification passes each case ID, title, source artifact and missing proof. With `--from-audit`, the handoff works as follows.
+Every selected case keeps its reviewed evidence. The controller identifies the proof needed for each claim before execution. Follow the [investigation workflow](WORKFLOWS.md#review-a-live-investigation) to trace a decision, continue a justified question or review a blocked case.
 
 | Step | Evidence passed forward |
 | --- | --- |
 | 1 · Select | Check the application, publication identity, baseline link and review records. Retain the source ID, run, status and any linked baseline IDs. |
 | 2 · Prepare | Collect starting access, affected components, source locations, trust decisions, conditions, impact and remaining proof from the selected reports. Preserve verified dependency and reproduction references where available. |
 | 3 · Investigate | All three clients put approved endpoints first. Each receives the same case IDs and reviewed summaries. Detailed proof records stay available locally. The engine chooses its tools and attack path. The adapter supplies no benchmark checklist, example payloads or scripted worker replies. |
-| 4 · Review | Stop the stack and examine its observations. Independently test each decisive claim with a control. Record the responding URL or socket peer. |
+| 4 · Review | Independently replay the claim under its stated identity, conditions and environment. Follow material gaps until the evidence resolves them or an actual restriction prevents further work. |
 | 5 · Publish | Mark every case **reproduced**, **contradicted** or **unresolved**. Preserve the original source reports and write `report.md` and `results.json` under `scans/<app>/live-verifications/<run>/`. |
 
 ### Source-assisted verification on NodeGoat
@@ -344,7 +344,7 @@ and CVSS scores. VulnOps assigns at least **High** priority to reproduced
 unauthorized privileged access or takeover of an account, session, server or
 other resource. A chain needs a replay of its final effect. Reports distinguish
 case outcomes from engine diagnostics such as missing coverage entries.
-Each scoped verification report retains the source severity for every case,
+Each verification report retains the source severity for every case,
 even when no engine reports it. [Case reconciliation](WORKFLOWS.md#case-reconciliation)
 explains what prevented a decision and which safe test or prerequisite comes next.
 

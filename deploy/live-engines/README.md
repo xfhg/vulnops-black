@@ -89,7 +89,7 @@ Advantage investigation, run one of these commands.
 /verify-live --engine strix --from-audit
 ```
 
-Use `--case` to select one eligible finding. With `--from-audit`, VulnOps
+Use `--case` to select one eligible finding. For every selection, VulnOps
 checks the repository, publication, review identity, baseline link and
 available hashes. It uses corrected final records. The first URL in each
 assignment is an admitted endpoint, even if a report quotes a different host.
@@ -104,6 +104,29 @@ discovery without these findings.
 
 When a claim depends on rendered behavior, use an independent scoped replay
 with a fresh browser session and a control. No browser check runs on publish.
+
+## Investigate a gap
+
+The [main-session procedure](../../.omp/main/vulnops-live-verification.md)
+defines the input fields for the [investigation schema](../../schemas/v2/live-investigation.schema.json).
+Finish the generated plan before `live-engines` or `live-replay`. Open the
+coverage ledger after each attempt. Look for actual missing facts such as
+the affected identity, a state transition or the final consequence.
+
+| Situation | Operator action |
+| --- | --- |
+| A different test could resolve a gap | Record the changed evidence, question and state in `continuation.json`. Run `live-continue`. |
+| Only one engine found a lead in `both` | Continue the whole pair. Review each task separately and publish one result. |
+| A method is restricted | Record the restriction and alternatives in `exclusions.json`. A smaller effect remains partial. |
+| A task is quiet | Check progress. A status question does not cancel the assignment. Resume with `continue live`. |
+| A request lost its response | Inspect the recorded task ID. Never submit another creation request to resolve uncertainty. |
+| The operator stops work | Use `stop` or the cancellation command below. Later assignments remain disabled for this run. |
+| The controller exits | Run recovery. Inspect terminal and `not_started` receipts. Recovery does not start engines. |
+| Cleanup failed | Verify containment and recover. Start follow-up work only after cleanup succeeds. |
+
+Engine cleanup leaves the target data intact. Check fixture state and
+authority again before replay. A separate benchmark trial needs a new seed,
+fresh identity state and a separate workspace.
 
 ## Runtime components
 
@@ -156,10 +179,14 @@ Existing receipts retain their original deadlines. VulnOps leaves worker
 and concurrency settings untouched, including any settings saved in an
 older engine database. The previous stock pair of 1,800 seconds and 8 GiB
 is ignored when reading `[harness.live]`. Other explicitly set
-`timeout_seconds` and `min_free_disk_gib` values remain in effect. Neither
-setting is required.
+`min_free_disk_gib` values remain in effect. A legacy `timeout_seconds`
+entry is accepted with a warning and has no effect on new live work.
+The supervisor sends no task deadline to native engines.
 
-Individual operations have safety limits. The chat gateway accepts an 8 MiB request, the default artifact limit is 16 MiB and a recorded replay helper has 300 seconds with 128 KiB of captured output. A failed helper cannot close a case. These limits apply to single operations. An engine task with no deadline remains active until native completion, failure or cancellation.
+Individual network calls keep their transport timeouts. The chat gateway
+accepts an 8 MiB request. The default artifact limit is 16 MiB per record.
+Use indexed, hashed `parts` for larger evidence. Incomplete proof stays
+unresolved. Shell commands and replay helpers have no investigation timer.
 
 ## Audit authentication
 
@@ -261,7 +288,7 @@ pauses stored tasks, removes stale workers, configures the selected scope, and
 then creates or resumes its recorded task. A cleanup failure stops the sequence.
 
 The installed firewall unit runs before Docker. The recovery timer checks for
-a dead supervisor or an explicit deadline every 30 seconds. Recovery touches only this
+a dead supervisor every 30 seconds. Recovery touches only this
 integration's Compose services, ARTEX workers, Strix sandboxes, replay containers and
 firewall table. Existing host firewall tables stay in place. To cancel a known
 run or recover after an interrupted host session:
@@ -285,6 +312,11 @@ Read the operator's `report.md` and `results.json` first. Verification publicati
 
 | File | Question |
 | --- | --- |
+| `investigation-plan.json` | What must be established, for which identity and under which conditions? |
+| `assignments.json` and `investigations/` | Which question, parent, native task and receipt belong together? |
+| `verification-coverage.json` and `proof-assessments.json` | What did each replay prove, contradict or leave open? |
+| `gap-exploration.json` | Why did the investigation continue or stop? Which alternatives were considered? |
+| `related-discoveries.json` and `source-review-leads.json` | What additional evidence requires fresh source review? |
 | `scope.json` | Which addresses, protocols and ports were admitted or excluded? |
 | `engine-runs.json` | Which model, image, task and deadline applied? Did collection and cleanup finish? |
 | `observations.json` and `engine-reviews.json` | What did each engine report? Which claims have proof? |
@@ -349,15 +381,20 @@ the measured inputs to `operator-metrics.json` in its returned replay workspace:
 
 ```json
 {
-  "operator_minutes": null,
-  "baseline_operator_minutes": null,
-  "material_findings_missed_by_direct": []
+  "operator_minutes": null
 }
 ```
 
-Replace the null values with actual minutes. The optional finding IDs must refer
-to independently reproduced results in that run. The publisher combines these
-inputs with engine time, model usage, duplicates and failed reproductions in
-`metrics.json`. A 25% reduction in operator time, or one material confirmed
-finding missed by direct testing, meets the pilot criterion. Without timing
-data or a qualifying missed finding the result stays `pending`.
+Record actual minutes or leave the measurement unknown. Use
+`resource-metrics.json` with `run`, `source` (operator, instrumentation or billing)
+and the available counters listed in [live_metrics.py](../../scripts/live_metrics.py).
+Only a billing measurement can supply `verified_charge_usd`. The supervisor's
+CPU and child high-water readings exclude independently running containers.
+Use host instrumentation for the full cost. Keep target requests, errors and
+service degradation separate from engine traffic references.
+
+An independent [evaluator](../../tests/live_benchmark.py) compares equivalent
+direct and engine trials. Report a 25% operator-time saving or one additional
+independently proven material consequence, including under the same finding
+ID. Neither threshold blocks release. Report unmeasured or unmatched trials
+as inconclusive. The investigator cannot declare a direct miss.

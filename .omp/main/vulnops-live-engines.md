@@ -7,14 +7,15 @@ destinations and ports. Its writable directory is this run's probe workspace.
 Use the native editor for files there. Treat out-of-scope assets as unexecuted
 leads. Do not edit the prepared input or obtain a wider scope on your own.
 
-For `artex`, `antifox`, `strix`, or `both`, first run the literal Bash command
+Complete the investigation plan first in verification mode. For `artex`,
+`antifox`, `strix`, or `both`, run the literal Bash command
 `live-engines` with `timeout: 0`. The deterministic supervisor owns engine
 authentication, task creation, collection and cleanup. Wait for the engine to
 finish. A first response from the target does not establish completion. Read
 `observations.json` and `engine-runs.json` from the workspace. Native engine
 traffic and transcripts remain in the engine's own persistent store. A failed
 engine can still return useful partial observations. Do not rerun it to bypass
-a recorded permission decision or an explicit operator deadline.
+a recorded permission decision or cancellation.
 
 For separate engine comparisons, complete the selected engine, collect evidence,
 release its target access, replay independently and publish before starting the
@@ -85,6 +86,7 @@ result, explain the evidence or blocker in `observation`, give a specific safe
 - `environment_blocked` identifies a missing prerequisite for a valid test.
 - `safety_excluded` identifies a test that would exceed authorized limits.
 - `not_applicable` requires evidence the deployment lacks the relevant feature.
+- `execution_failed` records a failed attempt and the actual failure.
 - `untested` means no meaningful attempt is documented. Claim no responses or replays.
 
 If no independent check ran, set `replay_status` to `pending` only for an
@@ -183,9 +185,12 @@ Report blind and guided totals separately, including remaining limitations.
 ## Publication
 
 If actual operator effort has been measured, write `operator-metrics.json` with
-`operator_minutes`, `baseline_operator_minutes`, and
-`material_findings_missed_by_direct` (accepted finding IDs). Omit unavailable
-measurements. The publisher records engine time, model usage, duplicates and
+`operator_minutes`. Omit unavailable measurements. Only the independent
+evaluator compares direct trials. For verification, use `contributions.json`
+to attribute an actual fact to a prior observation. Each entry needs `case`,
+`observation_id`, `requirement`, `replay`, `fact` and `reason`. The fact must
+occur in both the native evidence and the check's evidence. Do not credit
+an engine for an effect the verifier found independently. The publisher records engine time, model usage, duplicates and
 failed reproductions automatically.
 
 Finish with literal `live-finish`. Publication validates the independent replay

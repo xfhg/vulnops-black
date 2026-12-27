@@ -254,14 +254,30 @@ reads the private records again and checks the [receipt schema](schemas/v2/live-
 | `replays/` | Each replay binds its run, input and scope to the helper's SHA-256, exit status, response URLs and result. The runner checks the helper before and after execution. Publication checks the archived and referenced helper bytes against the receipt. |
 | `engine-reviews.json` and verification's `case-replays.json` | Each source case has one disposition. Decisive reviews must agree with the case and cite its proof. Unreviewed observations remain unresolved. One receipt cannot prove separate effects. |
 
+The [plan builder](scripts/live_investigation.py) derives stable investigations
+from the selected cases and binds the deployment. The main session specifies
+observable requirements and their rationale. The [assignment store](scripts/live_assignments.py)
+freezes the plan before execution. Each [justified follow-up](scripts/live_gaps.py)
+has a predecessor and its own native task namespace. The original run owns
+the assignment history and all replays. Only the selected question and bound
+source facts enter the native assignment. Workspace mirrors confer no authority.
+
+The [proof reviewer](scripts/live_proof.py) matches independent measurements
+against the planned values, links them to the owning case and checks the
+control and execution environment. It reconstructs the ledger at publication.
+A reviewer must assess the accuracy of the helper and the stated values.
+Structured matching cannot establish that a helper actually measured what it
+claims. The [metrics](scripts/live_metrics.py) record prior native facts only
+when an independent measurement and an accepted review both link them.
+
 The verification publisher rejects missing, duplicate and foreign case IDs.
 It expands grouped results by prepared ID in `metrics.json`, joins the source
-severity from intake and keeps the native ratings separate. New scoped runs
+severity from intake and keeps the native ratings separate. New verification runs
 require an explicit disposition, observation and next step for unresolved
 cases. Older inputs can finish without these fields. Their missing dispositions
 remain visible as legacy unresolved cases.
 
-Decisive scoped results require successful independent replays covering every
+Decisive results require successful independent replays covering every
 claimed responding URL in scope. A demonstrated effect is `reproduced`. A
 control that refutes the claim yields `contradicted`. Missing access, timeouts
 and inconclusive evidence leave the result `unresolved`. Publication never
@@ -292,6 +308,7 @@ control. `coverage.json` separates blind and guided demonstrations from tests
 without reproduction, blocked, excluded and untested scenarios. Guided
 evidence cannot change the blind score.
 
+Verification exports [related discoveries](scripts/live_related.py) separately.
 Discovery exports reproduced and unresolved leads, including unreviewed
 observations and unexecuted assets, in `source-review-leads.json`. Before
 ThreatModel, the next fresh audit checks each lead's application, run and
@@ -306,11 +323,12 @@ no source-finding authority.
 
 A host lock and a lease recording PID and process start time serialize scoped
 work. The supervisor leaves scheduling and worker counts to each engine. A
-zero deadline waits for native completion, cancellation or failure. Explicit
-deadlines persist in receipts. Provider limits and host capacity still apply.
-Individual operations have separate safeguards. The gateway admits requests
-up to 8 MiB. The default artifact limit is 16 MiB. A recorded replay helper
-has five minutes and 128 KiB of captured output.
+new live run has no investigation deadline. Existing receipts keep their
+recorded deadlines. Provider limits and host capacity still apply.
+Individual network operations keep their timeouts. The gateway admits requests
+up to 8 MiB. The default artifact limit is 16 MiB per record. Large replay
+evidence can span indexed, digest-checked parts. An incomplete record or
+missing part cannot establish a decision.
 
 The supervisor closes target egress before collection and retains valid
 partial observations when possible. It stops services and removes owned
@@ -319,8 +337,10 @@ engine. Normal shutdown preserves private databases, logs and receipts.
 
 The firewall service runs before Docker. After the initial boot delay, the
 [recovery timer](deploy/live-engines/vulnops-live-recover.timer) checks every
-30 seconds for a dead supervisor or an expired explicit lease. Cancellation
-checks the run identity before signalling its owner. Recovery closes egress,
+30 seconds for a dead supervisor. Cancellation persists a run-level stop
+and checks process identity before signalling its owner. A lost response
+requires reconciliation against the original native task. Recovery never
+creates a replacement task. Recovery closes egress,
 reconciles task identities and records incomplete work. An interrupted Strix
 run cannot silently restart.
 

@@ -186,12 +186,40 @@ allowlist for direct verification, use `/verify-live --scope <file>`.
 |---|---|---|
 | `audit:` | Ordinary findings with verdict `needs_environment`. | Confirmed or verified final findings. |
 | `advantage:` | Linked reviews with status `needs_environment` and matching dossier and review hashes. | Confirmed or verified final findings, including accepted corrections. |
-| `sast:` | Source-reviewed `environment_required` candidates without a final decision. | The same candidates with available supporting evidence. |
+| `sast:` | Source-reviewed `environment_required` candidates without a final decision. | The same eligible candidates. |
 
 Rejected or already accounted-for SAST candidates stay out. Use `--case` with
 one eligible ID to narrow either selection. An ineligible ID fails intake.
 With no eligible cases and no explicit ID, VulnOps immediately publishes an
 empty linked report without resolving target hosts or starting an engine.
+
+### Review a live investigation
+
+The main session uses the [verification procedure](.omp/main/vulnops-live-verification.md).
+Direct mode remains the default. `--from-audit` changes eligibility. Every
+selected case carries its available review evidence and explicit gaps.
+A linked case supplies context only.
+
+1. Complete `investigation-plan.json` before the first assignment or replay.
+   Check the starting identity, affected authority, state, prerequisites,
+   boundary, transitions, capability, consequence and observation environment.
+2. Run the selected method. Keep the plan and initial scope fixed. In `both`
+   mode ARTEX runs first and AntiFox runs second. They receive the same
+   question and source facts. Keep their observations separate.
+3. Independently replay the exact claim. Check the starting state again.
+   A previous request may have changed a database even after engine cleanup.
+   Use an independent rendered session and a control when required.
+4. Read `verification-coverage.json`. For a justified new question supply
+   `continuation.json` and run `live-continue`. Each new pair runs in full.
+   A prior failed engine can leave useful observations. A stopped operator
+   session or failed cleanup prevents more work until properly reconciled.
+5. Review authorized alternatives before exclusion. Preserve partial proof
+   as unresolved. Record related effects separately for fresh source review.
+   Run `live-finish` once to publish the joint result.
+
+A status question leaves the session intact. Use `continue live` to resume
+the current session and `stop` to cancel it. A cancelled run cannot initiate
+a new assignment. Provider constraints and actual failures remain visible.
 
 ### Hand off reviewed evidence
 
@@ -277,7 +305,7 @@ must establish its own findings against current code.
 ## Follow an engine run
 
 The supervisor checks model access, starts the selected engine and waits
-for a native terminal state, cancellation, an explicit deadline or a failure.
+for a native terminal state, cancellation or a failure.
 Target access closes before collection. Cleanup stops the stack and removes
 owned workers and sandboxes. A cleanup failure blocks the next engine.
 
@@ -328,7 +356,7 @@ when they share the same starting access, path, prerequisites and effect.
    compiled permissions, endpoints and complete prepared cases. It cannot
    establish application version, database state, identities or model parity.
    Verify those separately. Compare the union of reproduced IDs and each
-   engine's additional IDs against the direct baseline.
+   engine's additional independently proven consequences against the direct baseline.
 3. For an unfamiliar target, run `/scan-live --blind --engine strix` or select
    another engine. No source checkout is required. Intake omits the inventory,
    repository paths, source cases and prior audit links. Keep service names
@@ -345,16 +373,17 @@ then AntiFox as a single joint assessment.
 
 ### Case reconciliation
 
-Scoped verification accounts for each selected source ID exactly once,
+Verification accounts for each selected source ID exactly once,
 including cases without an engine finding. A shared proof may cover several
 IDs. Each keeps its own source severity. The report separates reproduced
-and contradicted cases from the following five unresolved dispositions.
+and contradicted cases from the following unresolved dispositions.
 
 | Disposition | What the reviewer must record |
 |---|---|
 | `inconclusive` | The observation or lead and which evidence would decide the claim. |
 | `environment_blocked` | The missing access, service or other prerequisite for a valid test. |
-| `safety_excluded` | The scope or safety boundary and a safe alternative or review step. |
+| `safety_excluded` | The exact restriction, missing proof and outcome of each authorized alternative. |
+| `execution_failed` | The failed operation, any partial evidence and the recovery step. |
 | `not_applicable` | Evidence that this deployment lacks the feature and when to reassess. |
 | `untested` | Why no meaningful attempt was documented and which test is outstanding. |
 
@@ -376,7 +405,7 @@ across the claimed deployment.
 
 For a decisive outcome, check the effective response URL or socket peer.
 VulnOps attributes it to the most specific matching route, otherwise the
-observed origin. Scoped runs require independent replay for each decisive
+observed origin. New runs require independent replay for each decisive
 result. The controller runs a separately written helper with `live-replay`.
 The receipt binds the input, scope, helper bytes, response URLs, exit status
 and outcome. A failed replay proves nothing. Separate effects need separate
