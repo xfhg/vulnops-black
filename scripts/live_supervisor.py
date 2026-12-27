@@ -67,6 +67,16 @@ def owner_alive(lease):
     return bool(lease.get("start_ticks")) and process_start(lease.get("pid", 0)) == lease["start_ticks"]
 
 
+def owns_run(state, run):
+    """Check the live process identity before opening access and while probes run."""
+    try:
+        lease = checked_json(Path(state) / "current-run.json")
+        return (isinstance(lease, dict) and lease.get("run") == run
+                and lease.get("pid") == os.getpid() and owner_alive(lease))
+    except (OSError, ValueError, TypeError):
+        return False
+
+
 @contextmanager
 def ownership(data, state=STATE, lock_path=LOCK, *, recover=None, lease_seconds=None):
     state, lock_path = Path(state), Path(lock_path)
@@ -293,11 +303,9 @@ def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
         deadline = monotonic() + (receipt["deadline_unix"] - wall_time()) if receipt["deadline_unix"] else float("inf")
 
         def remaining():
-            if supervised:
-                owner = checked_json(lease) if lease.is_file() else {}
-                if owner.get("run") != root_run or owner.get("pid") != os.getpid() or not owner_alive(owner):
-                    stop(host.state, root_run)
-                    raise InterruptedError("lost supervisor ownership")
+            if supervised and not owns_run(host.state, root_run):
+                stop(host.state, root_run)
+                raise InterruptedError("lost supervisor ownership")
             if cancelled():
                 raise InterruptedError("live task cancelled")
             seconds = deadline - monotonic()

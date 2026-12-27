@@ -254,7 +254,7 @@ def direct_action(root, run, action, helper=None):
     from types import SimpleNamespace
     from live_assignments import bind, stop, stopped
     from live_replay import host_process, replay
-    from live_supervisor import ownership
+    from live_supervisor import ownership, owns_run
     working = inside(root, root / "work/live-verification" / component(run))
     data = document(working, "input.json")
     if (data["run"] != run or data["engine"] != "direct" or data.get("scope")
@@ -264,12 +264,20 @@ def direct_action(root, run, action, helper=None):
     if action == "cancel":
         stop(host.state, run)
         return {"cancelled": True}
+    def cancelled():
+        if not owns_run(host.state, run):
+            stop(host.state, run)
+            return True
+        return stopped(host.state, run)
+
     with ownership(data, host.state, working / "direct.lock"):
+        if cancelled():
+            raise InterruptedError("direct run was cancelled or lost its owner")
         if action == "continue":
             from live_gaps import dispatch
-            return dispatch(data, host, follow=True, cancelled=lambda: stopped(host.state, run))
+            return dispatch(data, host, follow=True, cancelled=cancelled)
         bind(data, host.state)
-        return replay(data, host, helper, runner=host_process, cancelled=lambda: stopped(host.state, run))
+        return replay(data, host, helper, runner=host_process, cancelled=cancelled)
 
 
 def prose(value):

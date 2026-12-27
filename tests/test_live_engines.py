@@ -1019,6 +1019,22 @@ class Supervisor(unittest.TestCase):
         self.assertIn(("firewall", "closed"), self.host.events)
         self.assertFalse(self.host.running)
 
+    def test_probe_loses_ownership_on_missing_or_changed_lease(self):
+        path = self.host.state / "current-run.json"
+        def owned():
+            return supervisor.owns_run(self.host.state, self.data["run"])
+        with patch.object(supervisor, "process_start", return_value="fixture"), \
+                supervisor.ownership(self.data, self.host.state, Path(self.temp.name) / "test.lock"):
+            self.assertTrue(owned())
+            lease = json.loads(path.read_text())
+            for change in ({"run": "foreign"}, {"pid": 0}, {"start_ticks": "other"}):
+                put(path, dict(lease, **change))
+                self.assertFalse(owned())
+            path.write_text("{")
+            self.assertFalse(owned())
+            path.unlink()
+            self.assertFalse(owned())
+
     def test_idle_watchdog_does_not_take_the_engine_lock(self):
         cli = program("live-engines")
         with patch.object(cli, "STATE", self.host.state), patch.object(cli, "Host", return_value=self.host), \

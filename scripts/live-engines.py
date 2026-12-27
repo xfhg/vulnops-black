@@ -15,7 +15,7 @@ import time
 from live_contract import ENGINES, ROOT, atomic_json, checked_json, config, safe_text, selected_engines
 from live_host import STATE, GATEWAY_KEYS, Host, close_firewall, command, gateway, initialize_env, prepare_artex
 from live_assignments import bind, stopped as stopped_run, stop as mark_stopped
-from live_supervisor import cancel_run, execute, now, owner_alive, ownership, prepared, recover_orphans
+from live_supervisor import cancel_run, execute, now, owner_alive, ownership, owns_run, prepared, recover_orphans
 
 
 def load_program(name):
@@ -147,7 +147,7 @@ def main(argv=None):
         else:
             data = prepared(args.input)
             def cancelled():
-                if stopped_by_signal():
+                if stopped_by_signal() or not owns_run(host.state, data["run"]):
                     mark_stopped(host.state, data["run"])
                     return True
                 return stopped_run(host.state, data["run"])
