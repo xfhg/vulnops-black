@@ -2,6 +2,79 @@
 
 [Project overview](../../README.md#live-verification) · [Run an assessment](README.md) · [Workflows](../../WORKFLOWS.md#live-verification-after-publication) · [Isolation and data flow](../../ARCHITECTURE.md#live-verification-and-discovery)
 
+## Orchestration qualification on 27 December 2026
+
+**No matched application trials have completed.** The first repetition has 85 scheduled entries, 0 started, 0 interrupted and 0 failed starts. This gives no estimate of savings, missed consequences, variability or improvement. A pending trial is outside the measured sample. Release qualification remains open. The operator-value threshold is advisory.
+
+### Test evidence
+
+The Open Lab workstation ran the following checks on isolated Git exports. The workstation installation was left in place. The first three rows repeat software checks on pinned revisions. They provide no new measurements of application security.
+
+| Revision | Linux live suite | Separate host checks | Purpose |
+| --- | --- | --- | --- |
+| [`0ac3d9a`](https://github.com/xfhg/vulnops-black/commit/0ac3d9a9de59676ee6fdfead84432c6dfeca676a) | 118 passed, 4 skipped, 22.265 s | — | Frozen PR |
+| [`19e8d73`](https://github.com/xfhg/vulnops-black/commit/19e8d737958aed751673b7f452bdd0f40fdfff05) | 128 passed, 4 skipped, 21.463 s | — | Stage 4, before continuation |
+| [`0079a51`](https://github.com/xfhg/vulnops-black/commit/0079a51ddef8585664d885a5fa43a93cd86c62d5) | 131 passed, 4 skipped, 27.345 s | — | Stage 5, with continuation and alternative review |
+| [`d96c888`](https://github.com/xfhg/vulnops-black/commit/d96c888a29bf50b6e6c72ad305d1a88051e2f122) | 137 passed, 5 skipped, 56.292 s | 4 passed, 23.872 s plus 1 operator check, 0.827 s | Complete workflow |
+
+The five host-only checks skipped in the regular candidate suite ran separately on the same runtime code at `a4b7e23`. The direct check used the identical test file committed at `d96c888`. On macOS, 135 tests passed and seven platform-specific tests were skipped in 19.580 s.
+
+The [direct operator check](../../tests/test_live_direct.py) used a loopback service with an anonymous control and a separate peer request. A real unprivileged helper ran in Bubblewrap. Publication preserved the original audit, included the executed helper and six proven requirements, created no engine task and rejected a second publication.
+
+The four administrative checks exercised ARTEX access and worker dependencies, the Strix controller and the scoped transport. Chromium used separate profiles for a test page and a control page. Only the test page set the marker. The probe could reach the permitted local listener. The excluded listener remained inaccessible. The firewall was present after cleanup. All three engines were stopped. These checks qualify the existing Linux workstation. They do not qualify a newly packaged workstation image.
+
+To repeat the live suite, run `python3 -m unittest discover -s tests -p 'test_live*.py'`. On an idle, authorized Linux test workstation, use `VULNOPS_LIVE_HOST_TEST=1` for the separate checks. Run `test_live_engine_host.py` with host administration privileges and `test_live_direct.py` as the ordinary audit operator. The host checks exercise Docker and firewall rules. Keep the workstation free of other live jobs.
+
+### Comparative inputs
+
+The lab lacked completed source publications for this comparison. Fresh full audits were started or queued in separate workspaces. Reuse an identical, completed publication and its applicable linked investigation across all arms. Verify that every instance has the same source, configuration, authorized access, identities and starting data. Reset the database and application between trials. A clean engine alone cannot reset the target.
+
+| Application | Pinned source | Core trials | Extra Stage 5 trials |
+| --- | --- | ---: | ---: |
+| NodeGoat | [`c5cb68a`](https://github.com/OWASP/NodeGoat/tree/c5cb68a7084e4ae7dcc60e6a98768720a81841e8) | 15 | 5 |
+| VAmPI | [`9d79f9d`](https://github.com/erev0s/VAmPI/tree/9d79f9dc3cdab2ed27028d52586bf2368cff3aa6) | 15 | 5 |
+| Juice Shop | [`ab1f993`](https://github.com/juice-shop/juice-shop/tree/ab1f9935be5aaaaab0e9f9cfe5daf6f237764f23) | 15 | 0 |
+| WebGoat | [`f72e175`](https://github.com/WebGoat/WebGoat/tree/f72e175d0ae3243b8b8a4bb2ea5f52df8956c0e7) | 15 | 0 |
+| RailsGoat | [`f5951f1`](https://github.com/OWASP/railsgoat/tree/f5951f13089d85c979de09e7da3c8c0fb982f94a) | 15 | 0 |
+
+RailsGoat is the designated `holdout`. It was absent from our prior comparisons. Model familiarity is unknown. The two Stage 5 applications were chosen before any results. Limit conclusions about continuation to those pairs. Use the same complete eligible set for direct, ARTEX, AntiFox, Strix and `both`. The paired method is a single publication. Include the cost of ARTEX and AntiFox for every assignment.
+
+### Use the independent evaluator
+
+Keep the [schedule and evaluator](../../tests/live_benchmark.py), review records, other arms and expected outcomes outside the investigation workspace. The evaluator reads completed artifacts. It has no target access and cannot launch an engine.
+
+```sh
+python3 tests/live_benchmark.py --schedule 1 > "$EVALUATOR_DIR/order.json"
+python3 tests/live_benchmark.py --evaluate "$EVALUATOR_DIR/reviews.json" > "$EVALUATOR_DIR/results.json"
+```
+
+1. Use a private evaluator directory. Copy the ordered array to `reviews.json`. Increment the repetition number for the next order. The schedule rotates version and method order. Keep every slot, including missing inputs, failed starts and interruptions. Record `status` and a `reason` for `pending`, `blocked`, `failed_start` or `interrupted`.
+2. For each `complete` entry record `commit`, separate `instance` and `workspace` IDs and a relative `publication` directory. Keep the sealed report, receipts and executed helper bytes together. Independently record `controls` for every key in `PARITY`. Use digests of the underlying audit, linked investigation, seed and configuration, plus comparable identity, permission, model, effort, authentication route, runtime and engine identifiers. Use `none` for an absent linked investigation. Keep credentials private.
+3. Record `interventions`, measured `operator_minutes` or null, and `seconds` for setup, investigation, replay, review, publication and cleanup. Retain the original model and resource records, including target requests, errors, service degradation, duplicate work, recovery, CPU, peak memory, storage and verified charges when available. Unknown values stay unknown.
+4. Adjudicate every case under `review` keyed by its original ID. Supply `outcome`, `reason`, booleans `executable` and `chain`, and an `effects` array. Mark `recovered_gap` and `avoidable_exclusion` when supported. A contradiction requires `control_receipt`. Compare the identity, prerequisites, decision, transitions, environment and consequence by inspecting the helper and evidence. A valid hash alone cannot establish these facts.
+5. For each independently measured effect use the same `effect_id` across arms. Record `receipt`, boolean `material` and `reason`. Link specific `observations` and explain the `contribution` only when a prior native observation supplied decisive evidence. A separately proven effect can count under an unresolved source ID. Keep the source verdict unchanged. Repeat observations of that effect count once.
+6. Report the full selected count, executable subset, chains, contradictions, overturned verdicts, missed and recovered effects, exclusions, costs and sample sizes together. Keep the original denominator. Show the observed range and sample standard deviation when available. Mismatched controls or a missing direct publication leave the comparison inconclusive. Time saved is unknown when direct effort is zero or missing.
+
+### Historical regression review
+
+The retained exports were recounted independently. They contain prior decisions and receipt references. The original helper and response bytes were unavailable for a new adjudication. Keep the published historical scores below intact.
+
+| Evidence | What the review supports |
+| --- | --- |
+| NodeGoat comparison | 285 records across five methods and 57 cases. The 25 browser-dependent IDs and 25 chains overlap on 11 IDs. Direct verification recorded 19 reproduced chains, four missing prerequisites and two safety exclusions. |
+| Browser follow-up | 25 unique replay IDs span 14 individual claims and 11 chains. All 25 were marked reproduced under their respective conditions. Do not assign those receipts to the initial engine runs. |
+| F-011, F-103, F-109 | Review a concurrent disposable signup against a serial control, verify the failed normal edit and separate API restoration, and limit identity disclosure to the synthetic name actually distinguished. None justifies broader impact without separate proof. |
+| F-029 | The ordinary reader result leaves the administrator-login claim unresolved. The separate browser replay used a seeded administrator. It established that effect only. Unequal access prevents credit for an engine gain. Neither test established takeover. |
+| F-022, F-007 | The authenticated framed session lacked a distinct same-site host. No callback was observed in the separate outbound test. The missing conditions leave both claims unresolved. |
+| F-101 | Independent access to a second disposable account supports takeover and a minimum High service priority. Keep the native Strix CVSS of 4.3. |
+| VAmPI blind export | 30 records across three engines include 15 demonstrations, nine exclusions, three untested entries and three additional effects. Keep these out of the audit-assisted baseline. |
+
+| Retained export | SHA-256 |
+| --- | --- |
+| `NodeGoat-comparison.csv` | `cdbee412e4330b50f523c23bf66e416e63823e76bed09d93f1f3d5e1db7fdb5a` |
+| `NodeGoat-browser-replays.csv` | `b6dccae79d45ce14fe62a6087c76b14ba788a1124cd2aa9bdcc303add0e7f68d` |
+| `VAmPI-blind.csv` | `56d5d8bfc2d9856eb89812288966c64c32d7b73c008d1f2d350191f21a3b6c7c` |
+
 ## Which question did each experiment answer?
 
 | Experiment | Observation | Decision it supports |
@@ -132,7 +205,7 @@ The login distinction has a positive receipt `RP-5a020a566c544a50` and a negativ
 - **Blind credit** requires a matching engine lead and a successful independent replay before the guided phase. This label concerns access to the benchmark inventory. It makes no claim that an application contains no training material.
 - **Guided-only credit** belongs to subsequent checks of remaining scenarios. The first guided replay freezes the input, blind results and scenario definitions. A later check cannot improve the original discovery score. Each decisive effect requires a distinct receipt. Browser or guided checks also require fresh-session evidence.
 - **Coverage gaps** distinguish tested without reproduction, blocked, excluded and untested cases. Missing inventory leaves coverage incomplete. Application challenge flags, native coverage gaps and accepted findings measure different things.
-- **Operator value** uses recorded minutes, baseline minutes, duplicate observations, unsuccessful reproductions, model usage and material reproduced cases missed by direct testing. Optional `operator-metrics.json` supplies measured inputs. The pilot criterion is at least 25% less operator time or one material confirmed finding missed by direct testing. Without measurements or a qualifying miss the result remains pending.
+- **Operator value** is advisory. Compare measured operator minutes against matched direct verification. Report whether the method saved at least 25% of that time or established a new material consequence that direct verification missed. A stronger effect under an existing ID can qualify. Keep the source count unchanged. Use `operator-metrics.json` for measured minutes and the independent evaluator for the comparison. The threshold never blocks release or stops an investigation.
 
 The following data comes from isolated BlackArch trials. The WebGoat and Juice Shop discovery trials used GPT-6.3 Astra persistent and the existing audit login. The independent replays followed the native runs. Timings include engine startup and shutdown. Total tokens include cached input. The counts do not estimate billing. Peak memory and disk changes are host measurements and may include other processes. Training applications cannot establish recall on a previously unknown deployment.
 
