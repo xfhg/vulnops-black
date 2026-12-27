@@ -5,7 +5,7 @@ from pathlib import Path
 
 from advantage_contract import component
 from live_contract import atomic_json, checked_json, digest, mirror_json
-from live_investigation import assignment_cases, pending, reviewed_plan
+from live_investigation import assignment_cases, facts, pending, reviewed_plan
 
 
 def directory(state, run):
@@ -55,6 +55,13 @@ def bind(data, state):
 
 def task_input(data, record, assignment):
     cases = assignment_cases(data, record["plan"], assignment["cases"])
+    for case in cases:
+        for gap in assignment.get("gaps", []):
+            if gap["case"] == case["id"]:
+                # Keep private reasoning, prior observations and executor identity off the wire.
+                brief = case["investigation"]
+                brief.setdefault("follow_up", []).append({"question": gap["question"], "requirement": gap["requirement"]})
+                brief["facts"].update(facts(data, case["id"], gap["facts"]))
     return dict(data, cases=cases, run=assignment["id"], parent_run=data["run"], assignment=assignment)
 
 

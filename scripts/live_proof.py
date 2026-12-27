@@ -151,6 +151,7 @@ def stage(staged, data, bundle):
     atomic_json(staged / "verification-coverage.json", bundle["verification_coverage"])
     atomic_json(staged / "proof-assessments.json", bundle["proofs"])
     atomic_json(staged / "assignments.json", record["assignments"])
+    atomic_json(staged / "gap-exploration.json", bundle["gaps"])
     for inv in record["plan"]["investigations"]:
         dest = staged / "investigations" / inv["id"]
         for item in record["assignments"]:
@@ -162,5 +163,5 @@ def stage(staged, data, bundle):
         proof = next(p for p in bundle["proofs"] if p["case"] == inv["case"])
         atomic_json(dest / "decision.json", proof)
     return ["", "## Investigations", "",
-            "[Plan](investigation-plan.json) · [Assignments](assignments.json) · "
+            "[Plan](investigation-plan.json) · [Assignments](assignments.json) · [Gaps](gap-exploration.json) · "
             "[Coverage](verification-coverage.json) · [Proof assessments](proof-assessments.json)"]

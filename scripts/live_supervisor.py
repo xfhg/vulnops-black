@@ -150,7 +150,10 @@ def recover_orphans(host, previous=None):
     data = None
     if previous and previous.get("input"):
         try:
-            data = current(prepared(previous["input"]), host.state)
+            parent = prepared(previous["input"])
+            data = current(parent, host.state)
+            if data.get("investigation_version") and "assignment" not in data:
+                data = None  # The supervisor exited during preparation or an exploratory shell.
         except (OSError, ValueError, KeyError):
             pass
     errors = []
@@ -210,6 +213,10 @@ def recover_orphans(host, previous=None):
                                       not_started="The previous supervisor exited before this engine started.")
                 save_record(directory, receipt, [])
         receipts, rows = private_records(data, host.state, complete=False)
+        if "assignment" in data and not errors:
+            from live_assignments import aggregate, history
+            receipts, rows, _ = aggregate(parent, host.state, history(parent, host.state))
+            data = parent
         publish_engine_records(data, receipts, rows)
     if errors:
         raise RuntimeError("orphan cleanup failed: " + "; ".join(errors))
@@ -220,7 +227,7 @@ def publish_engine_records(data, receipts, observations):
         checked_publication(row, "live-engine.schema.json", "receipt")
     for row in observations:
         checked_publication(row, "live-engine.schema.json", "observation")
-    mirror_json(data, "engine-runs.json", {"schema_version": "2.0", "run": data["run"], "scope_sha256": data["scope"]["sha256"], "receipts": receipts})
+    mirror_json(data, "engine-runs.json", {"schema_version": "2.0", "run": data["run"], "scope_sha256": data["scope"]["sha256"] if data.get("scope") else digest(data["endpoints"]), "receipts": receipts})
     mirror_json(data, "observations.json", observations)
 
 

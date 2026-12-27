@@ -151,8 +151,12 @@ export function installLiveVerification(pi, sessionState, parseArgs) {
     const run = active;
     if (run?.suspended && run.owner === ctx.agent.id) throw new Error("Live work is suspended. Use continue live or stop.");
     if (!run || run.owner !== ctx.agent.id || ctx.agent.kind !== "main") {
-      if (!/^live-(finish|engines|replay)(?:\s|$)/.test(command)) return;
+      if (!/^live-(finish|engines|replay|continue)(?:\s|$)/.test(command)) return;
       throw new Error("host shell requires explicitly requested live testing");
+    }
+    if (command === "live-continue") {
+      const args = run.scoped ? [run.engineScript, "continue", "--input", run.input] : [run.script, "continue", run.run];
+      return toolResult(await pi.exec("python3", args, {cwd: run.root, signal, timeout: 0}));
     }
     if (command === "live-finish") {
       const args = run.scoped ? [run.engineScript, "finish", "--input", run.input] : [run.script, "finish", run.run];

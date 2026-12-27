@@ -298,7 +298,8 @@ def metrics(data, bundle, results):
 def stage_sidecars(staged, data, bundle, results, prose):
     for row in bundle["reviews"]:
         checked_publication(row, "live-engine.schema.json", "review")
-    atomic_json(staged / "scope.json", data.get("scope") or {"authorization": "operator_host", "endpoints": data["endpoints"]})
+    atomic_json(staged / "scope.json", data.get("scope") or {"authorization": "operator_host",
+                "endpoints": [public_url(e["url"]) for e in data["endpoints"]]})
     atomic_json(staged / "engine-runs.json", {"schema_version": "2.0", "run": data["run"], "scope_sha256": scope_hash(data), "receipts": bundle["receipts"]})
     atomic_json(staged / "observations.json", bundle["observations"])
     atomic_json(staged / "engine-reviews.json", bundle["reviews"])

@@ -170,6 +170,103 @@
         },
         "reason": {"type":"string","minLength":1}
       }
+    },
+    "gap": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "case",
+        "requirement",
+        "changed",
+        "question",
+        "approach",
+        "state",
+        "evidence",
+        "facts"
+      ],
+      "properties": {
+        "case": {"type":"string","minLength":1},
+        "requirement": {"type":"string","minLength":1},
+        "changed": {"type":"string","minLength":1},
+        "question": {"type":"string","minLength":1},
+        "approach": {"type":"string","minLength":1},
+        "state": {"type":"string","minLength":1},
+        "evidence": {
+          "type": "array",
+          "items": {"type":"string","minLength":1},
+          "uniqueItems": true
+        },
+        "facts": {
+          "type": "array",
+          "items": {"type":"string","minLength":1},
+          "uniqueItems": true
+        }
+      }
+    },
+    "continuation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "parent",
+        "gaps"
+      ],
+      "properties": {
+        "parent": {"type":"string","minLength":1},
+        "gaps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/gap"
+          }
+        }
+      }
+    },
+    "alternative": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "method",
+        "reason",
+        "decision",
+        "replays"
+      ],
+      "properties": {
+        "method": {"type":"string","minLength":1},
+        "reason": {"type":"string","minLength":1},
+        "decision": {
+          "enum": [
+            "attempted",
+            "restricted",
+            "unavailable",
+            "viable"
+          ]
+        },
+        "replays": {
+          "type": "array",
+          "items": {"type":"string","minLength":1},
+          "uniqueItems": true
+        }
+      }
+    },
+    "exclusion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "case",
+        "restriction",
+        "missing",
+        "alternatives"
+      ],
+      "properties": {
+        "case": {"type":"string","minLength":1},
+        "restriction": {"type":"string","minLength":1},
+        "missing": {"type":"string","minLength":1},
+        "alternatives": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/alternative"
+          }
+        }
+      }
     }
   }
 }

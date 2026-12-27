@@ -168,3 +168,100 @@ class Assignment(unittest.TestCase):
         evidence["checks"][0]["value"] = "unknown"
         with self.assertRaisesRegex(ValueError, "prerequisites"):
             review()
+
+
+    def test_exclusion_requires_alternatives_and_respects_partial_proof(self):
+        from live_gaps import close_gaps
+        row = dict(cases=[self.key], disposition="safety_excluded", outcome="unresolved",
+                   observation="Partial read only.", next_step="Supply disposable state.")
+        bundle = {"history": self.history}
+        with self.assertRaisesRegex(ValueError, "restriction"):
+            close_gaps(self.data, [row], bundle)
+        review = dict(case=self.key, restriction="No writes", missing="Effect on state",
+                      alternatives=[dict(method="Disposable state", decision="viable", reason="Copy", replays=[])])
+        put(self.work / "exclusions.json", [review])
+        with self.assertRaisesRegex(ValueError, "viable"):
+            close_gaps(self.data, [row], bundle)
+        review["alternatives"][0].update(decision="unavailable", reason="No disposable tenant")
+        put(self.work / "exclusions.json", [review])
+        close_gaps(self.data, [row], bundle)
+        self.assertEqual(bundle["gaps"]["decisions"][0]["restriction_review"], review)
+
+
+class Paired(unittest.TestCase):
+    def setUp(self):
+        from test_live_engines import FakeHost, make_data, Clock
+        self.clock = Clock()
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.data = make_data(temp.name, "both", run="20261227T000000Z-0abcdef01234")
+        self.key = "audit:Z-42"
+        self.data.update(mode="verify", cases=[dict(id=self.key, title="Peer record")],
+                         reviewed_evidence={self.key: {"review": {"status": "needs_environment"}}})
+        self.host = FakeHost(temp.name, self.data)
+        self.work = Path(self.data["workspace"])
+        self.plan = complete(self.data)
+        self.goals = []
+        from live_api import Artex, AntiFox
+        for client, api in zip(self.host.clients.values(), (Artex, AntiFox)):
+            original = client.create
+            def create(data, profile, client=client, api=api, original=original):
+                original(data, profile)
+                self.goals.append(api("http://fixture.invalid", "test").create_body(data, profile)["goal"])
+                client.native["id"] = str(6 + len(self.goals))
+                return client.native["id"]
+            client.create = create
+
+    def execute(self, follow=False):
+        from live_gaps import dispatch
+        from live_supervisor import execute
+        def run(*args, **kwargs):
+            return execute(*args, **kwargs, monotonic=self.clock.monotonic,
+                           wall_time=self.clock.wall, sleep=self.clock.sleep)
+        return dispatch(self.data, self.host, follow=follow, execute_task=run)
+
+    def request(self, parent, question, evidence):
+        gap = dict(case=self.key, requirement="R2", changed="private engine conclusion",
+                   question=question, approach="Check another identity", state="Clean copy",
+                   evidence=evidence, facts=["review/status"])
+        put(self.work / "continuation.json", dict(parent=parent, gaps=[gap]))
+
+    def test_new_question_always_runs_a_full_blind_pair_once(self):
+        from live_bundle import load_records
+        first = self.execute()
+        self.request(first["assignment"], "Which authority applied?", ["artex:7:19"])
+        second = self.execute(True)
+        self.assertEqual(self.execute(True), second)
+        self.request(second["assignment"], "Which state persisted?", ["antifox:10:41"])
+        third = self.execute(True)
+        self.assertEqual(len({x["assignment"] for x in (first, second, third)}), 3)
+        records = load_records(self.data, self.host.state)
+        self.assertEqual([r["engine"] for r in records["receipts"]], ["artex", "antifox"] * 3)
+        self.assertEqual(len(records["observations"]), 6)
+        self.assertEqual(self.goals[::2], self.goals[1::2])
+        self.assertIn("Which authority", self.goals[2])
+        self.assertNotIn("private engine", "".join(self.goals))
+        self.assertNotIn("artex:7:19", "".join(self.goals))
+        self.request(first["assignment"], "Which authority applied?", ["artex:7:19"])
+        self.assertEqual(self.execute(True), second)
+        self.assertEqual(len(self.goals), 6)
+
+    def test_foreign_reference_cleanup_and_stop(self):
+        from live_supervisor import cancel_run
+        first = self.execute()
+        self.request(first["assignment"], "What happened?", ["artex:7:999"])
+        with self.assertRaisesRegex(ValueError, "foreign"):
+            self.execute(True)
+        self.host.cleanup_error = "artex"
+        self.request(first["assignment"], "What happened?", [])
+        second = self.execute(True)
+        self.assertEqual([r["status"] for r in second["engines"]], ["cleanup_failed", "not_started"])
+        self.request(second["assignment"], "Another?", [])
+        with self.assertRaisesRegex(ValueError, "containment"):
+            self.execute(True)
+        self.host.cleanup_error = None
+        self.execute(True)
+        cancel_run(self.data["run"], self.host.state)
+        with self.assertRaisesRegex(ValueError, "cancelled"):
+            self.execute(True)
+        self.assertEqual(len(self.goals), 5)

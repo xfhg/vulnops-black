@@ -265,6 +265,9 @@ def direct_action(root, run, action, helper=None):
         stop(host.state, run)
         return {"cancelled": True}
     with ownership(data, host.state, working / "direct.lock"):
+        if action == "continue":
+            from live_gaps import dispatch
+            return dispatch(data, host, follow=True, cancelled=lambda: stopped(host.state, run))
         bind(data, host.state)
         return replay(data, host, helper, runner=host_process, cancelled=lambda: stopped(host.state, run))
 
@@ -376,6 +379,8 @@ def finish(root, run, *, bundle=None, host=None, cancelled=lambda: False):
         if data.get("investigation_version"):
             from live_proof import reconcile
             reconcile(data, results, bundle)
+            from live_gaps import close_gaps
+            close_gaps(data, results, bundle)
         if host and not cancelled():
             collect_docx(data, bundle, host, cancelled=cancelled)
         data["limitations"] = [*data["limitations"], *bundle["limitations"], *(text for receipt in bundle["receipts"] for text in receipt["limitations"])]
@@ -421,6 +426,7 @@ if __name__ == "__main__":
     start.add_argument("--case", dest="case_id")
     sub.add_parser("finish").add_argument("run")
     sub.add_parser("cancel").add_argument("run")
+    sub.add_parser("continue").add_argument("run")
     helper = sub.add_parser("replay")
     helper.add_argument("run")
     helper.add_argument("helper")

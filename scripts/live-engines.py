@@ -14,7 +14,7 @@ import time
 
 from live_contract import ENGINES, ROOT, atomic_json, checked_json, config, safe_text, selected_engines
 from live_host import STATE, GATEWAY_KEYS, Host, close_firewall, command, gateway, initialize_env, prepare_artex
-from live_assignments import bind, stopped as stopped_run, stop as mark_stopped, task_input
+from live_assignments import bind, stopped as stopped_run, stop as mark_stopped
 from live_supervisor import cancel_run, execute, now, owner_alive, ownership, prepared, recover_orphans
 
 
@@ -69,7 +69,7 @@ def main(argv=None):
     for action in ("doctor", "firewall-closed", "gateway-check"):
         sub.add_parser(action)
     sub.add_parser("bootstrap").add_argument("--engine", choices=(*ENGINES, "both"), default="both")
-    for action in ("run", "finish", "shell", "replay"):
+    for action in ("run", "continue", "finish", "shell", "replay"):
         p = sub.add_parser(action)
         p.add_argument("--input", type=Path, required=True)
         if action == "shell":
@@ -154,12 +154,13 @@ def main(argv=None):
             with ownership(data, recover=lambda old: recover_orphans(host, old)):
                 if args.action != "finish" and (Path(data["output"]).exists() or cancelled()):
                     raise ValueError("the live run has been closed or cancelled")
-                record = None
-                if data.get("investigation_version") and args.action in {"run", "replay"}:
-                    record = bind(data, host.state)
-                if args.action == "run":
-                    task = task_input(data, record, record["assignments"][-1]) if record else data
-                    result = execute(task, host, cancelled=cancelled)
+                if args.action == "continue" and not data.get("investigation_version"):
+                    raise ValueError("continuations require a new verification investigation")
+                if data.get("investigation_version") and args.action in {"run", "continue"}:
+                    from live_gaps import dispatch
+                    result = dispatch(data, host, follow=args.action == "continue", cancelled=cancelled)
+                elif args.action == "run":
+                    result = execute(data, host, cancelled=cancelled)
                 elif args.action == "shell":
                     from live_replay import scoped_process
                     code, output = scoped_process(data, host, ["/bin/bash", "-o", "pipefail", "-c", args.command],
@@ -168,6 +169,8 @@ def main(argv=None):
                     return code if 0 <= code <= 255 else 1
                 elif args.action == "replay":
                     from live_replay import replay
+                    if data.get("investigation_version"):
+                        bind(data, host.state)
                     result = replay(data, host, args.helper, cancelled=cancelled)
                 else:
                     from live_bundle import load_records
