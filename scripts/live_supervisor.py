@@ -17,6 +17,7 @@ from advantage_contract import component, inside
 from live_contract import ENGINES, ROOT, atomic_json, checked_json, checked_publication, config, digest, locks, safe_text, selected_engines, url_allowed, validate_compiled
 from live_contract import mirror_json
 from live_host import STATE
+from live_metrics import counters, supervisor_cost
 from workflow_log import transition
 
 TERMINAL = {"done", "completed", "failed", "timeout", "cancelled", "archived"}
@@ -285,6 +286,7 @@ def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
                 continue
         atomic_json(receipt_path, receipt)
         client, rows = None, saved
+        resources = counters()
         closed = False
         deadline = monotonic() + (receipt["deadline_unix"] - wall_time()) if receipt["deadline_unix"] else float("inf")
 
@@ -416,6 +418,8 @@ def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
                                             if type(value) in {int, float}}
                     except Exception as exc:
                         receipt["limitations"].append("Usage unavailable: " + safe_text(str(exc), 300))
+                if getattr(client, "native_diagnostics", None):
+                    receipt["native_diagnostics"] = client.native_diagnostics
                 if getattr(client, "native_coverage", None) is not None:
                     receipt["native_coverage"] = client.native_coverage
                 receipt["limitations"].extend(x for x in getattr(client, "limitations", []) if x not in receipt["limitations"])
@@ -427,6 +431,7 @@ def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
                 receipt["status"] = "cleanup_failed"
                 receipt["limitations"].append(safe_text(str(exc), 800))
             receipt["finished_at"] = now()
+            receipt["supervisor_resources"] = supervisor_cost(resources)
             save_record(directory, receipt, rows)
             receipts.append(receipt)
             observations.extend(rows)

@@ -106,6 +106,15 @@
           "type": "integer",
           "minimum": 0
         },
+        "supervisor_resources": {
+          "type": "object", "additionalProperties": false, "required": ["cpu_seconds", "child_high_water_bytes"],
+          "properties": {"cpu_seconds": {"type": "number", "minimum": 0}, "child_high_water_bytes": {"type": ["integer", "null"]}}
+        },
+        "native_diagnostics": {"type": "array", "items": {
+          "type":"object", "additionalProperties":false, "required":["record_sha256"],
+          "properties":{"record_sha256":{"$ref":"#/$defs/hash"},"kind":{"type":"string"},
+            "agent":{"type":"string"},"risk_class":{"type":"string"},"reason":{"type":"string"},"status":{"type":"string"}}
+        }},
         "native_coverage": {
           "type": "object",
           "required": ["needs_follow_up", "agent_recorded_no_coverage", "unrecorded_risk_class", "other"],

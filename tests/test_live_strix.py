@@ -169,6 +169,8 @@ class StrixExecution(unittest.TestCase):
         self.assertEqual(self.client.native_coverage, dict(needs_follow_up=1, agent_recorded_no_coverage=2,
                                                            unrecorded_risk_class=1, other=1))
         self.assertFalse(self.client.limitations)
+        self.assertEqual(len(self.client.native_diagnostics), 5)
+        self.assertEqual(self.client.native_diagnostics[0]["kind"], "needs_follow_up")
         self.assertEqual(self.client.observation(RUN, {"id": "vuln-0001", "target": URL,
                                                         "title": "Sample", "cvss": 0.0})["cvss"], 0)
 
@@ -204,6 +206,7 @@ class StrixExecution(unittest.TestCase):
         self.write("coverage.json", dict(run_id="scan", summary=dict(findings_filed=1, gaps=2),
                                          completeness=dict(complete=False)))
         self.assertEqual(self.client.task(RUN)["status"], "failed")
+        self.assertEqual(self.client.native_coverage["other"], 2)
         for override in (dict(targets_info=[]), dict(run_id="other"), dict(status="interrupted"),
                          dict(end_time=None), dict(user_instruction="different scope")):
             self.write("run.json", {**self.row, **override})

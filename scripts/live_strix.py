@@ -17,7 +17,7 @@ from urllib.parse import urljoin, urlsplit
 from urllib.request import urlopen
 
 from live_api import Client, normalized
-from live_contract import atomic_json, checked_json, checked_publication, digest, public_url
+from live_contract import atomic_json, checked_json, checked_publication, digest, public_url, safe_text
 from live_strix_docker import LABEL, endpoint, sandbox_hosts
 
 UID = 50491
@@ -230,10 +230,21 @@ class Strix:
             row = checked_json(coverage, limit=float("inf"))
             if row["run_id"] != native["run_id"] or row["summary"]["findings_filed"] != count:
                 raise ValueError("Strix coverage differs from findings")
+            self.native_coverage = native_coverage(row)
+            self.native_diagnostics = []
+            key = self.host.values.get("LIVE_LLM_API_KEY")
+            for gap in row.get("gaps", []):
+                if not isinstance(gap, dict):
+                    continue
+                entry = {"record_sha256": digest(gap)}
+                for field in ("kind", "agent", "risk_class", "reason", "status"):
+                    value = gap.get(field)
+                    if isinstance(value, str) and value.strip():
+                        entry[field] = safe_text(value.replace(key, "<redacted>") if key else value)
+                self.native_diagnostics.append(entry)
             if not row["completeness"]["complete"]:
                 self.limitations.append("Strix reported an incomplete native scan.")
                 return {"status": "failed"}
-            self.native_coverage = native_coverage(row)
         else:
             self.limitations.append("Strix did not publish native coverage metadata.")
         return {"status": "completed"}

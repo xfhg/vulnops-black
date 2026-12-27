@@ -6,6 +6,7 @@ from datetime import datetime
 import hashlib
 import io
 import json
+import math
 from pathlib import Path
 import re
 import zipfile
@@ -278,13 +279,13 @@ def metrics(data, bundle, results):
             raise ValueError("invalid operator-metrics.json")
         operator.update(supplied)
         for key in ("operator_minutes", "baseline_operator_minutes"):
-            if operator[key] is not None and (type(operator[key]) not in {int, float} or operator[key] < 0):
+            if operator[key] is not None and (type(operator[key]) not in {int, float} or not math.isfinite(operator[key]) or operator[key] < 0):
                 raise ValueError(key + " must be a nonnegative measured number")
         missed = list_of_ids(operator["material_findings_missed_by_direct"], "material findings")
         if not set(missed) <= accepted_ids:
             raise ValueError("a finding missed by direct testing must be accepted in this run")
-    reduced = operator["baseline_operator_minutes"] and operator["operator_minutes"] is not None and operator["operator_minutes"] <= operator["baseline_operator_minutes"] * 0.75
-    assessed = operator["operator_minutes"] is not None and operator["baseline_operator_minutes"] is not None
+    if data.get("investigation_version") and (operator["material_findings_missed_by_direct"] or operator["baseline_operator_minutes"] is not None):
+        raise ValueError("use independent matched reviews to measure operator value")
     measured = any(row.get("replays") for row in bundle.get("case_replays", results))
     attempts = [row for row in bundle["replays"].values() if not row["script"].startswith("helpers/guided/")]
     return {"accepted_findings": len(accepted) if measured else None,
@@ -292,7 +293,7 @@ def metrics(data, bundle, results):
             "duplicate_observations": duplicates,
             "failed_reproductions": sum(row["exit_code"] != 0 or row["result"]["outcome"] != "reproduced"
                                         for row in attempts) if attempts else None,
-            **operator, "pilot_result": "success" if reduced or operator["material_findings_missed_by_direct"] else "not_met" if assessed else "pending"}
+            **operator, "pilot_result": "pending"}
 
 
 def stage_sidecars(staged, data, bundle, results, prose):
@@ -316,5 +317,15 @@ def stage_sidecars(staged, data, bundle, results, prose):
     # Compare like-for-like trials without publishing source data or per-run paths.
     comparison = {"mode": data["mode"], "engine": data["engine"],
                   "inputs_sha256": digest({key: data.get(key) for key in ("scope", "endpoints", "cases")})}
-    atomic_json(staged / "metrics.json", {**metrics(data, bundle, results), **review, "comparison": comparison})
-    return report_lines(review, prose)
+    summary = {**metrics(data, bundle, results), **review, "comparison": comparison}
+    lines = report_lines(review, prose)
+    if data.get("investigation_version"):
+        from live_metrics import summarize
+        summary.update(summarize(data, bundle, results))
+        lines.extend(["", "## Verification effort", "",
+                      "{covered_requirements} of {total_requirements} requirements have evidence of proof or contradiction. "
+                      "{recovered_requirements} gaps closed on follow-up. {assignments} assignments and "
+                      "{replay_attempts} replay attempts.".format(**summary),
+                      "Operator value requires a matched independent comparison. It does not block release."])
+    atomic_json(staged / "metrics.json", summary)
+    return lines

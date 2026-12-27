@@ -75,7 +75,7 @@ def reporting(data, bundle, results):
             source = sources.get(key, {})
             assessment = result.get("assessment")
             risk = service_risk(assessment["severity"], assessment["effect"]) if assessment else None
-            row = {"id": key, "outcome": result["outcome"], "source_severity": source.get("severity"),
+            row = {"id": key, "outcome": result["outcome"], "source_severity": source.get("severity"), "source_cvss": source.get("cvss"),
                    "replay_status": replay_status(result, assigned.get(key, result.get("replays"))),
                    "native": linked[key], "service_risk": risk, "assessment": assessment,
                    "chain": source.get("finding_kind") == "chain" or bool(assessment and assessment["chain"]),
@@ -92,8 +92,16 @@ def reporting(data, bundle, results):
     replay_counts = Counter(row["replay_status"] for row in rows)
     if not any(replay_counts[s] for s in ("reproduced", "contradicted", "inconclusive")):
         counts["reproduced"] = counts["contradicted"] = None
-    engines = {r["engine"]: {"records": r["observation_count"], "diagnostics": r.get("native_coverage")}
-               for r in bundle["receipts"]}
+    engines = {}
+    for receipt in bundle["receipts"]:
+        row = engines.setdefault(receipt["engine"], {"records": 0, "diagnostics": None, "tasks": []})
+        row["records"] += receipt["observation_count"]
+        if receipt.get("native_coverage"):
+            row["diagnostics"] = dict(Counter(row["diagnostics"] or {}) + Counter(receipt["native_coverage"]))
+            for name in receipt["native_coverage"]:
+                row["diagnostics"].setdefault(name, 0)
+        row["tasks"].append({"run": receipt.get("run"), "task": receipt.get("task_id"),
+                             "status": receipt.get("status"), "gaps": receipt.get("native_diagnostics", [])})
     review = {"outcome_counts": {"unit": unit, "total": len(rows), **counts},
               "replay_counts": dict(replay_counts), "native_coverage": engines, "risk_assessments": rows}
     if data["mode"] == "verify":

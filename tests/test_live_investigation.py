@@ -284,6 +284,36 @@ class Paired(unittest.TestCase):
         self.assertEqual(self.execute(True), second)
         self.assertEqual(len(self.goals), 6)
 
+    def test_prior_fact_is_required_for_engine_credit(self):
+        from live_metrics import contributions, telemetry
+        from live_bundle import load_records
+        from live_replay import replay
+        self.execute()
+        path = self.work / "helpers/independent.py"
+        path.parent.mkdir()
+        path.write_text("print('synthetic')")
+        checks = [dict(case=self.key, requirement=r["id"], value=r["expected"], evidence="Fixture control")
+                  for r in self.plan["investigations"][0]["requirements"]]
+        evidence = dict(method="browser", fresh_session=True, observed="peer", control="owner", state_changes=[],
+                        checks=checks, browser_marker=True, impact="other")
+        value = {"outcome": "reproduced", "observation": json.dumps(evidence), "response_urls": [self.host.endpoint]}
+        receipt = replay(self.data, self.host, "helpers/independent.py", runner=lambda *a, **k: (0, json.dumps(value).encode()))
+        bundle = load_records(self.data, self.host.state)
+        oid, rid = "artex:7:19", receipt["id"]
+        bundle["reviews"] = [dict(observation_id=oid, cases=[self.key], replays=[rid], outcome="reproduced")]
+        row = dict(observation_id=oid, case=self.key, requirement="R2", replay=rid,
+                   fact="Fixture control", reason="Identifies the control path.")
+        put(self.work / "contributions.json", [row])
+        self.assertEqual(contributions(self.data, bundle)[0]["engine"], "artex")
+        for change in (dict(fact="other"), dict(observation_id="antifox:8:41")):
+            put(self.work / "contributions.json", [dict(row, **change)])
+            with self.assertRaises(ValueError):
+                contributions(self.data, bundle)
+        self.assertIsNone(telemetry(self.data)["target_requests"])
+        put(self.work / "resource-metrics.json", dict(run=self.data["run"], source="operator", target_errors=-1))
+        with self.assertRaises(ValueError):
+            telemetry(self.data)
+
     def test_foreign_reference_cleanup_and_stop(self):
         from live_supervisor import cancel_run
         first = self.execute()
