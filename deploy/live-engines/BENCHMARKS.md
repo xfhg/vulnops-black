@@ -19,6 +19,8 @@ The Open Lab workstation ran the following checks on isolated Git exports. The w
 
 The five host-only checks skipped in the regular candidate suite ran separately on the same runtime code at `a4b7e23`. The direct check used the identical test file committed at `d96c888`. On macOS, 135 tests passed and seven platform-specific tests were skipped in 19.580 s.
 
+**Full repository checks.** An initialized macOS checkout of `f2946b3` passed 892 tests with 20 skips in 367.343 s. The Linux run at `2b5bb85` passed 901 tests with nine skips in 1,290.350 s. This run preceded the final probe ownership change and direct operator test. Earlier exports lacked Git metadata, Wraith and Poltergeist. Those omissions caused one inventory error and three scanner failures. The reruns used Git inventory and the pinned scanners. The complete Linux live suite above includes the final ownership checks.
+
 The [direct operator check](../../tests/test_live_direct.py) used a loopback service with an anonymous control and a separate peer request. A real unprivileged helper ran in Bubblewrap. Publication preserved the original audit, included the executed helper and six proven requirements, created no engine task and rejected a second publication.
 
 The four administrative checks exercised ARTEX access and worker dependencies, the Strix controller and the scoped transport. Chromium used separate profiles for a test page and a control page. Only the test page set the marker. The probe could reach the permitted local listener. The excluded listener remained inaccessible. The firewall was present after cleanup. All three engines were stopped. These checks qualify the existing Linux workstation. They do not qualify a newly packaged workstation image.
@@ -38,6 +40,18 @@ The lab lacked completed source publications for this comparison. Fresh full aud
 | RailsGoat | [`f5951f1`](https://github.com/OWASP/railsgoat/tree/f5951f13089d85c979de09e7da3c8c0fb982f94a) | 15 | 0 |
 
 RailsGoat is the designated `holdout`. It was absent from our prior comparisons. Model familiarity is unknown. The two Stage 5 applications were chosen before any results. Limit conclusions about continuation to those pairs. Use the same complete eligible set for direct, ARTEX, AntiFox, Strix and `both`. The paired method is a single publication. Include the cost of ARTEX and AntiFox for every assignment.
+
+### Application startup checks
+
+Every application ran in a disposable container with no external network or published ports. The checks reached the application over loopback. All test containers were removed afterward. Image IDs identify the tested local builds. Recheck the same image, fixtures and permissions for each new trial. An HTTP response establishes availability only.
+
+| Application | Local image ID | Startup evidence |
+| --- | --- | --- |
+| NodeGoat | `76432461d265` | The application shared a private network namespace with fresh MongoDB 4.4. The seeded root returned 302 and `/login` returned 200. |
+| VAmPI | `9e85a380f7ab` | A WSGI server loaded the application and returned 200 for `/`. |
+| Juice Shop | `c9fee339f833` | The preloaded 20.5.0 image carried the matching revision label. The root returned 200. |
+| WebGoat | `91fa0dc76b40` | The Maven wrapper packaged the application in a JDK 25 build stage. The runtime loaded that JAR and returned 200 for `/WebGoat/login`. |
+| RailsGoat | `5a0cf05d4cf0` | The database initialized inside the container. The Rails server returned 200 for `/`. |
 
 ### Use the independent evaluator
 
