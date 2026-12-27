@@ -4,7 +4,7 @@
 
 ## Orchestration qualification on 27 December 2026
 
-**4 of 85 trials independently reviewed at 22:33 UTC on 27 December.** NodeGoat Stage 4 direct confirmed 36 of 61 claims compared with 35 in the frozen PR. The VAmPI ARTEX comparison gained one material effect and lost proof of another. NodeGoat Stage 5 direct is running. The other 80 trials have yet to start. One earlier launch failed before intake. There have been no interruptions after intake. No engine has a matched direct comparison yet.
+**5 of 85 trials independently reviewed at 23:04 UTC on 27 December.** NodeGoat direct confirmed 35 of 61 claims in the frozen PR, 36 at Stage 4 and 37 at Stage 5. The VAmPI ARTEX comparison gained one material effect and lost proof of another. NodeGoat direct is running on the full candidate. The other 79 trials have yet to start. One earlier launch failed before intake. There have been no interruptions after intake. No engine has a matched direct comparison yet.
 
 ### Results for the first repetition
 
@@ -12,6 +12,7 @@
 | ---: | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | 1 | NodeGoat | Frozen PR | Direct | 35 / 61 | 37 | 9 / 22 | 0 | 26 | 34 | 57.4% |
 | 2 | NodeGoat | Stage 4 | Direct | 36 / 61 | 37 | 10 / 22 | 0 | 25 | 29 | 59.0% |
+| 3 | NodeGoat | Stage 5 | Direct | 37 / 61 | 37 | 10 / 22 | 0 | 24 | 31 | 60.7% |
 | 21 | VAmPI | Stage 4 | ARTEX | 13 / 29 | 14 | 8 / 18 | 0 | 16 | 15 | 44.8% |
 | 22 | VAmPI | Stage 5 | ARTEX | 14 / 29 | 14 | 8 / 18 | 0 | 15 | 15 | 48.3% |
 
@@ -21,6 +22,7 @@ Each row is one observation for that application, version and method. The rate u
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | 1 | 0 | 0 | 0 | 0 | 0 | 42 | 46 | 2 | 0 | 6 |
 | 2 | 0 | 0 | 0 | 0 | 0 | 40 | 43 | 2 | 0 | 2 |
+| 3 | 0 | 0 | 0 | 0 | 0 | 46 | 50 | 2 | 0 | 0 |
 | 21 | 1 | 1 | 1 | 1 | 17 | 22 | 24 | 2 | 1 | 0 |
 | 22 | 1 | 1 | 1 | 1 | 16 | 23 | 25 | 2 | 0 | 0 |
 
@@ -31,6 +33,7 @@ A completed trial can contain a failed native task. The independent review cover
 | Application | Method | Earlier slot | Later slot | Versions | New effects | Earlier effects without credit |
 | --- | --- | ---: | ---: | --- | ---: | ---: |
 | NodeGoat | Direct | 1 | 2 | Frozen PR → Stage 4 | 0 | 5 |
+| NodeGoat | Direct | 2 | 3 | Stage 4 → Stage 5 | 2 | 0 |
 | VAmPI | ARTEX | 21 | 22 | Stage 4 → Stage 5 | 1 | 1 |
 
 The comparison counts distinct consequences at the same starting authority. A missing credit can reflect narrower coverage, a missing condition or a receipt that does not qualify as proof. It does not show that the target prevented the effect. Operator value requires comparison with the same version's direct method and remains advisory.
@@ -65,6 +68,16 @@ The same 61 source claims and all 12 controls matched. Stage 4 added objective I
 **Five earlier effects lacked a qualifying receipt.** Two required the intermediary in F-012. Two came from a public registrant's name executing for a roster reader and reading that reader's private field. Stage 4 used a different producer for F-004 and left F-043 untested without an administrator. The fifth is a measurement limitation. Both trials observed a shared memo after a recent cross-site submission. The Stage 4 receipt for F-054 marked the full claim unresolved and had no separate successful receipt for the narrower effect. The frozen evaluator therefore credited that effect only in the baseline. This difference should not be read as a failed memo delivery.
 
 Stage 4 verified a bank account change in F-032. Only the baseline also checked a changed routing number. In F-052 the Stage 4 helper restored a disposable election manually. Neither trial established an actual payroll transfer. The single Stage 4 run took 576.02 seconds longer before review. Its older-session replay took 132.4 seconds. The pair does not establish a general performance difference.
+
+#### Slot 3 · NodeGoat Stage 5 direct
+
+The Stage 4 and Stage 5 source records and all 12 controls matched. Independent review agreed with all 61 final decisions. Of the 24 unresolved claims, 17 lacked required conditions, five were excluded for safety and two were inconclusive. The 50 replays covered 46 claims. Two later attempts recovered an incomplete field evaluation and redirect check. A repeated date change counted once.
+
+**F-012 accounted for the only change in full verdicts.** A controlled intermediary observed the synthetic login pair on the actual plaintext hop. A fresh client used only that pair to reach the protected dashboard. This added two verified consequences relative to Stage 4. The frozen PR also observed the password, but used a captured session cookie for dashboard access. Stage 5 established an independent login without that cookie.
+
+The final F-016 receipt correctly restricted the earlier success to an ordinary reader. F-043 preserved evidence of a private field read in an ordinary reader's browser. Both administrator claims remained open. F-054 recorded a recent-cookie memo, again without a separate decisive receipt. In F-104 the genuine form attempted to send both synthetic fields with scripts disabled. The browser intercepted the request before delivery. No external receipt was established.
+
+The workflow recorded 61 gap decisions. Direct verification ran no native task. These results cannot establish an adaptive engine benefit. The two Stage 5 comparisons to date each represent a single run per version.
 
 #### Matched VAmPI comparison
 
@@ -108,6 +121,7 @@ Both incomplete first checks for F-003 and F-005 recovered on replay. The review
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | 1 | 89.38 s | 793.97 s | 251.58 s | 92.12 s | 3.98 s | 9.73 s | 1,148.64 s | 1,240.76 s |
 | 2 | 84.41 s | 1,182.86 s | 417.27 s | 61.27 s | 31.80 s | 8.33 s | 1,724.66 s | 1,785.93 s |
+| 3 | 99.26 s | 1,297.48 s | 429.34 s | 46.37 s | 22.03 s | 10.03 s | 1,858.14 s | 1,904.51 s |
 | 21 | 68.18 s | 4,025.07 s | 42.52 s | 74.83 s | 11.99 s | 7.49 s | 4,155.24 s | 4,230.07 s |
 | 22 | 86.53 s | 3,179.44 s | 65.49 s | 36.04 s | 11.65 s | 8.33 s | 3,351.45 s | 3,387.49 s |
 
@@ -117,10 +131,11 @@ Phase values are rounded. Review time measures elapsed review activity. Human ef
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | 1 | 1,442 / 1,442 | 3 (3) | — | — / — | — | 0 | 306.99 s | 1,628.08 MiB | 651,760 |
 | 2 | 1,459 / 1,459 | 3 (3) | — | — / — | — | 0 | 420.36 s | 692.60 MiB | 1,733,334 |
+| 3 | 1,677 / 1,677 | 5 (5) | — | — / — | — | 0 | 486.54 s | 1,002.19 MiB | 1,842,458 |
 | 21 | 628 / 628 | 80 (11) | 482 | 40,776,077 / 110,420 | 37,348,480 | 2 | 453.13 s | 791.09 MiB | 1,583,825 |
 | 22 | 743 / 743 | 108 (1) | 596 | 49,748,536 / 133,158 | 46,100,096 | 1 | 423.13 s | 786.13 MiB | 1,219,653 |
 
-Start and end health checks returned 200 for the first four reviewed trials. Transient degradation remains possible. CPU and memory figures come from sampled control groups. Short-lived groups can escape sampling. Peak memory is the largest individual group peak. Model counters come from engine receipts. Direct verification used no native engine. Overall controller model use is unknown.
+Start and end health checks returned 200 for the first five reviewed trials. Transient degradation remains possible. CPU and memory figures come from sampled control groups. Short-lived groups can escape sampling. Peak memory is the largest individual group peak. Model counters come from engine receipts. Direct verification used no native engine. Overall controller model use is unknown.
 
 <details>
 <summary>Evidence digests for the private review records</summary>
@@ -128,6 +143,7 @@ Start and end health checks returned 200 for the first four reviewed trials. Tra
 | Private artifact | SHA-256 |
 | --- | --- |
 | First repetition order | `412bfc71b26ae04389ca6ca1800df18af4edea26a1a0b3a1a7d6f5b5a014f2a3` |
+| Juice Shop ordinary source report | `dd1ec1b6927fefa5ee1f943c860cef709d685d5bdf08f8304b9307af21be611a` |
 | NodeGoat deep Advantage report | `45240d9acceab2212bb5b567a674074e806a408e7f22c330dfe85b5d17950c5b` |
 | NodeGoat ordinary source report | `49d586b08b2f3835579aae0848b1b967d047d1fe44b4993d0b5805e18e65ef34` |
 | VAmPI ordinary source report | `2fdcada31213751fe933f73323e5950c2778df3d2843bbdc8aebc89095fc1e5b` |
@@ -137,6 +153,9 @@ Start and end health checks returned 200 for the first four reviewed trials. Tra
 | Slot 2 results | `98cad87fa4d7b2b9b92fb0ba70159cce647999f0f448e7d4be86f6e900ff3dc0` |
 | Slot 2 publication file manifest | `0a40e73eb75a4b06b1d5350ed2fc93e2216dde37059b25a565986cabd0df249d` |
 | Slot 2 independent review | `95b4427b575f8a4db42e11e0bf5b544082d9f951c1ad9762a4ec6d472ccf5d98` |
+| Slot 3 results | `e454c6cb8eece9ec9b01ae52c8800507be6a78359e4be61b53f27955e751761a` |
+| Slot 3 publication file manifest | `4e11de0f8b4cfee42df86dadbcbcb360dcd4b0c2eef81aca02af84d986113d78` |
+| Slot 3 independent review | `a10e92e35145bb61a564bae19256dc7787365c32c5792afdd4f7cf3dc9e5703a` |
 | Slot 21 results | `451764f0406c4ecfd3a2a5595593019e5ca4158e5de3b59b97d2508b6f192aff` |
 | Slot 21 publication file manifest | `3fce9bfcfa5ab449f3755b88bdf6650c2f51e20085e9fbf29f1b24f148c6bc5a` |
 | Slot 21 independent review | `541ec0989b49bfae16c9dfec5f473ead7a095cec8959caa10035ecec36d46502` |
@@ -170,6 +189,8 @@ To repeat the live suite, run `python3 -m unittest discover -s tests -p 'test_li
 ### Comparative inputs
 
 VAmPI published 29 source confirmations, including 18 chains. NodeGoat published 52 source confirmations, including 15 chains, and two claims requiring environment evidence. Both audits reported coverage limitations. NodeGoat's linked deep, full-depth Advantage publication added four new chains and three expanded impacts. It recorded 30 unresolved questions. All four revisions selected the same 61 NodeGoat claims, including both claims requiring environment evidence. These are source inputs. Live outcomes require independent review.
+
+Juice Shop published 84 source findings, including 63 code findings, 19 chains and two secret findings. Static analysis, gap exploration and synthesis reported coverage limitations. The report and final findings digests matched after the service exited. The live intake check across all three core revisions is pending. WebGoat started next. RailsGoat remains queued.
 
 The remaining source audits use separate workspaces. Reuse an identical, completed publication and its applicable linked investigation across all arms. Verify that every instance has the same source, configuration, authorized access, identities and starting data. Reset the database and application between trials. A clean engine alone cannot reset the target.
 
