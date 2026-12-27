@@ -4,15 +4,28 @@
 
 ## Orchestration qualification on 27 December 2026
 
-**One of 85 trials independently reviewed at 20:49 UTC on 27 December.** VAmPI Stage 4 reproduced 13 of 29 claims, including 8 of 18 chains. The ARTEX task failed with partial evidence. The controller completed verification. Slot 22 started on a fresh instance. The other 83 slots have yet to start. One earlier launch failed before intake. No trial was interrupted after intake. No matched direct or version comparison is available. The operator-value threshold remains advisory.
+**Two of 85 trials independently reviewed at 21:45 UTC on 27 December.** The VAmPI ARTEX comparison gained one material effect and lost evidence for another. Both stages reproduced 8 of 18 chains. The NodeGoat direct baseline started in slot 1. The other 82 slots have yet to start. One earlier launch failed before intake. No trial was interrupted after intake. No matched direct comparison is available. The operator-value threshold remains advisory.
 
 ### Results for the first repetition
 
 | Slot | Application | Version | Method | Reproduced / selected | Executable | Chains proven / selected | Contradicted | Unresolved | Distinct material effects |
 | ---: | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | 21 | VAmPI | Stage 4 | ARTEX | 13 / 29 | 14 | 8 / 18 | 0 | 16 | 15 |
+| 22 | VAmPI | Stage 5 | ARTEX | 14 / 29 | 14 | 8 / 18 | 0 | 15 | 15 |
 
-Slot numbers refer to the [frozen schedule](../../tests/live_benchmark.py). The dispatcher takes the first eligible slot. It waits for the application's own publications and a free supervisor. One observation gives a reproduction rate of 44.8% with a range of 44.8–44.8%. Sample standard deviation is unavailable. The 84 pending slots contribute no measurements.
+Slot numbers refer to the [frozen schedule](../../tests/live_benchmark.py). The dispatcher takes the first eligible slot. It waits for the application's own publications and a free supervisor. Each method and version has one observation. The Stage 4 range is 44.8–44.8% and the Stage 5 range is 48.3–48.3%. Sample standard deviations are unavailable. The 83 pending slots contribute no measurements.
+
+#### Matched VAmPI comparison
+
+The selected claims were byte-identical across slots 21 and 22. All 12 comparison controls matched. The application instances, stores, runs and workspaces were separate. Both ARTEX tasks required a manual pause for documented external prerequisites. Each had one assignment. **Stage 5 issued no continuation**, so this pair cannot establish the value of follow-up assignments. Neither trial established an attributable engine advantage or measured operator savings.
+
+| What changed | Stage 4 | Stage 5 | Independent assessment |
+| --- | --- | --- | --- |
+| F-029, persistence after individual removal | Verified a routing error only. | Verified the exact empty name, an ordinary protected profile and removal of a named control. After the same administrator's removal attempt failed, a fresh login reached the original profile. | One additional material effect. The controller established it without a matching ARTEX observation. |
+| F-022, authority retained after removal | Displaced a peer's credential, obtained a new login and used it to access the protected peer profile. | Displaced the credential and obtained a login token. The replay ended before using it. | Both verified the source claim. Only Stage 4 proved the extra protected access. This is a difference in proof. It does not show the service denied access in Stage 5. |
+| F-018, catalog disruption | Excluded from testing. | A role control showed that the required enrollment mode was absent. | More precise explanation for an unresolved claim. No disruption was demonstrated. |
+
+Stage 5 used 114 more ARTEX model calls and sent 115 more requests. Its measured run was shorter. Different manual intervention times, concurrent source audits and a single observation per version prevent a conclusion about speed or reliability.
 
 #### Slot 21 evidence and limitations
 
@@ -32,18 +45,27 @@ The controller ran 24 independent HTTP replays for 22 claims. The review checked
 
 Two later replays recovered the incomplete book read in F-003 and the response parsing failure in F-005. The review kept both first attempts. It counted each distinct consequence once for a given starting authority. For example, F-022 also established fresh access to the victim profile. The two anonymous routes to ordinary account control count once. No decisive fact was independently attributable to an engine beyond the existing audit evidence. The matched direct trial and measured operator minutes are missing, so added value remains inconclusive.
 
+#### Slot 22 evidence and limitations
+
+All 33 native worker tasks ended. Six confirmed blockers covered the remaining 16 goals. The planner reported no independent test or pending expiry check. The comparison operator paused the native task. The supervisor recorded `failed`, retained 16 observations and completed cleanup. The controller ran 25 replays across 23 claims. The independent review accepted the same 13 claims as Stage 4 and F-029. Eight claims lacked matching conditions, six were excluded, and F-009 remained inconclusive. The short response measurements in F-009 did not establish interference with another client.
+
+Both incomplete first checks for F-003 and F-005 recovered on replay. The review found no avoidable exclusion or overturned decisive verdict in slot 22. The F-011 replay used an administrator, which overlapped with F-016. F-012 independently established ordinary member access. The F-005 receipt stopped at login issuance, while F-014 verified the protected profile. The review counted overlapping effects once per trial.
+
+#### Time and resources
+
 | Slot | Setup | Investigation | Replay | Review | Publication | Cleanup | Total |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | 21 | 68.18 s | 4,025.07 s | 42.52 s | 74.83 s | 11.99 s | 7.49 s | 4,230.07 s |
+| 22 | 86.53 s | 3,179.44 s | 65.49 s | 36.04 s | 11.65 s | 8.33 s | 3,387.49 s |
 
-The run occupied 4,155.24 s before independent review. Phase values are rounded. Review time measures elapsed review activity. Human effort and billed cost are unknown.
+Before independent review, slot 21 occupied 4,155.24 s and slot 22 occupied 3,351.45 s. Phase values are rounded. Review time measures elapsed review activity. Human effort and billed cost are unknown.
 
-| Resource | Slot 21 measurement |
-| --- | --- |
-| Target | 628 requests and 628 responses. Of 80 HTTP errors, 11 were server errors. Both health checks returned 200. Transient degradation remains possible. |
-| ARTEX model | 482 calls, 40,776,077 input tokens and 110,420 output tokens. The cache counter recorded 37,348,480 tokens read. The publication recorded two duplicate observations. |
-| Host | Sampled control groups used 453.13 CPU seconds. The largest single group peaked at 791.09 MiB. Short-lived groups can escape sampling. |
-| Storage | The publication occupied 1,583,825 bytes. |
+| Slot | Requests / responses | HTTP errors (5xx subset) | ARTEX calls | Input / output tokens | Cache read tokens | Duplicate observations | Sampled CPU | Largest group peak | Published bytes |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 21 | 628 / 628 | 80 (11) | 482 | 40,776,077 / 110,420 | 37,348,480 | 2 | 453.13 s | 791.09 MiB | 1,583,825 |
+| 22 | 743 / 743 | 108 (1) | 596 | 49,748,536 / 133,158 | 46,100,096 | 1 | 423.13 s | 786.13 MiB | 1,219,653 |
+
+The start and end health checks returned 200 in both trials. Transient degradation remains possible. CPU and memory figures come from sampled control groups. Short-lived groups can escape sampling. Peak memory is the largest individual group peak. Model counters come from the engine receipts. Overall model use across all controller activity is unknown.
 
 | Private artifact | SHA-256 |
 | --- | --- |
@@ -52,6 +74,11 @@ The run occupied 4,155.24 s before independent review. Phase values are rounded.
 | Slot 21 results | `451764f0406c4ecfd3a2a5595593019e5ca4158e5de3b59b97d2508b6f192aff` |
 | Slot 21 publication file manifest | `3fce9bfcfa5ab449f3755b88bdf6650c2f51e20085e9fbf29f1b24f148c6bc5a` |
 | Slot 21 independent review | `541ec0989b49bfae16c9dfec5f473ead7a095cec8959caa10035ecec36d46502` |
+| Slot 22 results | `f784fc434f7a4c7caacb4c6137c53ad76a7de21854d61c7b48278c850f0bc5a5` |
+| Slot 22 publication file manifest | `13b6557c033957eb6d9b579c3cd77ef9decfd8cdab87ce87136d3bcd99d5134a` |
+| Slot 22 independent review | `dfc4b0a525e537814a9da1f205d5f06187460bec85c85887faa8c1da0c480f8a` |
+| NodeGoat ordinary source report | `49d586b08b2f3835579aae0848b1b967d047d1fe44b4993d0b5805e18e65ef34` |
+| NodeGoat deep Advantage report | `45240d9acceab2212bb5b567a674074e806a408e7f22c330dfe85b5d17950c5b` |
 
 ### Test evidence
 
@@ -76,7 +103,9 @@ To repeat the live suite, run `python3 -m unittest discover -s tests -p 'test_li
 
 ### Comparative inputs
 
-VAmPI published 29 source confirmations, including 18 chains. NodeGoat published 52 source confirmations, including 15 chains, and two claims requiring environment evidence. Both audits reported coverage limitations. NodeGoat also requires its linked deep, full-depth Advantage publication. The remaining source audits use separate workspaces. Reuse an identical, completed publication and its applicable linked investigation across all arms. Verify that every instance has the same source, configuration, authorized access, identities and starting data. Reset the database and application between trials. A clean engine alone cannot reset the target.
+VAmPI published 29 source confirmations, including 18 chains. NodeGoat published 52 source confirmations, including 15 chains, and two claims requiring environment evidence. Both audits reported coverage limitations. NodeGoat's linked deep, full-depth Advantage publication added four new chains and three expanded impacts. It recorded 30 unresolved questions. All four revisions selected the same 61 NodeGoat claims, including both claims requiring environment evidence. These are source inputs. Live outcomes require independent review.
+
+The remaining source audits use separate workspaces. Reuse an identical, completed publication and its applicable linked investigation across all arms. Verify that every instance has the same source, configuration, authorized access, identities and starting data. Reset the database and application between trials. A clean engine alone cannot reset the target.
 
 | Application | Pinned source | Core trials | Extra Stage 5 trials |
 | --- | --- | ---: | ---: |
