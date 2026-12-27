@@ -18,6 +18,10 @@ class APIError(RuntimeError):
     pass
 
 
+class TransportError(APIError):
+    """The request may have been accepted. Do not retry a task creation."""
+
+
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
@@ -119,7 +123,7 @@ class Client:
                 raise APIError(f"{self.engine} {method} {route.split('?')[0]} returned HTTP {code}") from None
             raise APIError(f"{self.engine} {method} {route.split('?')[0]} returned HTTP {code}: " + message) from None
         except (URLError, TimeoutError, OSError) as exc:
-            raise APIError(f"{self.engine} API unavailable: {safe_text(str(exc), 300)}") from None
+            raise TransportError(f"{self.engine} API unavailable: {safe_text(str(exc), 300)}") from None
         if len(raw) > limit:
             raise APIError(f"{self.engine} API response exceeds {limit} bytes")
         if binary:
@@ -245,8 +249,6 @@ class Client:
         goal = json.dumps(assignment, ensure_ascii=False, separators=(",", ":"))
         body = {"name": "vulnops-" + data["run"] + "-" + self.engine, "description": data["application"] + " live " + data["mode"],
                 "goal": goal, "llm_profile_id": profile_id}
-        if data["live_config"]["timeout_seconds"]:
-            body["timeout_seconds"] = data["live_config"]["timeout_seconds"]
         return body
 
     def usage(self, task_id):

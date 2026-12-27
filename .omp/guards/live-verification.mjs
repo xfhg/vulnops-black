@@ -37,8 +37,9 @@ export function installLiveVerification(pi, sessionState, parseArgs) {
   let active;
   const cancelActive = async () => {
     const run = active;
-    if (run?.scoped) {
-      const result = await pi.exec("python3", [run.engineScript, "cancel", "--run", run.run], {cwd: run.root, timeout: 0});
+    if (run) {
+      const args = run.scoped ? [run.engineScript, "cancel", "--run", run.run] : [run.script, "cancel", run.run];
+      const result = await pi.exec("python3", args, {cwd: run.root, timeout: 0});
       if (result.code !== 0) throw new Error(result.stderr?.trim() || "live-engine cleanup failed");
     }
     active = undefined;
@@ -73,7 +74,13 @@ export function installLiveVerification(pi, sessionState, parseArgs) {
     const prompt = event.prompt.trim();
     const named = /^(verify-live|scan-live)(?:\s|$)/.exec(prompt);
     if (!named && !plainRequest.test(prompt)) {
-      await cancelActive();
+      if (active && /^(?:stop|cancel|abort)(?: live(?: testing)?)?[.!]?$/i.test(prompt)) await cancelActive();
+      else if (active) {
+        active.suspended = !/^continue live[.!]?$/i.test(prompt);
+        return {systemPrompt: [...event.systemPrompt, active.suspended
+          ? "Report existing progress only. The live run remains owned. Do not start or cancel work."
+          : active.guidance]};
+      }
       return;
     }
     const root = path.resolve(process.env.VULNOPSV3_ROOT ?? ctx.cwd);
@@ -104,20 +111,22 @@ export function installLiveVerification(pi, sessionState, parseArgs) {
       if (positions.length > (discovery ? 0 : 2)) throw new Error(discovery ? "usage: /scan-live [--engine artex|antifox|strix|both] [--blind] [--scope file]" : "usage: /verify-live [audit-directory [advantage-directory]] [--case ID] [--engine direct|artex|antifox|strix|both] [--from-audit] [--scope file]");
       if (!discovery && !positions.length && baseline) positions.push(baseline);
       const script = path.join(root, discovery ? "scripts/live-assessment.py" : "scripts/live-verification.py");
-      const prepared = await pi.exec("python3", [script, "prepare", ...positions, ...options], { cwd: root });
+      const prepared = await pi.exec("python3", [script, "prepare", ...positions, ...options], { cwd: root, timeout: 0 });
       if (prepared.code !== 0) throw new Error(prepared.stderr.trim() || "live intake failed");
       const run = JSON.parse(prepared.stdout);
       if (!discovery && !run.case_count) return guidance("Live verification completed with zero eligible cases. Return the report at " + path.join(run.output, "report.md") + ". End this request here.");
       let procedure = discovery ? "" : readFileSync(path.join(root, ".omp/main/vulnops-live-verification.md"), "utf8");
       if (run.scoped) procedure += "\n" + readFileSync(path.join(root, ".omp/main/vulnops-live-engines.md"), "utf8");
       active = { ...run, owner: ctx.agent.id, root, script, engineScript: path.join(root, "scripts/live-engines.py") };
-      return guidance(procedure + "\nRead this prepared input now: " + run.input + "\nProbe workspace: " + run.workspace);
+      active.guidance = procedure + "\nRead this prepared input now: " + run.input + "\nProbe workspace: " + run.workspace;
+      return guidance(active.guidance);
     } catch (error) {
       return guidance("Live testing could not start. Return this diagnostic to the operator and end this request: " + error.message);
     }
   });
 
-  for (const event of ["agent_end", "session_stop", "session_shutdown", "session_before_switch", "session_before_branch"]) {
+  pi.on("agent_end", async () => { if (active) active.suspended = true; });
+  for (const event of ["session_stop", "session_shutdown", "session_before_switch", "session_before_branch"]) {
     pi.on(event, cancelActive);
   }
 
@@ -140,6 +149,7 @@ export function installLiveVerification(pi, sessionState, parseArgs) {
   return async (params, signal, ctx) => {
     const command = String(params.command ?? "");
     const run = active;
+    if (run?.suspended && run.owner === ctx.agent.id) throw new Error("Live work is suspended. Use continue live or stop.");
     if (!run || run.owner !== ctx.agent.id || ctx.agent.kind !== "main") {
       if (!/^live-(finish|engines|replay)(?:\s|$)/.test(command)) return;
       throw new Error("host shell requires explicitly requested live testing");
@@ -149,6 +159,11 @@ export function installLiveVerification(pi, sessionState, parseArgs) {
       const result = await pi.exec("python3", args, { cwd: run.root, signal, timeout: 0 });
       if (result.code === 0) active = undefined;
       return toolResult(result);
+    }
+    if (!run.scoped && /^live-replay(?:\s|$)/.test(command)) {
+      const argv = parseArgs(command);
+      if (!argv || argv.length !== 2) throw new Error("usage: live-replay helpers/check.py");
+      return toolResult(await pi.exec("python3", [run.script, "replay", run.run, argv[1]], {cwd: run.root, signal, timeout: 0}));
     }
     if (run.scoped) {
       let args;
@@ -160,7 +175,7 @@ export function installLiveVerification(pi, sessionState, parseArgs) {
         args = ["replay", "--input", run.input, "--helper", argv[1]];
       } else {
         args = ["shell", "--input", run.input, "--cwd", path.resolve(run.workspace, params.cwd ?? "."),
-          "--timeout", String(params.timeout ?? 120), "--command", command];
+          "--command", command];
       }
       return toolResult(await pi.exec("python3", [run.engineScript, ...args], {cwd: run.root, signal, timeout: 0}));
     }
@@ -180,10 +195,10 @@ export function installLiveVerification(pi, sessionState, parseArgs) {
     if (process.env.VULNOPS_LINUX_AGENT_EGRESS === "policy_only") {
       // Keep OMP's own job, PTY, cancellation and timeout handling in the normal lab profile.
       const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
-      return ctx.invokeTool({ ...params, cwd: run.workspace, command: ["bwrap", ...args].map(quote).join(" ") }, { signal });
+      return ctx.invokeTool({ ...params, timeout: 0, cwd: run.workspace, command: ["bwrap", ...args].map(quote).join(" ") }, { signal });
     }
     // An enforced ordinary shell already has a private network. Start this explicit
     // live probe from the host so it can still reach the lab.
-    return toolResult(await pi.exec("bwrap", args, { cwd: run.root, signal, timeout: (params.timeout ?? 0) * 1000 }));
+    return toolResult(await pi.exec("bwrap", args, { cwd: run.root, signal, timeout: 0 }));
   };
 }

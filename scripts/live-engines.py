@@ -14,6 +14,7 @@ import time
 
 from live_contract import ENGINES, ROOT, atomic_json, checked_json, config, safe_text, selected_engines
 from live_host import STATE, GATEWAY_KEYS, Host, close_firewall, command, gateway, initialize_env, prepare_artex
+from live_assignments import bind, stopped as stopped_run, stop as mark_stopped, task_input
 from live_supervisor import cancel_run, execute, now, owner_alive, ownership, prepared, recover_orphans
 
 
@@ -74,7 +75,7 @@ def main(argv=None):
         if action == "shell":
             p.add_argument("--command", required=True)
             p.add_argument("--cwd", type=Path)
-            p.add_argument("--timeout", type=float, default=120)
+            p.add_argument("--timeout", type=float, default=None, help=argparse.SUPPRESS)
         if action == "replay":
             p.add_argument("--helper", required=True)
     sub.add_parser("cancel").add_argument("--run", required=True)
@@ -91,7 +92,7 @@ def main(argv=None):
         stopped = True
     for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         signal.signal(sig, stop)
-    cancelled = lambda: stopped
+    stopped_by_signal = lambda: stopped
     try:
         if args.action == "firewall-closed":
             close_firewall()
@@ -145,15 +146,25 @@ def main(argv=None):
                 result = {"run": args.run, "cancelled": signalled, "cleanup": "complete"}
         else:
             data = prepared(args.input)
-            lease = 2100 if args.action in {"shell", "replay"} else 0 if args.action == "finish" else None
-            with ownership(data, recover=lambda old: recover_orphans(host, old), lease_seconds=lease):
+            def cancelled():
+                if stopped_by_signal():
+                    mark_stopped(host.state, data["run"])
+                    return True
+                return stopped_run(host.state, data["run"])
+            with ownership(data, recover=lambda old: recover_orphans(host, old)):
+                if args.action != "finish" and (Path(data["output"]).exists() or cancelled()):
+                    raise ValueError("the live run has been closed or cancelled")
+                record = None
+                if data.get("investigation_version") and args.action in {"run", "replay"}:
+                    record = bind(data, host.state)
                 if args.action == "run":
-                    result = execute(data, host, cancelled=cancelled)
+                    task = task_input(data, record, record["assignments"][-1]) if record else data
+                    result = execute(task, host, cancelled=cancelled)
                 elif args.action == "shell":
                     from live_replay import scoped_process
                     code, output = scoped_process(data, host, ["/bin/bash", "-o", "pipefail", "-c", args.command],
-                                                  cwd=args.cwd, timeout=args.timeout, cancelled=cancelled)
-                    print(safe_text(output.decode("utf-8", errors="replace"), 65536), end="")
+                                                  cwd=args.cwd, cancelled=cancelled)
+                    print(safe_text(output.decode("utf-8", errors="replace")), end="")
                     return code if 0 <= code <= 255 else 1
                 elif args.action == "replay":
                     from live_replay import replay

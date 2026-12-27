@@ -852,7 +852,7 @@ class Adapters(unittest.TestCase):
                     profile = client.configure({"LIVE_LLM_BASE_URL": service.base + "/v1", "LIVE_LLM_MODEL": "fixture-model", "LIVE_LLM_API_KEY": "fixture-key"})
                     tid = client.create(data, profile)
                     body = next(row[3] for row in service.requests if row[:2] == ("POST", "/api/tasks"))
-                    self.assertEqual(body["timeout_seconds"], 2)
+                    self.assertNotIn("timeout_seconds", body)
                     self.assertIn("192.0.2.10", body["goal"])
                     assignment = json.loads(body["goal"])
                     self.assertEqual(assignment, {"objective": "Assess the authorized scope and report findings.",
@@ -974,15 +974,15 @@ class Adapters(unittest.TestCase):
 
 
 class Supervisor(unittest.TestCase):
-    def test_poll_cannot_complete_after_timeout_or_cancel(self):
-        for cancel, status in ((True, "cancelled"), (False, "timeout")):
+    def test_status_poll_ignores_old_setting_but_respects_cancel(self):
+        for cancel, status in ((True, "cancelled"), (False, "completed")):
             with self.subTest(status=status), tempfile.TemporaryDirectory() as temp:
                 data = make_data(temp, "artex")
                 host, clock = FakeHost(temp, data), Clock()
                 client = host.clients["artex"]
                 poll = client.task
                 def slow(tid):
-                    self.assertEqual(client.request_budget(), 2)
+                    self.assertEqual(client.request_budget(), float("inf"))
                     clock.sleep(4)
                     return poll(tid)
                 client.task = slow
@@ -993,7 +993,7 @@ class Supervisor(unittest.TestCase):
                 self.assertTrue(row["usage"])
 
     def test_native_run_can_finish_after_the_old_lease(self):
-        self.data["live_config"] = contract.config(values={})
+        self.data["live_config"]["timeout_seconds"] = 120
         for client in self.host.clients.values():
             client.statuses = ["running", "done"]
         with supervisor.ownership(self.data, self.host.state, Path(self.temp.name) / "test.lock"):
@@ -1090,13 +1090,25 @@ class Supervisor(unittest.TestCase):
         self.assertIsNone(receipts[1]["started_at"])
         self.assertEqual(len(rows), 1)
 
-    def test_deadline_and_cancel_keep_partial_observations(self):
-        self.host.clients["artex"].statuses = ["running"]
+    def test_interrupted_poll_and_create_reconcile_once(self):
+        client = self.host.clients["artex"]
+        create, poll = client.create, client.task
+        def lost(*args):
+            create(*args)
+            raise api.TransportError("reply lost")
+        def transient(tid):
+            client.task = poll
+            self.clock.sleep(7200)
+            raise api.TransportError("status unknown")
+        client.create, client.task = lost, transient
         self.execute()
         receipts, rows = self.records()
-        self.assertEqual(receipts[0]["status"], "timeout")
-        self.assertEqual(receipts[0]["deadline_unix"], 1002)
+        self.assertEqual(receipts[0]["status"], "completed")
+        self.assertEqual(receipts[0]["deadline_unix"], 0)
+        self.assertEqual(self.host.events.count(("artex", "create")), 1)
         self.assertEqual(len(rows), 2)
+
+    def test_cancel_keeps_partial_observations(self):
         with tempfile.TemporaryDirectory() as temp:
             data = make_data(temp); host = FakeHost(temp, data); clock = Clock()
             host.clients["artex"].statuses = ["running"]
@@ -1116,7 +1128,7 @@ class Supervisor(unittest.TestCase):
         client = self.host.clients["artex"]
         client.native = {"id": "7", "name": "vulnops-" + self.data["run"] + "-artex", "status": "paused", "paused": True}
         receipt = supervisor.new_receipt(self.data, "artex", self.host.pins, "fixture-model", wall_time=lambda: 990)
-        receipt.update(task_id="7", status="running")
+        receipt.update(task_id="7", status="running", deadline_unix=992)
         supervisor.save_record(self.host.state / "runs" / self.data["run"] / "artex", receipt, [])
         self.execute()
         row = self.records()[0][0]

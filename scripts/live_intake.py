@@ -128,6 +128,9 @@ def input_record(root, mode, engine, scope_path, declared, *, target=None, appli
     root = Path(root).resolve()
     assert_idle(root)
     settings = config(root)
+    if settings["timeout_seconds"]:
+        limitations = [*(limitations or []), "Legacy harness.live.timeout_seconds ignored for new live work."]
+        settings["timeout_seconds"] = 0
     engine = engine or settings["default_engine"]
     if not selected_engines(engine) and mode != "verify":
         raise ValueError("discovery requires artex, antifox, strix, or both")

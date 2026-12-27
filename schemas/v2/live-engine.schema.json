@@ -466,6 +466,10 @@
         "input_sha256": {
           "$ref": "#/$defs/hash"
         },
+        "assignment": {"type": "string", "minLength": 1},
+        "parts_sha256": {"$ref": "#/$defs/hash"},
+        "parts": {"type": "array", "items": {"type":"object","additionalProperties":false,
+          "required":["path","sha256"],"properties":{"path":{"type":"string"},"sha256":{"$ref":"#/$defs/hash"}}}},
         "script": {
           "type": "string"
         },

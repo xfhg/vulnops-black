@@ -13,32 +13,45 @@ import time
 from uuid import uuid4
 
 from advantage_contract import inside
-from live_contract import DEFAULT_ARTIFACT_LIMIT, atomic_json, checked_publication, digest, mirror_json, public_url, safe_text, url_allowed
+from live_contract import checked_json, operator_files, sanitized, DEFAULT_ARTIFACT_LIMIT, atomic_json, checked_publication, digest, mirror_json, public_url, safe_text, url_allowed
 from live_host import NETWORK, command
 from live_supervisor import now
+from live_assignments import history
 
-OUTPUT_LIMIT = 128 * 1024
+PART_SIZE = 128 * 1024
 
 
-def bounded_process(argv, *, env, timeout, cancelled=lambda: False, pass_fds=()):
+def bounded_process(argv, *, env, timeout=None, cancelled=lambda: False, pass_fds=()):
     """Drain output without writing raw proof data to disk or allowing an OOM."""
     process = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, start_new_session=True, pass_fds=pass_fds)
     output = bytearray()
-    end = time.monotonic() + timeout
-    expired = False
+    end = time.monotonic() + timeout if timeout else float("inf")
+    expired = overflow = False
     selector = selectors.DefaultSelector()
     selector.register(process.stdout, selectors.EVENT_READ)
     try:
-        while selector.get_map():
-            if (cancelled() or time.monotonic() >= end) and process.poll() is None:
+        while selector.get_map() or process.poll() is None:
+            if not expired and (cancelled() or time.monotonic() >= end):
                 expired = True
-                os.killpg(process.pid, signal.SIGKILL)
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            if not selector.get_map():
+                time.sleep(0.1)
+                continue
             for key, _ in selector.select(0.1):
                 chunk = os.read(key.fd, 8192)
                 if not chunk:
                     selector.unregister(key.fileobj)
-                elif len(output) < OUTPUT_LIMIT:
-                    output.extend(chunk[:OUTPUT_LIMIT - len(output)])
+                elif overflow:
+                    continue
+                elif len(output) + len(chunk) <= DEFAULT_ARTIFACT_LIMIT:
+                    output.extend(chunk)
+                else:
+                    # Drain the child. Never interpret a valid JSON prefix as the entire proof.
+                    overflow = True
+                    output[:] = b"\x00record overflow: use separate sanitized evidence parts"
         process.wait()
     finally:
         selector.close()
@@ -46,16 +59,17 @@ def bounded_process(argv, *, env, timeout, cancelled=lambda: False, pass_fds=())
         if process.poll() is None:
             os.killpg(process.pid, signal.SIGKILL)
             process.wait()
-    return (124 if expired else process.returncode), bytes(output)
+    return (124 if expired else 1 if overflow else process.returncode), bytes(output)
 
 
-def scoped_process(data, host, argv, *, cwd=None, timeout=120, cancelled=lambda: False):
+def scoped_process(data, host, argv, *, cwd=None, timeout=None, cancelled=lambda: False):
     workspace = Path(data["workspace"])
     cwd = inside(workspace, cwd or workspace)
     owner = workspace.stat()
     if owner.st_uid == 0:
         raise ValueError("prepare live probes as the unprivileged workstation operator")
-    timeout = min(max(float(timeout or 1800), 0.1), 1800)
+    if cancelled():
+        raise InterruptedError("live probe cancelled")
     host.disk_check(data["live_config"]["min_free_disk_gib"])
     host.firewall()
     name = "vulnops-live-probe-" + uuid4().hex[:16]
@@ -71,6 +85,8 @@ def scoped_process(data, host, argv, *, cwd=None, timeout=120, cancelled=lambda:
         pid = int(info["State"]["Pid"])
         if pid <= 0:
             raise RuntimeError("live probe network namespace did not start")
+        if cancelled():
+            raise InterruptedError("live probe cancelled")
         host.firewall(data["scope"], dns=True)
         env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8",
                "VULNOPS_LIVE_INPUT": data["input"]}
@@ -91,7 +107,7 @@ def scoped_process(data, host, argv, *, cwd=None, timeout=120, cancelled=lambda:
                     "--ro-bind", data["input"], data["input"],
                     "--bind", str(workspace), str(workspace), "--dir", "/tmp/vulnops-live-home", "--chdir", str(cwd),
                     "--setenv", "HOME", "/tmp/vulnops-live-home", "--setenv", "TMPDIR", "/tmp", *argv]
-            return bounded_process(args, env=env, timeout=timeout, cancelled=cancelled, pass_fds=(resolver.fileno(),))
+            return bounded_process(args, env=env, cancelled=cancelled, pass_fds=(resolver.fileno(),))
     finally:
         errors = []
         try:
@@ -114,6 +130,29 @@ def scoped_process(data, host, argv, *, cwd=None, timeout=120, cancelled=lambda:
             raise RuntimeError("live replay cleanup failed: " + "; ".join(errors))
 
 
+def host_process(data, host, argv, *, timeout=None, cancelled=lambda: False):
+    """Match the direct Bash mounts while keeping receipts and source publications read-only."""
+    root, workspace = data["harness_root"], data["workspace"]
+    args = ["bwrap", "--die-with-parent", "--bind", "/", "/", "--dev-bind", "/dev", "/dev",
+            "--ro-bind", root, root]
+    for source in data["sources"].values():
+        args.extend(["--ro-bind", source, source])
+    env = dict(os.environ)
+    for key, value in os.environ.items():
+        if key.startswith("VULNOPS_LIVE_HOST_"):
+            name = key.removeprefix("VULNOPS_LIVE_HOST_")
+            if value:
+                env[name] = value
+            else:
+                env.pop(name, None)
+    args.extend(["--bind", workspace, workspace, "--chdir", workspace, *argv])
+    return bounded_process(args, env=env, cancelled=cancelled)
+
+
+def scope_hash(data):
+    return data["scope"]["sha256"] if data.get("scope") else digest(data["endpoints"])
+
+
 def helper_bytes(workspace, name):
     rel = Path(name)
     if rel.is_absolute() or rel.parts[:1] != ("helpers",):
@@ -128,6 +167,28 @@ def helper_bytes(workspace, name):
     return path, content
 
 
+def evidence_parts(data, result):
+    """Large details can be paged by the helper. Validate all pages before accepting the summary."""
+    from artifact_policy import publication_content_error
+    parts = result.pop("parts", [])
+    if not isinstance(parts, list):
+        raise ValueError("invalid replay parts")
+    for index, entry in enumerate(parts, 1):
+        with operator_files(data["harness_root"]):
+            if (not isinstance(entry, dict) or set(entry) != {"index", "path", "sha256"} or entry["index"] != index
+                    or not re.fullmatch(r"evidence/[A-Za-z0-9._-]+\.json", entry["path"])):
+                raise ValueError("incomplete replay parts")
+            path = inside(data["workspace"], Path(data["workspace"]) / entry["path"])
+            value = checked_json(path)
+            if digest(value) != entry["sha256"] or sanitized(value) != value or publication_content_error(value):
+                raise ValueError("unsafe or changed replay part")
+        yield value
+    text = result.get("observation")
+    if isinstance(text, str) and len(text.encode()) > PART_SIZE:
+        for i in range(0, len(text), PART_SIZE // 4):
+            yield {"observation_fragment": text[i:i + PART_SIZE // 4]}
+
+
 def replay(data, host, name, *, cancelled=lambda: False, runner=scoped_process):
     from live_coverage import begin_guided
     path, content = helper_bytes(data["workspace"], name)
@@ -135,28 +196,42 @@ def replay(data, host, name, *, cancelled=lambda: False, runner=scoped_process):
     argv = ["python3", str(path)] if path.suffix == ".py" else ["/bin/bash", str(path)] if path.suffix == ".sh" else [str(path)]
     rid = "RP-" + uuid4().hex[:16]
     started = now()
-    code, raw = runner(data, host, argv, timeout=300, cancelled=cancelled)
+    code, raw = runner(data, host, argv, timeout=None, cancelled=cancelled)
     limitation = ""
     try:
+        if raw.startswith(b"\x00record overflow"):
+            raise ValueError("incomplete replay record: use sanitized evidence parts")
         result = json.loads(raw)
-        if not isinstance(result, dict) or set(result) != {"outcome", "response_urls", "observation"}:
+        if not isinstance(result, dict):
+            raise ValueError("expected replay object")
+        parts = []
+        for value in evidence_parts(data, result):
+            ref = f"replays/{rid}-{len(parts) + 1}.part"
+            atomic_json(host.state / "runs" / data["run"] / ref, value)
+            parts.append({"path": ref, "sha256": digest(value)})
+        if set(result) != {"outcome", "response_urls", "observation"}:
             raise ValueError("helper must print only a JSON object with outcome, response_urls and observation")
         checked_publication(result, "live-engine.schema.json", "replay_result")
         result["response_urls"] = list(dict.fromkeys(public_url(url) for url in result["response_urls"]))
-        if not all(url_allowed(data["scope"], url) for url in result["response_urls"]):
+        if data.get("scope") and not all(url_allowed(data["scope"], url) for url in result["response_urls"]):
             raise ValueError("replay reported a response outside the declared scope")
         if result["outcome"] != "unresolved" and (code != 0 or not result["response_urls"]):
             raise ValueError("a decisive replay requires exit 0 and an in-scope response")
         # Hash again after execution to reject a probe that replaced its own code.
         if helper_bytes(data["workspace"], name)[1] != content:
             raise ValueError("replay helper changed during execution")
-    except (ValueError, UnicodeDecodeError, KeyError, TypeError) as exc:
+    except (OSError, ValueError, UnicodeDecodeError, KeyError, TypeError) as exc:
+        parts = []
         limitation = safe_text(str(exc), 500)
         result = {"outcome": "unresolved", "response_urls": [], "observation": "Replay was not accepted: " + limitation}
-    receipt = {"schema_version": "2.0", "id": rid, "run": data["run"], "scope_sha256": data["scope"]["sha256"],
+    receipt = {"schema_version": "2.0", "id": rid, "run": data["run"], "scope_sha256": scope_hash(data),
                "input_sha256": digest(data), "script": str(Path(name)), "script_sha256": hashlib.sha256(content).hexdigest(),
                "helper_artifact": "replays/" + rid + (path.suffix if re.fullmatch(r"\.[A-Za-z0-9]+", path.suffix) else ".txt"),
                "started_at": started, "finished_at": now(), "exit_code": code, "result": result, "limitation": limitation}
+    if parts:
+        receipt.update(parts=parts, parts_sha256=digest(parts))
+    if data.get("investigation_version"):
+        receipt["assignment"] = history(data, host.state)["assignments"][-1]["id"]
     checked_publication(receipt, "live-engine.schema.json", "replay")
     saved_helper = inside(host.state / "runs" / data["run"], host.state / "runs" / data["run"] / receipt["helper_artifact"])
     saved_helper.parent.mkdir(parents=True, exist_ok=True)

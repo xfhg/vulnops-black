@@ -14,7 +14,8 @@ from tempfile import TemporaryDirectory
 from advantage_contract import inside
 from live_contract import atomic_json, checked_json, checked_publication, digest, operator_files, public_url, safe_text, url_allowed
 from live_host import STATE
-from live_replay import helper_bytes
+from live_replay import helper_bytes, scope_hash
+from live_assignments import aggregate, history
 from live_coverage import check_session_evidence
 from live_risk import check_assessment, reporting, report_lines
 from live_supervisor import private_records
@@ -30,19 +31,35 @@ def publication_directory(root, out):
 
 
 def load_records(data, state=STATE):
-    receipts, observations = private_records(data, state)
+    record = history(data, state) if data.get("investigation_version") else None
+    if record:
+        receipts, observations, owners = aggregate(data, state, record)
+    else:
+        receipts, observations = private_records(data, state)
+        owners = {}
     replay_dir = Path(state) / "runs" / data["run"] / "replays"
     replays, replay_helpers = {}, {}
     for path in sorted(replay_dir.glob("RP-*.json")):
         row = checked_publication(checked_json(path), "live-engine.schema.json", "replay")
-        if row["run"] != data["run"] or row["input_sha256"] != digest(data) or row["scope_sha256"] != data["scope"]["sha256"] or path.name != row["id"] + ".json":
+        if row["run"] != data["run"] or row["input_sha256"] != digest(data) or row["scope_sha256"] != scope_hash(data) or path.name != row["id"] + ".json":
             raise ValueError("replay receipt belongs to a different live run")
         helper = inside(replay_dir, replay_dir.parent / row["helper_artifact"]).read_bytes()
         if hashlib.sha256(helper).hexdigest() != row["script_sha256"]:
             raise ValueError("archived replay helper integrity check failed")
+        if record and row.get("assignment") not in {a["id"] for a in record["assignments"]}:
+            raise ValueError("unassigned replay")
+        if "parts" in row or "parts_sha256" in row:
+            if not row.get("parts") or digest(row["parts"]) != row.get("parts_sha256"):
+                raise ValueError("incomplete replay manifest")
+            for number, part in enumerate(row["parts"], 1):
+                ref = f"replays/{row['id']}-{number}.part"
+                file = inside(replay_dir, replay_dir.parent / ref)
+                if part["path"] != ref or digest(checked_json(file)) != part["sha256"]:
+                    raise ValueError("changed replay part")
+                replay_helpers[ref] = file.read_bytes()
         replay_helpers[row["helper_artifact"]] = helper
         replays[row["id"]] = row
-    return {"receipts": receipts, "observations": observations, "replays": replays, "replay_helpers": replay_helpers, "reviews": [], "attachments": [], "limitations": []}
+    return {"history": record, "owners": owners, "receipts": receipts, "observations": observations, "replays": replays, "replay_helpers": replay_helpers, "reviews": [], "attachments": [], "limitations": []}
 
 
 def list_of_ids(value, label):
@@ -73,7 +90,7 @@ def check_replays(data, bundle, ids, outcome, scripts, response_urls):
     if outcome != "unresolved":
         if not decisive or not urls or not set(urls) <= observed:
             raise ValueError("a decisive engine finding needs a successful independent replay of every claimed response")
-        if not all(url_allowed(data["scope"], url) for url in urls):
+        if data.get("scope") and not all(url_allowed(data["scope"], url) for url in urls):
             raise ValueError("a decisive finding names an out-of-scope response")
     return decisive
 
@@ -278,8 +295,8 @@ def metrics(data, bundle, results):
 def stage_sidecars(staged, data, bundle, results, prose):
     for row in bundle["reviews"]:
         checked_publication(row, "live-engine.schema.json", "review")
-    atomic_json(staged / "scope.json", data["scope"])
-    atomic_json(staged / "engine-runs.json", {"schema_version": "2.0", "run": data["run"], "scope_sha256": data["scope"]["sha256"], "receipts": bundle["receipts"]})
+    atomic_json(staged / "scope.json", data.get("scope") or {"authorization": "operator_host", "endpoints": data["endpoints"]})
+    atomic_json(staged / "engine-runs.json", {"schema_version": "2.0", "run": data["run"], "scope_sha256": scope_hash(data), "receipts": bundle["receipts"]})
     atomic_json(staged / "observations.json", bundle["observations"])
     atomic_json(staged / "engine-reviews.json", bundle["reviews"])
     if data["mode"] == "verify":
@@ -294,6 +311,6 @@ def stage_sidecars(staged, data, bundle, results, prose):
     review = reporting(data, bundle, results)
     # Compare like-for-like trials without publishing source data or per-run paths.
     comparison = {"mode": data["mode"], "engine": data["engine"],
-                  "inputs_sha256": digest({key: data[key] for key in ("scope", "endpoints", "cases")})}
+                  "inputs_sha256": digest({key: data.get(key) for key in ("scope", "endpoints", "cases")})}
     atomic_json(staged / "metrics.json", {**metrics(data, bundle, results), **review, "comparison": comparison})
     return report_lines(review, prose)

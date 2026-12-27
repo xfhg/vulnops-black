@@ -11,6 +11,8 @@ import signal
 import time
 
 from live_artex import attend
+from live_api import TransportError
+from live_assignments import current, stop, stopped
 from advantage_contract import component, inside
 from live_contract import ENGINES, ROOT, atomic_json, checked_json, checked_publication, config, digest, locks, safe_text, selected_engines, url_allowed, validate_compiled
 from live_contract import mirror_json
@@ -78,9 +80,7 @@ def ownership(data, state=STATE, lock_path=LOCK, *, recover=None, lease_seconds=
         if recover:
             previous = checked_json(state / "current-run.json") if (state / "current-run.json").is_file() else None
             recover(previous)
-        if lease_seconds is None and (timeout := data["live_config"]["timeout_seconds"]):
-            lease_seconds = len(selected_engines(data["engine"])) * (timeout + 240) + 360
-        # A living supervisor with a native engine deadline owns the firewall until exit.
+        # Live work is owned by a process identity, independent of elapsed time.
         lease = {"run": data["run"], "pid": os.getpid(), "start_ticks": process_start(os.getpid()),
                  "deadline": time.time() + lease_seconds if lease_seconds else 0,
                  "input": data.get("input", ""), "started_at": now()}
@@ -120,12 +120,11 @@ def private_records(data, state=STATE, *, complete=True):
 
 def new_receipt(data, engine, pins, model, *, wall_time=time.time, not_started=None):
     closed = not_started is not None
-    timeout = data["live_config"]["timeout_seconds"]
     return {"schema_version": "2.0", "run": data["run"], "engine": engine,
             **{key: pins[engine][key] for key in ("version", "revision", "image")},
             "scope_sha256": data["scope"]["sha256"], "input_sha256": digest(data), "model": model, "task_id": None,
             "status": "not_started" if closed else "prepared", "started_at": None if closed else now(),
-            "deadline_unix": wall_time() + timeout if timeout and not closed else 0,
+            "deadline_unix": 0,
             "finished_at": now() if closed else None, "usage": {}, "observation_count": 0,
             "observations_sha256": digest([]), "cleanup": "complete" if closed else "pending",
             "limitations": [not_started] if closed else []}
@@ -151,7 +150,7 @@ def recover_orphans(host, previous=None):
     data = None
     if previous and previous.get("input"):
         try:
-            data = prepared(previous["input"])
+            data = current(prepared(previous["input"]), host.state)
         except (OSError, ValueError, KeyError):
             pass
     errors = []
@@ -238,6 +237,14 @@ def execute(data, host, *, cancelled=lambda: False, monotonic=time.monotonic, wa
 
 
 def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
+    external_cancel = cancelled
+    root_run = data.get("parent_run", data["run"])
+    def cancelled():
+        if external_cancel():
+            stop(host.state, root_run)
+            return True
+        return stopped(host.state, root_run)
+
     pins = locks()
     receipts, observations, stop_reason = [], [], None
     for engine in selected_engines(data["engine"]):
@@ -283,6 +290,8 @@ def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
             return seconds
 
         try:
+            if cancelled():
+                raise InterruptedError("live task cancelled before start")
             host.disk_check(data["live_config"]["min_free_disk_gib"])
             client = host.start(engine)
             profile_id = client.configure(g)
@@ -299,10 +308,22 @@ def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
                 receipt["status"] = "cancelled" if cancelled() else "timeout"
             else:
                 client.request_budget = remaining
+                remaining()
                 host.firewall(data["scope"], provider=True)
                 remaining()
                 if not tasks:
-                    receipt["task_id"] = client.create(data, profile_id)
+                    try:
+                        receipt["task_id"] = client.create(data, profile_id)
+                    except (TransportError, TimeoutError):
+                        # A lost POST response is ambiguous. Never repeat the POST.
+                        host.firewall()
+                        matches = [t for t in client.tasks() if t.get("name") == expected_name]
+                        if len(matches) != 1:
+                            raise ValueError("cannot reconcile original task after lost create response")
+                        receipt["task_id"] = str(matches[0]["id"])
+                        receipt["limitations"].append("Recovered native identity after lost create response.")
+                        remaining()
+                        host.firewall(data["scope"], provider=True)
                 if not tasks or tasks[0].get("status") not in TERMINAL:
                     if engine == "artex":
                         host.record_traffic(receipt["task_id"])
@@ -322,10 +343,23 @@ def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
                 if monotonic() >= deadline:
                     receipt["status"] = "timeout"
                     break
-                if engine == "artex":
-                    client.pin_declared_targets(receipt["task_id"], data)
+                try:
+                    if engine == "artex":
+                        client.pin_declared_targets(receipt["task_id"], data)
+                        remaining()
+                    task = client.task(receipt["task_id"])
+                except (TransportError, TimeoutError):
                     remaining()
-                task = client.task(receipt["task_id"])
+                    if not host.is_running(engine):
+                        raise RuntimeError("native owner lost during status reconciliation")
+                    message = "Status unavailable. Rechecked the same native task."
+                    if message not in receipt["limitations"]:
+                        receipt["limitations"].append(message)
+                        atomic_json(receipt_path, receipt)
+                    sleep(data["live_config"]["poll_seconds"])
+                    continue
+                if str(task.get("id", receipt["task_id"])) != receipt["task_id"] or task.get("name", expected_name) != expected_name:
+                    raise RuntimeError("native task ownership changed")
                 remaining()
                 status = task.get("status")
                 if status in TERMINAL:
@@ -399,6 +433,7 @@ def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
 
 def cancel_run(run, state=STATE, *, wait_seconds=30):
     path = Path(state) / "current-run.json"
+    stop(state, run)
     if not path.is_file():
         return False
     lease = checked_json(path)

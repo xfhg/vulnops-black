@@ -249,6 +249,26 @@ def prepare(root, audit_path=None, advantage_path=None, *, engine="direct", scop
             "case_count": len(cases), "sources": list(sources.values())}
 
 
+def direct_action(root, run, action, helper=None):
+    """Run without privilege. Direct replay must retain the ordinary operator's host access."""
+    from types import SimpleNamespace
+    from live_assignments import bind, stop, stopped
+    from live_replay import host_process, replay
+    from live_supervisor import ownership
+    working = inside(root, root / "work/live-verification" / component(run))
+    data = document(working, "input.json")
+    if (data["run"] != run or data["engine"] != "direct" or data.get("scope")
+            or data["workspace"] != str(working / "probes") or data["harness_root"] != str(root)):
+        raise ValueError("invalid direct execution owner")
+    host = SimpleNamespace(state=working / "authority")
+    if action == "cancel":
+        stop(host.state, run)
+        return {"cancelled": True}
+    with ownership(data, host.state, working / "direct.lock"):
+        bind(data, host.state)
+        return replay(data, host, helper, runner=host_process, cancelled=lambda: stopped(host.state, run))
+
+
 def prose(value):
     if not isinstance(value, str) or not value.strip():
         raise ValueError("each result needs a nonempty attack path and observation")
@@ -391,12 +411,18 @@ if __name__ == "__main__":
     start.add_argument("--scope", type=Path)
     start.add_argument("--case", dest="case_id")
     sub.add_parser("finish").add_argument("run")
+    sub.add_parser("cancel").add_argument("run")
+    helper = sub.add_parser("replay")
+    helper.add_argument("run")
+    helper.add_argument("helper")
     options = parser.parse_args()
     try:
         if options.action == "prepare":
             print(json.dumps(prepare(ROOT, options.audit, options.advantage, engine=options.engine,
                                      scope_path=options.scope, case_id=options.case_id, from_audit=options.from_audit)))
-        else:
+        elif options.action == "finish":
             print(finish(ROOT, options.run))
+        else:
+            print(json.dumps(direct_action(ROOT, options.run, options.action, getattr(options, "helper", None))))
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
         parser.exit(1, f"[live-verification] {exc}\n")

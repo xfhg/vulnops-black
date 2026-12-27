@@ -59,3 +59,59 @@ class Investigation(unittest.TestCase):
         put(self.root / PLAN, self.plan)
         with self.assertRaisesRegex(ValueError, "changed proof"):
             reviewed_plan(self.data)
+
+
+class Assignment(unittest.TestCase):
+    def setUp(self):
+        from test_live_engines import FakeHost, make_data
+        from live_assignments import bind
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.data = make_data(temp.name, "direct", run="20261227T000000Z-0abcdef01234")
+        self.key = "audit:Z-42"
+        self.data.update(mode="verify", cases=[dict(id=self.key, title="Peer record")],
+                         reviewed_evidence={self.key: {}})
+        self.host = FakeHost(temp.name, self.data)
+        self.work = Path(self.data["workspace"])
+        self.plan = complete(self.data)
+        self.history = bind(self.data, self.host.state)
+        self.helper = "helpers/probe.py"
+        (self.work / "helpers").mkdir()
+        (self.work / self.helper).write_text("print('synthetic')")
+
+    def record(self, observation, **extra):
+        from live_replay import replay
+        value = {"outcome": "reproduced", "observation": observation,
+                 "response_urls": [self.host.endpoint], **extra}
+        return replay(self.data, self.host, self.helper, runner=lambda *a, **k: (0, json.dumps(value).encode()))
+
+    def test_large_proof_and_missing_page(self):
+        from live_bundle import load_records
+        from live_replay import bounded_process
+        import os
+        import sys
+        _, raw = bounded_process([sys.executable, "-c", "print('x'*400000)"], env=os.environ.copy())
+        self.assertEqual(len(raw), 400001)
+        receipt = self.record(raw.decode())
+        self.assertFalse(receipt["limitation"])
+        self.assertGreater(len(receipt["parts"]), 1)
+        self.assertIn(receipt["id"], load_records(self.data, self.host.state)["replays"])
+        path = self.host.state / "runs" / self.data["run"] / receipt["parts"][0]["path"]
+        path.unlink()
+        with self.assertRaises(ValueError):
+            load_records(self.data, self.host.state)
+        bad = self.record("prefix", parts=[{"path": "evidence/missing.json", "index": 2, "sha256": "0"*64}])
+        self.assertTrue(bad["limitation"])
+        self.assertEqual(bad["result"]["outcome"], "unresolved")
+
+    def test_bound_plan_and_sticky_cancellation(self):
+        from live_assignments import bind
+        from live_supervisor import cancel_run
+        plan = dict(self.plan)
+        plan["investigations"][0]["question"] = "Another question"
+        put(self.work / PLAN, plan)
+        with self.assertRaisesRegex(ValueError, "frozen"):
+            bind(self.data, self.host.state)
+        cancel_run(self.data["run"], self.host.state)
+        with self.assertRaisesRegex(ValueError, "cancelled"):
+            bind(self.data, self.host.state)
