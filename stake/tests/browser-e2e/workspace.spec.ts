@@ -100,3 +100,34 @@ test('a zero-finding pair is loaded data and narrow dark mode remains usable', a
   await expect(page.getByRole('region', { name: 'Current archive' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
+
+test('CWE filter, corrections and no-match survive navigation but never cross archive replacements', async ({ page }) => {
+  const writes: string[] = [];
+  page.on('request', request => { if (request.method() !== 'GET') writes.push(request.url()); });
+  await page.goto('/');
+  await load(page, zip({ labels: true }));
+  const findings = page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: /^Findings/ });
+  await findings.click();
+  const filter = page.getByRole('combobox', { name: 'Filter CWE' });
+  await expect(filter.locator('option')).toHaveText(['All CWE', 'CWE-89', 'CWE-639']);
+  await filter.selectOption('89');
+  await expect(page.getByText('Synthetic repair journey advantage', { exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Reset', exact: true }).click();
+  await expect(filter).toHaveValue('');
+  await expect(page.getByText('Synthetic repair journey advantage', { exact: true })).toBeVisible();
+  await page.getByText('Synthetic repair journey audit', { exact: true }).click();
+  const details = page.getByRole('list', { name: 'Weaknesses (CWE)' });
+  await expect(details).toContainText('corrected from CWE-20');
+  await expect(details).toContainText('No precise CWE');
+  await expect(details.getByRole('listitem').first()).toContainText('P-1');
+  await page.keyboard.press('Escape');
+  await load(page, zip({ suffix: '-restricted', historical: true }));
+  await expect(page.getByText(/audit-fixture is a historical preview only/)).toBeVisible();
+  await findings.click();
+  await expect(filter.locator('option')).toHaveText(['All CWE']);
+  await expect(page.locator('body')).not.toContainText(/PRIVATE_FIXTURE_REASON|CWE-89|CWE-639|Synthetic review/);
+  await load(page, zip({ suffix: '-empty', zero: true }));
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('body')).not.toContainText(/historical preview only|PRIVATE_FIXTURE_REASON|CWE-89/);
+  expect(writes).toEqual([]);
+});

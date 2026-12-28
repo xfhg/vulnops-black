@@ -1,3 +1,4 @@
+import { CweBadges } from './CweRelations';
 import { useMemo, useState } from 'react';
 import { useReactTable, getCoreRowModel, getPaginationRowModel, getSortedRowModel, flexRender, type ColumnDef, type SortingState } from '@tanstack/react-table';
 import { ArrowUpDown, ArrowUpRight, ChevronLeft, ChevronRight } from 'lucide-react';
@@ -9,7 +10,7 @@ export default function FindingsTable({ findings, onFinding, onReset }: { findin
   const [sorting, setSorting] = useState<SortingState>([]);
   const columns = useMemo<ColumnDef<FindingSummary>[]>(() => [
     { accessorKey: 'severity', header: 'Severity', cell: ({ row }) => <Badge tone={row.original.severity}>{row.original.severity}</Badge>, sortingFn: (a,b) => ['critical','high','medium','low','info','unknown'].indexOf(a.original.severity) - ['critical','high','medium','low','info','unknown'].indexOf(b.original.severity) },
-    { accessorKey: 'title', header: 'Finding', cell: ({ row }) => <button className="finding-title-button" onClick={() => onFinding(row.original)}><span className="row-id">{row.original.id} <span>· {row.original.kind || 'Finding'}</span></span><strong>{row.original.title}</strong>{row.original.conflicted && <span className="error-text">Conflicting historical identity</span>}</button> },
+    { accessorKey: 'title', header: 'Finding', cell: ({ row }) => <><button className="finding-title-button" onClick={() => onFinding(row.original)}><span className="row-id">{row.original.id} <span>· {row.original.kind || 'Finding'}</span></span><strong>{row.original.title}</strong>{row.original.conflicted && <span className="error-text">Conflicting historical identity</span>}</button>{row.original.cwes.length > 0 && <div className="detail-badges"><CweBadges ids={row.original.cwes} /></div>}</> },
     { accessorKey: 'repositories', header: 'Repository', cell: ({ row }) => <div className="repository-cell">{row.original.repositories.length ? row.original.repositories.map(p => <span key={p} className="mono">{p}</span>) : <span className="muted">Unknown</span>}</div> },
     { accessorKey: 'cohort', header: 'Evidence', cell: ({ row }) => <><span className="status-text"><span className={'status-dot ' + row.original.cohort} />{human(row.original.cohort)}</span><span className="table-secondary">{human(row.original.verificationLevel || row.original.origin)}</span></> },
     { accessorKey: 'classification', header: 'Context', cell: ({ row }) => <span className="small">{row.original.classification ? human(row.original.classification) : row.original.origin === 'historical' ? 'Historical finding' : 'Assessed finding'}</span> },

@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
+import { SharedEvidenceRegistry } from '../src/data/references';
 import { importBundles } from '../server/admission';
 import { artifactSizeLimit, parseArtifactJson, validatePublicationContent } from '../src/data/archive/hygiene';
 import { validatePublicationMetadata } from '../src/data/archive/admission';
@@ -144,4 +145,50 @@ describe('portable publication hygiene and metadata contract', () => {
     const expected = JSON.parse(execFileSync('python3', ['-B', '-c', script], { cwd: resolve('..'), input: JSON.stringify(variants), encoding: 'utf8', env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } }));
     expect(variants.map(value => { try { validatePublicationMetadata(value); return true; } catch { return false; } })).toEqual(expected);
   });
+});
+
+it('redacts private decisions and denies raw evidence in both preview modes', async () => {
+  const entries = pairEntries();
+  for (const path of ['report/security-report.json', 'final-verification/findings.json']) {
+    edit(entries, path, value => {
+      value.findings[0].accepted_risk = { reason: 'PRIVATE_FIXTURE_REASON' };
+      value.findings[0].cwe_relations = [{ cwe_id: 89, role: 'primary', source: 'model', review: 'confirmed', frozen: true }];
+    });
+  }
+  entries.find(row => row.name === 'renamed-a/report/security-report.md')!.text = 'PRIVATE_FIXTURE_REASON';
+  const browser = await openArchiveInProcess(zipFixture(entries));
+  try {
+    for (const { bundles, workspace } of [await native(entries), browser]) {
+      const preview = bundles.find(bundle => bundle.riskPreview)!;
+      expect(preview).toBeDefined();
+      expect(JSON.stringify({ bundles, workspace })).not.toContain('PRIVATE_FIXTURE_REASON');
+      expect(workspace.findings.filter(f => f.runId === preview.run_id).flatMap(f => f.cwes)).toEqual([]);
+      const unexpected = (): never => { throw new Error('must not fetch raw historical artifacts'); };
+      const registry = new SharedEvidenceRegistry(bundles, workspace, 'fixture', {
+        createToken: (_, owner, ref) => owner + ref, readArtifact: unexpected, selectArtifact: unexpected, describeError: unexpected,
+      });
+      for (const ref of ['report/security-report.json', 'report/security-report.md', 'sast/verified-findings.json:C-001']) {
+        const entry = registry.find(preview.run_id, ref)!;
+        expect((await registry.read(entry.token))?.status).toBe('denied');
+      }
+    }
+  } finally { browser.dispose(); }
+});
+
+it('keeps reviewed IDs numeric and ignores zero risk counts on ordinary classification reports', async () => {
+  const entries = pairEntries();
+  for (const path of ['report/security-report.json', 'final-verification/findings.json']) {
+    edit(entries, path, value => {
+      value.summary = { ...value.summary, accepted_risk: 0 };
+      value.findings[0].cwe_relations = [
+        { role: 'primary', source: 'model', cwe_id: 89, review: 'corrected', corrected_from: 639 },
+        { role: 'primary', source: 'model', cwe_id: '89', review: 'confirmed' },
+        { role: 'primary', source: 'model', cwe_id: 20, review: 'proposed' },
+      ];
+    });
+  }
+  await agree(entries, true);
+  const local = await native(entries);
+  expect(local.workspace.findings.flatMap(f => f.cwes)).toEqual([89]);
+  expect(local.bundles.some(bundle => bundle.riskPreview)).toBe(false);
 });

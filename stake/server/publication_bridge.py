@@ -89,7 +89,7 @@ def admit(root: str):
     # This is structural consumption of an existing publication, not replay of
     # independent reviews or validation against the current source checkout.
     try:
-        bundle = read_publication(base, validate_evidence=False)
+        bundle = read_publication(base, preview=True)
     except (ValueError, OSError, KeyError, TypeError):
         raise ReadFailure("invalid_publication", "Publication identity, companion ownership, or structure is invalid.") from None
     # The files are checked again against the captured values to avoid accepting

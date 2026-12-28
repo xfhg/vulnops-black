@@ -1,3 +1,4 @@
+import { protectPreview } from '../preview';
 import { canonicalJson, normalizeWorkspace } from '../../domain';
 import type { JsonRecord, Workspace } from '../../domain/types';
 import { artifactSizeLimit, parseArtifactJson, validatePublicationContent } from './hygiene';
@@ -82,7 +83,7 @@ export async function admitPublication(reader: PublicationReader, root: string):
   const bundle: ArchiveBundle = { ...metadata, report, final, run_id: runId as string, execution_kind: metadata.execution_kind as 'audit' | 'advantage',
     inputPath: root, markdown, assessment: record(report.assessment) ? report.assessment : {} };
   validatePublicationContent(bundle, null);
-  return bundle;
+  return protectPreview(bundle);
 }
 
 export async function admitArchive(reader: PublicationReader, roots: string[], onProgress?: (progress: ArchiveProgress) => void): Promise<{ bundles: ArchiveBundle[]; workspace: Workspace }> {

@@ -148,6 +148,7 @@ export class SharedEvidenceRegistry {
     if (entry.kind === 'source') return { ...entry, status: 'source', message: 'Assessed source citation. A source checkout is not loaded; no current source is read.' };
     if (entry.kind === 'denied') return { ...entry, status: 'denied' };
     const bundle = this.roots.get(entry.executionId);
+    if (bundle?.riskPreview) return { ...entry, status: 'denied', message: 'Linked artifacts are hidden for historical previews.' };
     if (!bundle) return { ...entry, status: 'unavailable', message: 'The owning execution was not supplied as an available input.' };
     try {
       const split = referenceParts(entry.reference)!;

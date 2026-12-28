@@ -9,6 +9,12 @@ VulnOps @stake turns completed VulnOps reports into a workspace for prioritizing
 
 The runtime is selected at build time. A failed local-server request never switches to browser mode.
 
+## Reviewed weaknesses
+
+Use **Filter CWE** in Findings to select a numeric ID. The summary shows the recorded source, any correction and the order of chain steps. **No precise CWE** records an explicit review. An absent label means classification is unavailable. Stake displays the recorded evidence and cannot authorize live verification or remediation.
+
+Historical reports with accepted risk or frozen labels open in preview mode. Stake hides private decisions, the original Markdown and linked artifacts for the affected run. The browser still saves the original ZIP as described above. Use **Remove local assessment** to clear that copy. Stake adds no separate decision storage.
+
 ## Launch locally
 
 From the repository root:

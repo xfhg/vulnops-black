@@ -1,5 +1,6 @@
 import type { AdmittedBundle, Assessment, AssessmentCounts, AssessmentScope, Classification, Cohort, Diagnostic, FindingRecord, FindingRelation, FindingSummary, IdentityConflict, ImportFailure, JsonRecord, RawFinding, RepositoryRecord, Severity, Workspace, WorkspaceSummary } from './types';
 import { canonicalJson, findingKey, localEntityKey, qualifiedKey } from './identity';
+import { cweRelations, isCweId } from './cwe';
 
 const classifications = new Set<Classification>(['new_root', 'new_chain', 'impact_expansion', 'baseline_correction', 'baseline_revalidation']);
 const severities: Severity[] = ['critical', 'high', 'medium', 'low', 'info', 'unknown'];
@@ -176,7 +177,7 @@ function normalizeFinding(raw: RawFinding, runId: string, report: JsonRecord, op
     classification: options.origin === 'historical' ? null : classificationFor(report, id), origin: options.origin ?? 'assessed', cohort, hasDossier,
     scope, scopeId: scope?.assessment_id ?? asString(raw.assessment_context?.assessment_id), sourceView,
     repositories: unique(components.map(component => component.repository).filter((name): name is string => !!name)), components,
-    verificationLevel: asString(raw.verification?.level), attackSummary: asString(raw.attack_summary), impact: asString(raw.impact),
+    verificationLevel: asString(raw.verification?.level), attackSummary: asString(raw.attack_summary), cwes: unique(cweRelations(raw).map(r => r.cwe_id).filter(isCweId)), impact: asString(raw.impact),
     repairCount: raw.remediation?.actions?.length ?? 0, stepCount: raw.exploitation?.steps?.length ?? 0, traceCount: raw.trace?.length ?? 0,
     historicalIn: options.representedIn ? [options.representedIn] : [], conflicted: false, diagnostics: [], raw };
 }
@@ -221,7 +222,7 @@ function adapt(bundle: AdmittedBundle): { assessment: Assessment; findings: Find
   const limitations = unique([...asStrings(report.limitations), ...asStrings(assessment.limitations), ...asStrings(asRecord(report.coverage).limitations), ...scopes.flatMap(scope => scope.limitations)]);
   const accounting: JsonRecord = {};
   for (const field of ['ancillary', 'investigation_accounting', 'evidence_quality', 'objective_assessments', 'coverage', 'outcome_assessment', 'gap_exploration', 'non_promoted', 'unconfirmed', 'unreviewed', 'rejections']) if (hasOwn(report, field)) accounting[field] = report[field];
-  return { findings, assessment: { id: bundle.run_id, kind: bundle.execution_kind, mode: asString(report.mode) ?? asString(bundle.mode), repository: asString(bundle.repository) ?? asString(report.repository),
+  return { findings, assessment: { ...(bundle.riskPreview ? { riskPreview: true } : {}), id: bundle.run_id, kind: bundle.execution_kind, mode: asString(report.mode) ?? asString(bundle.mode), repository: asString(bundle.repository) ?? asString(report.repository),
     repositories: asRecords(publication.repositories ?? report.repositories ?? bundle.repositories) as RepositoryRecord[], scopes,
     publishedAt: asString(publication.published_at) ?? asString(report.date), counts: countAssessment(own, report, bundle.execution_kind),
     findingKeys: findings.map(row => row.key), historicalFindingKeys: [], baselineId: asString(asRecord(report.baseline).execution_id), baselineLoaded: false,
