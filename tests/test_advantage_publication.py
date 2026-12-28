@@ -54,6 +54,36 @@ class RetainedPublicationTests(unittest.TestCase):
         self.no_native.start()
         self.addCleanup(self.no_native.stop)
 
+    def test_reviewed_chain_reopens_without_source_or_classification_in_live_case(self):
+        from test_selective_cwe import MARKER, proposal, rv
+        from test_live_verification import live
+        from cwe_catalog import project_cwe
+        source = self.base / "synthesis/findings.json"
+        final = self.base / "final-verification/findings.json"
+        review = self.base / "final-verification/results/F-001.json"
+        synthesis, accepted, result = map(core.load, (source, final, review))
+        finding = synthesis["findings"][0]
+        steps = finding["primitive_steps"]
+        # PR #3 writers can cite the exact shared root across multiple steps.
+        finding["cwe_relations"] = [proposal(role="step", pid=s["primitive_id"], evidence_refs=["app.py:12"])
+                                     for s in steps]
+        result["cwe_reviews"] = [dict(rv("step", s["primitive_id"], "corrected", 89),
+                                      evidence_refs=s["evidence_refs"], reason=MARKER) for s in steps]
+        put(source, synthesis)
+        put(review, result)
+        accepted["reviews"][0]["sha256"] = core.sha256_file(review)
+        accepted["findings"][0].update(cwe_relations=project_cwe(finding, result, self.base, required=True)["cwe_relations"])
+        put(final, accepted)
+        publication.publish(self.base, "standard")
+        bundle = read_publication(self.base, expected_kind="advantage", validate_evidence=True)
+        cases = live.advantage_cases(bundle, from_audit=True)
+        self.assertIn("advantage:F-001", json.dumps(cases))
+        self.assertNotIn(MARKER, json.dumps(cases))
+        markdown = (self.base / "report/security-report.md").read_text()
+        line, = [line for line in markdown.splitlines() if line.startswith("**CWE:** ")]
+        self.assertLess(line.index("P-ROUTE"), line.index("P-QUEUE"))
+        self.assertIn("corrected from", line)
+
     def test_publication_preserves_dossier_scope_and_is_immutable(self):
         before = {str(p.relative_to(self.base)): p.read_bytes() for p in self.base.rglob("*") if p.is_file()}
         result = publication.publish(self.base, "standard")

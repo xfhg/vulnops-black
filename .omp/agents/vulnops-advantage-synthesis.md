@@ -183,8 +183,12 @@ phase gate failure cannot be bypassed by dropping accounting, changing validator
 or hand-writing a report. The controller owns optional bounded same-invocation
 retries; no new task IDs, saved recovery state or rewriting predecessors.
 
+Propose optional CWE relations for supported code and chain roots using the mapping skill.
+Keep verdicts, proof and scope independent of classifications.
+
 ## Skills
 
+- `skill://vulnops-cwe-mapping`
 - `skill://vulnops-advantage-vulnerability-writeup`
 - `skill://vulnops-advantage-attack-path-analysis`
 - `skill://vulnops-self-verification`

@@ -26,7 +26,7 @@ class WraithFailureTests(unittest.TestCase):
         for directory in ("scripts", "bins", "config", "work/source"):
             (self.root / directory).mkdir(parents=True)
         for name in ("run-wraith.sh", "harness-lib.sh", "dependency_contract.py",
-                     "normalize-wraith.py", "osv_snapshot.py"):
+                     "normalize-wraith.py", "osv_snapshot.py", "artifact_policy.py"):
             shutil.copyfile(ROOT / "scripts" / name, self.root / "scripts" / name)
         self.repo = self.root / "work/source"
         self.lockfile = self.repo / "package-lock.json"
@@ -57,7 +57,7 @@ exit "$WRAITH_EXIT"
         self.database = self.root / ".harness/osv-db/osv-scalibr/npm/all.zip"
         self.database.parent.mkdir(parents=True)
         with zipfile.ZipFile(self.database, "w") as archive:
-            archive.writestr("OSV-FIXTURE.json", '{"id":"OSV-FIXTURE"}')
+            archive.writestr("OSV-FIXTURE.json", '{"id":"OSV-FIXTURE","database_specific":{"cwe_ids":["CWE-89","CWE-20"]}}')
         self.digest = hashlib.sha256(self.database.read_bytes()).hexdigest()
         self.snapshot = self.root / "config/osv-snapshot.lock.json"
         self.snapshot.write_text(json.dumps({
@@ -197,6 +197,7 @@ esac
         receipt = json.loads(receipt_text)
         self.assertEqual((output["packages_scanned"], output["advisory_count"]), (1, 1))
         self.assertEqual(output["advisories"][0]["source_lockfile"], "package-lock.json")
+        self.assertEqual(output["advisories"][0]["cwe_ids"], [20, 89])
         self.assertEqual((receipt["status"], receipt["parse_status"], receipt["result_count"]), ("ok", "ok", 1))
         self.assertEqual(receipt["databases"], [{"ecosystem": "npm", "snapshot": "fixture-offline", "sha256": self.digest}])
         self.assertEqual(receipt["normalized_sha256"], hashlib.sha256(self.output.read_bytes()).hexdigest())

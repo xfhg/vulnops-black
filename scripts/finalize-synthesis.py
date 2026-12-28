@@ -2,6 +2,7 @@
 """Close model-authored synthesis after strict schema validation."""
 from __future__ import annotations
 
+from cwe_catalog import prepare_finding
 from workflow_log import log_publication
 import argparse,json,os,sys
 from datetime import datetime,timezone
@@ -152,6 +153,7 @@ def finalize_document(scan:Path,context:dict,doc:dict,*,include_supplementary:bo
                 diagnostics.extend(claim_diagnostics(scan,target,repositories,original,owner=ref,item_id=row["id"],historical=True))
     retained=[]
     for finding in doc.get("findings",[]):
+        prepare_finding(finding, scan)
         verification=finding["verification"]
         if verification.get("actor")!="vulnops-synthesis" or verification.get("model")!=synthesis_selector(scan,context,finding):
             raise ValueError("synthesizer attribution differs from assigned route")

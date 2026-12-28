@@ -67,6 +67,10 @@ spawn only their declared workers with bounded concurrency.
     publishing again never revokes their verdicts or proves applicability to later source.
 15. Write canonical schema `2.0` output. Read supported old records by required
     structure, not exact harness identity; never rewrite completed bundles.
+16. Use `skill://vulnops-cwe-mapping` within Synthesis and independent source
+    review for optional CWE classification. Preserve eligible findings when a
+    label is unavailable. Never use labels to select live cases or establish
+    independent proof. Historical risk decisions cannot authorize new work.
 
 ## 3. Entry points
 

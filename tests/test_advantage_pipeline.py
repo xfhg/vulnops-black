@@ -995,6 +995,31 @@ class AdvantagePipelineTests(unittest.TestCase):
                 "finding_ids": [fid], "reason": "Requires independent review."}
                 for cid, fid in (("C-CHAIN", "F-001"), ("C-REJECT", "F-002"))], baseline_reconciliation=[])
 
+    def test_optional_cwe_cannot_block_a_native_review_or_override_a_chain_step(self):
+        from test_selective_cwe import proposal, rv
+        draft = self.synthesis_fixture()
+        first, second = draft["findings"]
+        steps = first["primitive_steps"]
+        first["cwe_relations"] = [proposal(role="step", pid=s["primitive_id"], evidence_refs=s["evidence_refs"])
+                                  for s in steps]
+        second["cwe_relations"] = ["malformed"]
+        synthesis = pipeline.admitted_synthesis(self.context, draft)
+        self.assertEqual(len(synthesis["findings"]), 2)
+        self.assertNotIn("cwe_relations", synthesis["findings"][1])
+        put(self.base / "synthesis/findings.json", synthesis)
+        assignments = pipeline.verification_assignments(self.context)
+        put(self.base / "final-verification/assignments.json", assignments)
+        finding, assignment = synthesis["findings"][0], assignments["assignments"][0]
+        result = authored_review(self.context, finding, assignment)
+        result["cwe_reviews"] = [dict(rv("step", s["primitive_id"], "confirmed", 639),
+                                      evidence_refs=["app.py:999999"]) for s in steps]
+        with patch.object(pipeline, "owned"):
+            self.publish("final-verification", result)
+        final = pipeline.verification_projection(self.context)
+        self.assertEqual(final["findings"][0]["id"], finding["id"])
+        self.assertEqual(final["findings"][0]["verdict"], "confirmed")
+        self.assertNotIn("cwe_relations", final["findings"][0])
+
     def test_candidate_selector_forms_preserve_synthesis_and_contributors(self):
         draft = self.synthesis_fixture()
         expected = pipeline.admitted_synthesis(self.context, draft)

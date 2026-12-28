@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Validate the canonical schema 2.0 phase contract used by VulnOps V5."""
 from __future__ import annotations
+from cwe_catalog import project_cwe
 import argparse, copy, hashlib, importlib.util, json, os, subprocess, sys
 from pathlib import Path
 from typing import Any
@@ -175,6 +176,7 @@ def validate_final_results(root:Path,scan:Path,target:Path,context:dict,final:di
                 finding["status"]="needs_environment"
                 finding["verification"]={**finding["verification"],"level":"environment_required"}
                 finding["closure_rationale"]=result["closure_reason"]
+            finding = project_cwe(finding, result, scan, context=context, candidate=candidate)
             finding.update(verdict="needs_environment" if finding["status"]=="needs_environment" else "confirmed",
                            model_diversity=finding_diversity(finding["contributors"],result["model"]),independent_verification_ref=ref)
             if assessment_ref(context):finding["assessment_context"]=assessment_ref(context)

@@ -152,8 +152,12 @@ effective finding can satisfy a condition; rejected, evidence-limited and
 environment-required results must not claim satisfaction. An achieved path
 does not erase uninvestigated routes or remaining obligations.
 
+Review optional CWE proposals against the effective finding using the mapping skill.
+Keep verdicts, proof and scope independent of classifications.
+
 ## Skills
 
+- `skill://vulnops-cwe-mapping`
 - `skill://vulnops-audit-core`
 - `skill://vulnops-exclusion-rules`
 - `skill://vulnops-severity-guidance`

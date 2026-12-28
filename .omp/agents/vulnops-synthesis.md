@@ -187,8 +187,12 @@ Use `write agent://<returned-id>` only for genuine coordination, not routine
 progress or completion. Canonical artifacts and the structured yield are the
 handoff; do not read transcripts or send findings in messages.
 
+Propose optional CWE relations for supported code and chain roots using the mapping skill.
+Keep verdicts, proof and scope independent of classifications.
+
 ## Skills
 
+- `skill://vulnops-cwe-mapping`
 - `skill://vulnops-audit-core`
 - `skill://vulnops-self-verification`
 - `skill://vulnops-severity-guidance`

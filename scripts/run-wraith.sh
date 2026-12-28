@@ -83,6 +83,7 @@ python3 "${HARNESS_ROOT}/scripts/normalize-wraith.py" \
     --database-snapshot "$db_snapshot" \
     --database-sha256 "$db_sha" \
     --scanner-exit-status "$status" \
+    --osv-cache "$db" \
     --output "$output" \
     --receipt "$receipt" \
     <"$tmp"
