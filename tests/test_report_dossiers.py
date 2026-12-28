@@ -111,6 +111,29 @@ class ReportDossiers(unittest.TestCase):
             env=self.env,
             capture_output=True, text=True)
 
+    def test_report_gate_preserves_reviewed_http_line_endings(self):
+        self.context.update(scan_base=str(self.scan), workflow="canonical-redteam-v2")
+        request = self.finding["technical_examples"][1]
+        request["content"] = request["content"].replace("\n", "\r\n")
+        rendered = self.render()
+        self.assertEqual(rendered.returncode, 0, rendered.stderr)
+        path = self.scan / "report/security-report.md"
+        published = path.read_bytes()
+        self.assertIn(request["content"].encode(), published)
+
+        def validate():
+            return subprocess.run(
+                [sys.executable, str(ROOT / "scripts/validate-phase-v2.py"), str(ROOT), str(self.scan), "report"],
+                env=self.env, capture_output=True, text=True,
+            )
+
+        valid = validate()
+        self.assertEqual(valid.returncode, 0, valid.stderr)
+        path.write_bytes(published.replace(b"\r\n", b"\n"))
+        changed = validate()
+        self.assertNotEqual(changed.returncode, 0)
+        self.assertIn("report Markdown differs from its canonical dossier projection", changed.stderr)
+
     def test_evidence_links_preserve_records_and_reject_unsafe_destinations(self):
         self.save("sast/a (review).json", {"id": "C-1"})
         link = renderer.evidence_link(self.scan, "sast/a (review).json#C-1", "Review [record]")

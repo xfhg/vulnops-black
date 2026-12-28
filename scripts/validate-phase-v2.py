@@ -394,7 +394,7 @@ def main()->int:
                 expected_counts[origin]=sum(row["origin"]==origin for row in confirmed)
             for key,value in expected_counts.items():
                 if summary.get(key)!=value:errors.append(f"report summary.{key} differs from accepted assessment projection")
-            if (scan/"report/security-report.md").read_text(encoding="utf-8")!=module.render_markdown(report,scan):
+            if (scan/"report/security-report.md").read_bytes()!=module.render_markdown(report,scan).encode("utf-8"):
                 errors.append("report Markdown differs from its canonical dossier projection")
             explanation_limits=[]
             quality,limited=module.evidence_accounting(scan,final,explanation_limits,context)
