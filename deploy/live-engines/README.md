@@ -219,7 +219,7 @@ run. An external gateway must support Chat Completions and function calls.
 
 ## Host preparation
 
-The administrator needs Docker, systemd, nftables, Bubblewrap, `nsenter`, `setpriv` and privileged host access. Install the [offline audit package](../../offline.md) separately from the live runtime cache. A preloaded host must have all seven upstream images, the prepared ARTEX controller, worker and proxy, the correct Compose executable and the verified Strix CLI archive. Preparing an offline image does not authenticate a user.
+The administrator needs Docker, systemd, nftables, Bubblewrap, `nsenter`, `setpriv` and privileged host access. Prepare and [verify the audit image](../../offline.md#verify-and-configure-an-installed-image) separately from the live runtime cache. A preloaded host must have all seven upstream images, the prepared ARTEX controller, worker and proxy, the correct Compose executable and the verified Strix CLI archive. Preparing an offline image does not authenticate a user.
 
 Connected installation prepares three local images.
 

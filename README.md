@@ -19,6 +19,8 @@ VulnOps audits application source, tests findings against authorized services an
 
 ## Checkout prerequisites
 
+If `offline-pack-manifest.json` is present, follow the [image verification and configuration guide](offline.md#verify-and-configure-an-installed-image) and skip the checkout steps below.
+
 Use macOS ARM64 or Linux AMD64 with Bash, Git, curl and Python 3.11+. On first install, copy `config.toml.example` to `config.toml`. Keep your existing configuration on updates.
 
 - **Tools and data.** `scripts/install-tools.sh` installs the pinned tools. Versions and checksums are in `config/offline-pack.<platform>.lock.json`. `scripts/fetch-osv-db.sh` provisions the local advisory database.
@@ -27,7 +29,7 @@ Use macOS ARM64 or Linux AMD64 with Bash, Git, curl and Python 3.11+. On first i
 <details>
 <summary>Advisory database maintenance</summary>
 
-The fetch verifies the local advisory databases against `config/osv-snapshot.lock.json`. To refresh all 12 ecosystems, use `scripts/fetch-osv-db.sh --refresh-lock <snapshot-id>`. Review and commit the updated lock before packaging. [Snapshot maintenance](offline.md#1-build-on-the-connected-host)
+The fetch verifies the local advisory databases against `config/osv-snapshot.lock.json`. To refresh all 12 ecosystems, use `scripts/fetch-osv-db.sh --refresh-lock <snapshot-id>`. Review and commit the updated lock. [Snapshot maintenance](offline.md#osv-snapshot-maintenance)
 
 </details>
 

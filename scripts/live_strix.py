@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import hashlib
 import ipaddress
-import json
 import os
 from pathlib import Path
 import pwd

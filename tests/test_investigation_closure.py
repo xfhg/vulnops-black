@@ -217,7 +217,7 @@ class InvestigationClosure(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory).resolve() / "current"
             base.mkdir()
-            prior = completed_prior(base.parent / "prior", "prior",
+            completed_prior(base.parent / "prior", "prior",
                                     findings=[{"id": "F-009", "verdict": "confirmed"}])
             context = {"attempt_id": "current"}
             rows = synthesis.reconcile_prior(context, base, {"findings": []})

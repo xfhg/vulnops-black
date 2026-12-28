@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Verify and configure an extracted VulnOps offline package without downloading.
+# Verify and configure a preinstalled VulnOps image without downloading.
 set -euo pipefail
 export PYTHONDONTWRITEBYTECODE=1
 
@@ -124,6 +124,10 @@ if ! HOME="$omp_smoke_home" PI_CODING_AGENT_DIR="${omp_smoke_home}/.omp" \
     die "OMP cannot start from the bundled native runtime without provisioning"
 fi
 rm -rf "$omp_smoke_home"
+
+# A first start must not add files to the sealed image or change its manifest.
+after_startup="$("$python_bin" "${HARNESS_ROOT}/scripts/offline_package.py" verify-manifest "$HARNESS_ROOT" "$manifest")"
+[ "$after_startup" = "$verification" ] || die "manifest changed during tool startup"
 
 log "verifying every locked OSV ecosystem database"
 "$python_bin" "${HARNESS_ROOT}/scripts/osv_snapshot.py" verify \

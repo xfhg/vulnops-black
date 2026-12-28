@@ -77,17 +77,8 @@ and populate the local OSV database. Then run:
 bash scripts/validate-config.sh
 ```
 
-For transferable installation, follow [offline.md](offline.md). Build on the
-matching supported platform from clean source, excluding prior generated outputs:
-
-```bash
-bash scripts/offline-pack.sh --platform linux_amd64
-```
-
-Packaging consumes locked assets and the verified OSV snapshot, checks native
-runtime/ecosystem completeness and relocation, then publishes the archive and
-chunk manifest. `--allow-dirty` is development-only; `--include-config` may expose
-credentials. Hashes establish integrity, not publisher authenticity.
+For a source checkout, use `scripts/install-tools.sh` with the platform tool lock
+and follow the [checkout prerequisites](README.md#checkout-prerequisites).
 
 Ordinary `scripts/fetch-osv-db.sh` synchronization never updates the OSV lock.
 When an operator intentionally prepares a new reviewed database snapshot, use
@@ -95,10 +86,11 @@ When an operator intentionally prepares a new reviewed database snapshot, use
 stage and validate every ecosystem before publishing databases and replacing the
 lock last.
 
-Use the offline guide for transfer, reconstruction, verification and configuration.
-`setup.sh verify` and `configure` never download; `login` may contact only the
-selected authentication service and cannot install dependencies. Packaging must
-preserve configured OMP, network and reproduction capabilities. Ordinary audits
+For installations with `offline-pack-manifest.json`, follow the
+[verification and configuration guide](offline.md#verify-and-configure-an-installed-image).
+`setup.sh verify` and `configure` never download dependencies. `login` may contact
+only the selected authentication service and cannot install dependencies.
+Preserve configured OMP, network and reproduction capabilities. Ordinary audits
 with the default settings run without Bubblewrap. Enforced egress, safe
 reproduction and post-audit live probes require working Linux Bubblewrap.
 
@@ -1425,7 +1417,7 @@ analysis and record the environment limitation.
 | `init-remediation.py`, `build-remediation-plan.py`, `update-remediation-state.py` | Linked post-audit identity, exact per-finding planning, lifecycle |
 | `prepare-remediation-work.py`, `publish-remediation-patch.py` | Disposable production edits and safe Git patch publication |
 | `finalize-remediation.py`, `validate-remediation.py`, `remediation-status.sh` | Exact dispositions, bundle integrity, read-only status |
-| `offline-pack.sh`, `offline_package.py`, `offline-build.sh`, `setup.sh` | Strict locks, deterministic relocatable archives, exact manifests/chunks, offline installation |
+| `install-tools.sh`, `offline_package.py`, `setup.sh` | Pinned tools, runtime assets, installation manifests and offline verification |
 | `osv_snapshot.py`, `fetch-osv-db.sh` | Complete checksum-pinned OSV snapshot synchronization, explicit staged lock refresh, and verification |
 | `agent-shell.sh`, `run-safe-reproduction.sh` | Stable profile-aware shell and reproduction entrypoints |
 | `agent-shell-isolator.sh`, `probe-agent-isolation.sh` | Optional source-tree Linux agent-egress containment and proof |

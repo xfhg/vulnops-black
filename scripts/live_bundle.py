@@ -8,7 +8,6 @@ import io
 import json
 import math
 from pathlib import Path
-import re
 import zipfile
 import live_cleanup
 from tempfile import TemporaryDirectory

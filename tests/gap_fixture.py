@@ -1,5 +1,4 @@
 """Synthetic source-only gap fixtures; no target execution, network or model calls."""
-from copy import deepcopy
 import json
 from pathlib import Path
 

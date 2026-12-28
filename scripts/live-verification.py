@@ -14,7 +14,7 @@ from uuid import uuid4
 
 from advantage_contract import inside, component
 from artifact_policy import DEFAULT_ARTIFACT_LIMIT, publication_content_error
-from dossier_contract import dossier_hash, validate_publication_schema
+from dossier_contract import dossier_hash
 from remediation_common import atomic_json
 from report_bundle import artifact_value, document, publication_identity, read_publication
 from live_intake import target_config, declared_endpoints, input_record, prepared_reply, report_case

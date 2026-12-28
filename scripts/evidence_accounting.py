@@ -4,7 +4,6 @@ from __future__ import annotations
 import copy
 import json
 import re
-from pathlib import Path
 from evidence_refs import EvidenceIssue, artifact_value, validate_evidence_refs
 from dossier_contract import dossier_evidence_groups, dossier_reference_fields
 

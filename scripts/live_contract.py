@@ -17,7 +17,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 from artifact_policy import DEFAULT_ARTIFACT_LIMIT, publication_content_error
 from dossier_contract import validate_publication_schema
-from remediation_common import atomic_json
+from remediation_common import atomic_json as atomic_json
 
 ROOT = Path(__file__).resolve().parents[1]
 PAIR = ("artex", "antifox")

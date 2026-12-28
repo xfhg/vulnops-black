@@ -126,7 +126,6 @@ class RecoveryTests(unittest.TestCase):
     def staged_synthesis(self, *, valid=False):
         import gap_dossier as gap
         from model_routing import audit_routing, load_routing
-        from run_lifecycle import claim_run, release_run
         from test_dossiers import sample_finding
         environment = patch.dict(os.environ, self.env)
         environment.start()

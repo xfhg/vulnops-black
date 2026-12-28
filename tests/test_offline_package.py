@@ -27,21 +27,18 @@ from scripts.dependency_contract import (
 from scripts.offline_package import (
     ContractError,
     TOOLS,
-    create_archive,
     create_manifest,
     host_platform,
     install_runtime_asset,
-    rebuild_chunks,
+    package_identity,
     safe_extract_tar,
     sha256_path,
-    validate_chunk_manifest,
     validate_package_config,
     validate_tool_lock,
     verify_manifest,
     verify_native_skill_references,
     verify_runtime_install,
     verify_grammars,
-    write_chunks,
 )
 from scripts.osv_snapshot import ECOSYSTEMS, SnapshotError, load_lock, refresh_lock, verify
 from scripts.model_routing import GROUP_AGENTS, resolve_routing
@@ -56,12 +53,7 @@ def write_json(path: Path, document: object) -> None:
 
 
 def exercise_relocated_gap_package(platform: str | None = None) -> dict:
-    """Synthetic package/readiness smoke; no binaries, downloads, models or scans.
-
-    Source selection uses the packer's Git inventory (including development
-    additions), and manifest/archive inclusion uses its existing recursive APIs.
-    Only deployable harness directories are read; live configuration is not used.
-    """
+    """Verify a relocated installation using Git sources and synthetic configuration."""
     case = unittest.TestCase()
     platform = platform or host_platform()
     validate_tool_lock(ROOT / f"config/offline-pack.{platform}.lock.json", platform)
@@ -94,7 +86,7 @@ def exercise_relocated_gap_package(platform: str | None = None) -> dict:
         for relative in sources:
             source = ROOT / relative
             if not source.is_file():
-                continue  # Same missing tracked-file behavior as copy_candidate.
+                continue
             destination = package / relative
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, destination, follow_symlinks=False)
@@ -124,10 +116,8 @@ def exercise_relocated_gap_package(platform: str | None = None) -> dict:
             source_date_epoch=1_700_000_000, created_at="2023-11-14T22:13:20Z",
             live_config=False,
         ))
-        archive = base / "synthetic.tar.gz"
-        create_archive(package, archive, 1_700_000_000)
         relocated = base / "relocated harness"
-        safe_extract_tar(archive, relocated)
+        shutil.copytree(package, relocated, symlinks=True)
         document = verify_manifest(relocated, relocated / manifest_name)
         case.assertLessEqual(gap_sources, {item["path"] for item in document["files"]})
         case.assertFalse((relocated / "reviewers").exists())
@@ -483,7 +473,7 @@ class OfflinePackageTests(unittest.TestCase):
             with self.assertRaisesRegex(ContractError, "grammar is missing"):
                 verify_grammars(lock, directory)
 
-    def test_manifest_is_relocatable_exact_and_archive_is_deterministic(self) -> None:
+    def test_manifest_is_relocatable_and_exact(self) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".harness") as temporary_name:
             base = Path(temporary_name)
             package = base / "package"
@@ -538,25 +528,23 @@ class OfflinePackageTests(unittest.TestCase):
             self.assertNotIn("config.toml", inventory)
             self.assertNotIn("target/input.txt", inventory)
 
-            first = base / "first.tar.gz"
-            second = base / "second.tar.gz"
-            create_archive(package, first, 1_700_000_000)
-            create_archive(package, second, 1_700_000_000)
-            self.assertEqual(sha256_path(first), sha256_path(second))
-            with tarfile.open(first, "r:gz") as archive:
-                members = archive.getmembers()
-            self.assertTrue(members)
-            self.assertTrue(all(member.uid == 0 and member.gid == 0 and member.mtime == 1_700_000_000 for member in members))
-            self.assertFalse(any(Path(member.name).name.startswith("._") for member in members))
-            self.assertFalse(any("__pycache__" in Path(member.name).parts for member in members))
-
             relocated = base / "relocated"
-            safe_extract_tar(first, relocated)
+            shutil.copytree(package, relocated, symlinks=True)
             verify_manifest(relocated, relocated / manifest.name)
-            self.check_local_live_config(relocated, relocated / manifest.name)
 
-            (relocated / "scripts/run.sh").write_text("tampered\n")
-            with self.assertRaises(ContractError):
+            identity = package_identity(relocated)
+            self.assertEqual(identity, package_identity(package))
+            self.assertEqual(identity["manifest_sha256"], sha256_path(manifest))
+            self.assertTrue(identity["release"])
+            self.check_local_live_config(relocated, relocated / manifest.name)
+            self.assertEqual(package_identity(relocated), identity)
+
+            installed_script = relocated / "scripts/run.sh"
+            installed_script.write_text("tampered\n")
+            with self.assertRaisesRegex(ContractError, "changed: scripts/run.sh"):
+                verify_manifest(relocated, relocated / manifest.name)
+            installed_script.unlink()
+            with self.assertRaisesRegex(ContractError, "missing: scripts/run.sh"):
                 verify_manifest(relocated, relocated / manifest.name)
 
     def check_local_live_config(self, root: Path, manifest: Path) -> None:
@@ -568,11 +556,15 @@ class OfflinePackageTests(unittest.TestCase):
         write_json(scope, {"application": "api", "targets": [{"host": "lab.invalid", "protocol": "tcp", "ports": [443]}]})
         write_json(target, {"endpoints": [{"service": "api", "url": "https://lab.invalid/v2"}]})
         verify_manifest(root, manifest)
-        repacked = root.parent / "repacked.tar.gz"
-        create_archive(root, repacked, 1_700_000_000)
-        with tarfile.open(repacked) as archive:
-            self.assertNotIn("context/target.json", archive.getnames())
-            self.assertNotIn("context/live-scope.json", archive.getnames())
+        for path in (target, scope):
+            with self.subTest(directory=path.name):
+                saved = path.read_bytes()
+                path.unlink()
+                path.mkdir()
+                with self.assertRaisesRegex(ContractError, "regular live configuration file"):
+                    verify_manifest(root, manifest)
+                path.rmdir()
+                path.write_bytes(saved)
 
         extra = context / "other.json"
         write_json(extra, {})
@@ -647,39 +639,6 @@ class OfflinePackageTests(unittest.TestCase):
             )
             self.assertEqual(unavailable.returncode, 1)
             self.assertEqual(unavailable.stdout.strip(), "unavailable")
-
-    def test_chunks_reject_tampering_and_stale_parts(self) -> None:
-        with tempfile.TemporaryDirectory(dir=ROOT / ".harness") as temporary_name:
-            base = Path(temporary_name)
-            archive = base / "package.tar.gz"
-            archive.write_bytes(bytes(range(256)) * 20)
-            chunks = base / "offline/linux_amd64"
-            write_chunks(archive, chunks, "linux_amd64", 1024)
-            manifest = chunks / "offline-pack-chunks.json"
-            validate_chunk_manifest(manifest, "linux_amd64")
-            rebuilt = rebuild_chunks(manifest, base / "rebuilt.tar.gz", False)
-            self.assertEqual(rebuilt.read_bytes(), archive.read_bytes())
-            first = next(chunks.glob("*.part-*"))
-            with self.assertRaises(ContractError):
-                rebuild_chunks(manifest, first, True)
-
-            original_manifest = json.loads(manifest.read_text())
-            changed_manifest = json.loads(manifest.read_text())
-            changed_manifest["chunk_size"] += 1
-            write_json(manifest, changed_manifest)
-            with self.assertRaises(ContractError):
-                validate_chunk_manifest(manifest, "linux_amd64")
-            write_json(manifest, original_manifest)
-
-            stale = chunks / "stale.tar.gz.part-zz"
-            stale.write_bytes(b"stale")
-            with self.assertRaises(ContractError):
-                rebuild_chunks(manifest, base / "stale-output.tar.gz", False)
-            stale.unlink()
-
-            first.write_bytes(b"x" + first.read_bytes()[1:])
-            with self.assertRaises(ContractError):
-                rebuild_chunks(manifest, base / "tampered.tar.gz", False)
 
     def test_safe_extraction_rejects_traversal(self) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".harness") as temporary_name:

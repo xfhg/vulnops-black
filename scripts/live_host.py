@@ -13,7 +13,6 @@ import re
 import secrets
 import shutil
 import subprocess
-import time
 from urllib.parse import urlsplit
 from urllib.request import urlopen
 
@@ -21,7 +20,7 @@ from live_gateway import audit_gateway
 from live_api import Artex, AntiFox, APIError, check_gateway
 import live_strix
 import live_cleanup
-from live_contract import ROOT, NEVER, atomic_json, checked_json, digest, locks, resolve, safe_text, validate_compiled
+from live_contract import ROOT, NEVER, digest, locks, resolve, safe_text, validate_compiled
 
 STATE = Path("/var/lib/vulnops-live")
 ENV_FILE = Path("/etc/vulnops-live/engines.env")

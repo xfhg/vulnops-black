@@ -8,13 +8,12 @@ import json
 import os
 from pathlib import Path
 import re
-import sys
 from urllib.parse import quote
 
 from advantage_contract import component, inside
 from live_coverage import coverage_ledger, coverage_summary
 from live_bundle import collect_docx, discovery_reviews, publication_directory, stage_sidecars
-from live_contract import ROOT, atomic_json, checked_json, checked_publication, digest, public_url, safe_text, url_allowed
+from live_contract import ROOT, atomic_json, checked_json, checked_publication, digest, public_url, url_allowed
 from live_intake import target_config, input_record, inventory, prepared_reply
 from live_replay import helper_bytes
 from report_bundle import publication_identity

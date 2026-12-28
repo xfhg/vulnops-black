@@ -181,7 +181,7 @@ class Lifecycle(unittest.TestCase):
     def test_recovery_never_pauses_or_imports_foreign_native_task(self):
         import live_cleanup
         engine = "artex"
-        guard = live_cleanup.begin(self.host, self.data, "engine", engine=engine)
+        live_cleanup.begin(self.host, self.data, "engine", engine=engine)
         receipt = supervisor.new_receipt(self.data, engine, self.host.pins, "fixture")
         receipt.update(task_id="7", status="running")
         supervisor.save_record(self.host.state / "runs" / self.data["run"] / engine, receipt, [])

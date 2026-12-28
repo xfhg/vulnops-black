@@ -61,7 +61,7 @@ def exercise_resume(base: Path) -> dict:
                  "--codegraph-mode", "disabled", "--network-mode", "policy_only", "--repositories-file", inventory_path]
     command("init-run.py", *arguments)
     original = json.loads(context_path.read_text())
-    manifest = json.loads((scan / "run-manifest.json").read_text())
+    json.loads((scan / "run-manifest.json").read_text())
     source_ref = "component-00/source.py:1-2"
     code = source / "component-00/source.py"
     code.write_text("def lookup(record_id):\n    return records[record_id]\n")
@@ -94,7 +94,7 @@ def exercise_resume(base: Path) -> dict:
             "--phase-manifest", scan / "gap-exploration/phase-manifest.json",
             "--task", "GapExploration", "--task-phase", "gap-exploration",
             "--artifact", "gap-exploration/results.json")
-    manifest = json.loads((scan / "run-manifest.json").read_text())
+    json.loads((scan / "run-manifest.json").read_text())
 
     def qualify(value):
         if isinstance(value, dict):

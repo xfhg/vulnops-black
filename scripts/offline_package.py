@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Deterministic offline-package locks, manifests, archives, and chunks."""
+"""Manage tool locks, runtime assets and installation manifests."""
 
 from __future__ import annotations
 
 import argparse
-import gzip
 import hashlib
 import json
 import os
@@ -34,7 +33,6 @@ except ModuleNotFoundError:  # Imported as scripts.offline_package in tests.
 
 TOOL_LOCK_SCHEMA = "vulnops.offline-tool-lock.v2"
 MANIFEST_SCHEMA = "vulnops.offline-pack-manifest.v5"
-CHUNK_SCHEMA = "vulnops.offline-pack-chunks.v2"
 TOOLS = ("wraith", "poltergeist", "omp", "osv-scanner", "codegraph")
 RUNTIME_ASSETS = ("omp-natives",)
 SHA256_RE = re.compile(r"^[a-f0-9]{64}$")
@@ -55,6 +53,8 @@ MUTABLE_PREFIXES = (
 IMMUTABLE_HARNESS_PREFIXES = (
     ".harness/osv-db/",
 )
+
+
 class ContractError(ValueError):
     """Raised for a bounded package contract failure."""
 
@@ -230,7 +230,7 @@ def safe_relative(path: Path, root: Path) -> str:
     pure = PurePosixPath(relative)
     if pure.is_absolute() or any(part in {"", ".", ".."} for part in pure.parts):
         raise ContractError(f"unsafe package path: {relative!r}")
-    # Check before the inventory and archive filters skip local settings.
+    # Check file types before the inventory skips local settings.
     if (relative == "context" or relative in LIVE_CONFIG_PATHS) and path.is_symlink():
         raise ContractError(f"live configuration cannot use a symlink: {relative}")
     if relative in LIVE_CONFIG_PATHS and not path.is_file():
@@ -452,64 +452,6 @@ def verify_manifest(root: Path, manifest_path: Path) -> dict[str, Any]:
     return document
 
 
-def normalized_tarinfo(path: Path, root: Path, epoch: int) -> tarfile.TarInfo:
-    relative = path.relative_to(root).as_posix()
-    info = tarfile.TarInfo(relative + ("/" if path.is_dir() else ""))
-    source = path.lstat()
-    info.mtime = epoch
-    info.uid = 0
-    info.gid = 0
-    info.uname = "root"
-    info.gname = "root"
-    info.mode = stat.S_IMODE(source.st_mode)
-    info.pax_headers = {}
-    if path.is_symlink():
-        info.type = tarfile.SYMTYPE
-        info.linkname = os.readlink(path)
-        info.size = 0
-    elif path.is_dir():
-        info.type = tarfile.DIRTYPE
-        info.size = 0
-    elif path.is_file():
-        info.type = tarfile.REGTYPE
-        info.size = source.st_size
-    else:
-        raise ContractError(f"unsupported archive entry: {relative}")
-    return info
-
-
-def create_archive(root: Path, output: Path, epoch: int) -> None:
-    root = root.resolve()
-    output.parent.mkdir(parents=True, exist_ok=True)
-    temporary = output.with_name(f".{output.name}.{os.getpid()}.tmp")
-    entries = sorted(
-        (
-            path
-            for path in root.rglob("*")
-            if (relative := safe_relative(path, root)) not in LIVE_CONFIG_PATHS
-            and not is_runtime_cache(relative)
-        ),
-        key=lambda item: item.relative_to(root).as_posix(),
-    )
-    for path in entries:
-        if path.name.startswith("._"):
-            raise ContractError(f"AppleDouble metadata is forbidden: {path.relative_to(root)}")
-    try:
-        with temporary.open("wb") as raw:
-            with gzip.GzipFile(filename="", mode="wb", fileobj=raw, compresslevel=9, mtime=epoch) as compressed:
-                with tarfile.open(fileobj=compressed, mode="w", format=tarfile.PAX_FORMAT) as archive:
-                    for path in entries:
-                        info = normalized_tarinfo(path, root, epoch)
-                        if path.is_file() and not path.is_symlink():
-                            with path.open("rb") as handle:
-                                archive.addfile(info, handle)
-                        else:
-                            archive.addfile(info)
-        temporary.replace(output)
-    finally:
-        temporary.unlink(missing_ok=True)
-
-
 def safe_extract_tar(archive_path: Path, destination: Path, strip_top_level: bool = False) -> None:
     if destination.is_symlink():
         raise ContractError(f"archive destination must not be a symlink: {destination}")
@@ -643,153 +585,6 @@ def install_grammars(lock_path: Path, destination: Path) -> None:
             verify_asset(output, item["installed_size"], item["installed_sha256"])
             output.replace(target)
     verify_grammars(lock, destination)
-
-
-def alpha_suffix(index: int) -> str:
-    alphabet = "abcdefghijklmnopqrstuvwxyz"
-    if index >= len(alphabet) ** 2:
-        raise ContractError("too many chunks for two-letter suffixes")
-    return alphabet[index // len(alphabet)] + alphabet[index % len(alphabet)]
-
-
-def write_chunks(archive: Path, output_dir: Path, platform: str, chunk_size: int) -> dict[str, Any]:
-    if platform not in PLATFORMS:
-        raise ContractError(f"unsupported platform: {platform}")
-    if chunk_size < 1:
-        raise ContractError("chunk size must be positive")
-    output_dir.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix=f".{output_dir.name}.publish.", dir=output_dir.parent) as staging_name:
-        staging = Path(staging_name)
-        chunks: list[dict[str, Any]] = []
-        with archive.open("rb") as source:
-            index = 0
-            while data := source.read(chunk_size):
-                name = f"{archive.name}.part-{alpha_suffix(index)}"
-                path = staging / name
-                path.write_bytes(data)
-                chunks.append({"index": index, "file": name, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()})
-                index += 1
-        document = {
-            "schema": CHUNK_SCHEMA,
-            "platform": platform,
-            "archive": {
-                "file": archive.name,
-                "size": archive.stat().st_size,
-                "sha256": sha256_path(archive),
-                "format": "tar.gz",
-            },
-            "chunk_size": chunk_size,
-            "chunks": chunks,
-        }
-        staging_manifest = staging / "offline-pack-chunks.json"
-        write_json(staging_manifest, document)
-        validate_chunk_manifest(staging_manifest, platform)
-
-        output_dir.mkdir(parents=True, exist_ok=True)
-        expected_names = {str(item["file"]) for item in chunks}
-        for name in sorted(expected_names):
-            (staging / name).replace(output_dir / name)
-        staging_manifest.replace(output_dir / "offline-pack-chunks.json")
-        for path in output_dir.glob("*.part-*"):
-            if path.is_file() and path.name not in expected_names:
-                path.unlink()
-        return document
-
-
-def validate_chunk_manifest(path: Path, expected_platform: str | None = None) -> dict[str, Any]:
-    document = load_object(path)
-    only_keys(document, {"schema", "platform", "archive", "chunk_size", "chunks"}, "chunk manifest")
-    if document["schema"] != CHUNK_SCHEMA:
-        raise ContractError(f"unsupported chunk manifest schema: {document['schema']!r}")
-    if document["platform"] not in PLATFORMS:
-        raise ContractError("chunk manifest platform is unsupported")
-    if expected_platform is not None and document["platform"] != expected_platform:
-        raise ContractError("chunk manifest platform does not match requested platform")
-    archive = document["archive"]
-    if not isinstance(archive, dict):
-        raise ContractError("chunk archive metadata must be an object")
-    only_keys(archive, {"file", "size", "sha256", "format"}, "chunk archive metadata")
-    name = str(archive["file"])
-    if "/" in name or name.startswith(".") or not name.endswith(".tar.gz"):
-        raise ContractError("chunk archive file name is unsafe")
-    if archive["format"] != "tar.gz" or not isinstance(archive["size"], int) or archive["size"] < 1:
-        raise ContractError("chunk archive metadata is invalid")
-    if not SHA256_RE.fullmatch(str(archive["sha256"])):
-        raise ContractError("chunk archive SHA-256 is invalid")
-    if not isinstance(document["chunk_size"], int) or document["chunk_size"] < 1:
-        raise ContractError("chunk size is invalid")
-    chunks = document["chunks"]
-    if not isinstance(chunks, list) or not chunks:
-        raise ContractError("chunk manifest must contain at least one chunk")
-    seen: set[str] = set()
-    for index, item in enumerate(chunks):
-        if not isinstance(item, dict):
-            raise ContractError(f"chunk {index} must be an object")
-        only_keys(item, {"index", "file", "size", "sha256"}, f"chunk {index}")
-        if item["index"] != index:
-            raise ContractError("chunks must use contiguous ordered indexes")
-        chunk_name = str(item["file"])
-        if "/" in chunk_name or chunk_name.startswith(".") or chunk_name in seen:
-            raise ContractError(f"unsafe or duplicate chunk name: {chunk_name!r}")
-        if chunk_name != f"{name}.part-{alpha_suffix(index)}":
-            raise ContractError(f"chunk {index} has a non-canonical name")
-        if not isinstance(item["size"], int) or item["size"] < 1 or not SHA256_RE.fullmatch(str(item["sha256"])):
-            raise ContractError(f"chunk {index} metadata is invalid")
-        if index < len(chunks) - 1 and item["size"] != document["chunk_size"]:
-            raise ContractError(f"chunk {index} does not match the declared chunk size")
-        if index == len(chunks) - 1 and item["size"] > document["chunk_size"]:
-            raise ContractError("final chunk exceeds the declared chunk size")
-        seen.add(chunk_name)
-    if sum(int(item["size"]) for item in chunks) != int(archive["size"]):
-        raise ContractError("chunk sizes do not equal archive size")
-    return document
-
-
-def rebuild_chunks(manifest_path: Path, output: Path | None, force: bool) -> Path:
-    document = validate_chunk_manifest(manifest_path)
-    directory = manifest_path.parent
-    expected_names = {str(item["file"]) for item in document["chunks"]}
-    actual_names = {item.name for item in directory.glob("*.part-*") if item.is_file()}
-    extra = sorted(actual_names - expected_names)
-    if extra:
-        raise ContractError("unexpected chunk file(s): " + ", ".join(extra[:20]))
-    archive_name = str(document["archive"]["file"])
-    destination = output or manifest_path.parent.parent.parent / archive_name
-    destination = destination.resolve()
-    protected = {manifest_path.resolve()} | {(directory / name).resolve() for name in expected_names}
-    if destination in protected:
-        raise ContractError("output must not overwrite the chunk manifest or an input chunk")
-    if destination.exists() and not force:
-        raise ContractError(f"output already exists: {destination}")
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    temporary = destination.with_name(f".{destination.name}.{os.getpid()}.tmp")
-    try:
-        with temporary.open("wb") as combined:
-            for item in document["chunks"]:
-                path = directory / str(item["file"])
-                if not path.is_file():
-                    raise ContractError(f"missing chunk: {path}")
-                verify_asset(path, int(item["size"]), str(item["sha256"]))
-                with path.open("rb") as source:
-                    shutil.copyfileobj(source, combined)
-        verify_asset(temporary, int(document["archive"]["size"]), str(document["archive"]["sha256"]))
-        temporary.replace(destination)
-    finally:
-        temporary.unlink(missing_ok=True)
-    return destination
-
-
-def scan_path_leaks(root: Path, forbidden: str) -> None:
-    needle = forbidden.encode()
-    hits: list[str] = []
-    for path in sorted(root.rglob("*")):
-        if not path.is_file() or path.is_symlink() or path.stat().st_size > 4 * 1024 * 1024:
-            continue
-        data = path.read_bytes()
-        if b"\0" not in data and needle in data:
-            hits.append(path.relative_to(root).as_posix())
-    if hits:
-        raise ContractError("absolute staging path leaked into packaged text: " + ", ".join(hits))
 
 
 def validate_package_config(config_path: Path) -> None:
@@ -1109,30 +904,6 @@ def parse_args() -> argparse.Namespace:
     verify.add_argument("root", type=Path)
     verify.add_argument("manifest", type=Path)
 
-    archive = sub.add_parser("create-archive")
-    archive.add_argument("root", type=Path)
-    archive.add_argument("output", type=Path)
-    archive.add_argument("--source-date-epoch", type=int, required=True)
-
-    chunks = sub.add_parser("write-chunks")
-    chunks.add_argument("archive", type=Path)
-    chunks.add_argument("output_dir", type=Path)
-    chunks.add_argument("--platform", required=True)
-    chunks.add_argument("--chunk-size", type=int, default=45 * 1024 * 1024)
-
-    validate_chunks = sub.add_parser("validate-chunks")
-    validate_chunks.add_argument("manifest", type=Path)
-    validate_chunks.add_argument("--platform")
-
-    rebuild = sub.add_parser("rebuild-chunks")
-    rebuild.add_argument("manifest", type=Path)
-    rebuild.add_argument("--output", type=Path)
-    rebuild.add_argument("--force", action="store_true")
-
-    leaks = sub.add_parser("scan-path-leaks")
-    leaks.add_argument("root", type=Path)
-    leaks.add_argument("forbidden")
-
     identity = sub.add_parser("identity")
     identity.add_argument("root", type=Path)
     return parser.parse_args()
@@ -1167,18 +938,6 @@ def main() -> int:
         elif args.command == "verify-manifest":
             document = verify_manifest(args.root, args.manifest)
             print(json.dumps({"status": "ok", "manifest_sha256": sha256_path(args.manifest), "files": len(document["files"])}))
-        elif args.command == "create-archive":
-            create_archive(args.root, args.output, args.source_date_epoch)
-            print(sha256_path(args.output))
-        elif args.command == "write-chunks":
-            document = write_chunks(args.archive, args.output_dir, args.platform, args.chunk_size)
-            print(json.dumps({"chunks": len(document["chunks"]), "manifest": str(args.output_dir / "offline-pack-chunks.json")}))
-        elif args.command == "validate-chunks":
-            validate_chunk_manifest(args.manifest, args.platform)
-        elif args.command == "rebuild-chunks":
-            print(rebuild_chunks(args.manifest, args.output, args.force))
-        elif args.command == "scan-path-leaks":
-            scan_path_leaks(args.root, args.forbidden)
         elif args.command == "identity":
             print(json.dumps(package_identity(args.root), sort_keys=True))
         return 0

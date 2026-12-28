@@ -173,6 +173,17 @@ for name in "${tools[@]}"; do
     fi
     if [ "$name" = "omp" ]; then
         install_omp_runtime
+        # Linux OMP extracts an asset beside the executable on first use.
+        # Include it in the image inventory without using the operator's state.
+        if [ "$platform" = "linux_amd64" ]; then
+            (
+                probe_home="$(mktemp -d)"
+                trap 'rm -rf "$probe_home"' EXIT
+                cd "$probe_home"
+                HOME="$probe_home" PI_CODING_AGENT_DIR="$probe_home/.omp" PI_NATIVES_DIR="$INSTALL_DIR" \
+                    "$INSTALL_DIR/omp" --no-extensions --help >/dev/null
+            )
+        fi
     fi
     printf '%s\n' "$version" >"$marker"
     rm -rf "$temporary"
