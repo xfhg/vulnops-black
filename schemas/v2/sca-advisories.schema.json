@@ -13,7 +13,8 @@
         "id": {"type": "string", "pattern": "^SCA-[a-f0-9]{16}$"}, "advisory_id": {"type": "string", "minLength": 1},
         "package": {"type": "string", "minLength": 1}, "version": {"type": "string"}, "ecosystem": {"type": "string"},
         "severity": {"enum": ["critical", "high", "medium", "low", "unknown"]}, "summary": {"type": "string", "maxLength": 1000},
-        "references": {"type": "array", "items": {"type": "string", "maxLength": 512}, "maxItems": 10}, "source_lockfile": {"type": "string", "minLength": 1}
+        "references": {"type": "array", "items": {"type": "string", "maxLength": 512}, "maxItems": 10}, "source_lockfile": {"type": "string", "minLength": 1},
+        "cwe_ids": {"type": "array", "items": {"type": "integer", "minimum": 1}, "uniqueItems": true}
       }
     }}
   }

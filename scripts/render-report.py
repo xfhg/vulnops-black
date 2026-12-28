@@ -2,6 +2,7 @@
 """Publish accepted assessment dossiers without repeating source review."""
 from __future__ import annotations
 
+from cwe_catalog import load_catalog
 from workflow_log import log_publication
 import argparse,html,json,os,re,sys
 from datetime import datetime,timezone
@@ -118,6 +119,26 @@ def execution_label(finding:dict)->str:
         return "source-established; not dynamically tested"
     return "step-specific source/contained evidence; no whole-attack execution inferred"
 
+def cwe_link(cwe_id:int)->str:
+    # ponytail: MITRE's stable definition URL is derived from the validated integer ID, never stored.
+    return f"[CWE-{int(cwe_id)}](https://cwe.mitre.org/data/definitions/{int(cwe_id)}.html)"
+
+def cwe_line(finding: dict, *, legacy: bool = False) -> str | None:
+    if not finding.get("cwe_relations"):
+        return None
+    catalog = load_catalog()
+    parts=[]
+    for r in finding.get("cwe_relations") or []:
+        if r["review"]=="no_precise_cwe" or r["cwe_id"] is None:text="no precise CWE"
+        else:
+            entry=catalog.get(r["cwe_id"]); text=cwe_link(r["cwe_id"])+(f" {markdown(entry['name'])}" if entry else "")
+            if r["review"]=="corrected" and r.get("corrected_from") is not None:text+=f" (corrected from {cwe_link(r['corrected_from'])})"
+            else:text+=f" ({r['review']})"
+        if r["source"]=="advisory":text+=" (per advisory)"
+        elif not legacy:text+=" (secret rule)" if r["source"]=="secret_table" else " (model review)"
+        parts.append((f"{markdown(r['primitive_id'])}: " if r["role"]=="step" and r.get("primitive_id") else "")+text)
+    return "**CWE:** "+"; ".join(parts) if parts else None
+
 def finding_lines(finding:dict,scan:Path,repositories:list[dict])->list[str]:
     references={}
     def cite(refs):
@@ -127,6 +148,7 @@ def finding_lines(finding:dict,scan:Path,repositories:list[dict])->list[str]:
            f"### {markdown(finding['id'])}: {markdown(finding['title'])}","",
            f"**{markdown(finding['severity'])}** | "
            f"**{markdown(finding['verdict'])}** | Confidence: {markdown(finding['confidence'])}","",
+           *([label,""] if (label:=cwe_line(finding)) else []),
            markdown(finding["attack_summary"]),"",
            "**Execution:** "+execution_label(finding)+".","",
            "#### Affected code and services",""]
@@ -801,7 +823,7 @@ def main()->int:
     report.update({"integrity":integrity,"assessment":assessment,"outcome_assessment":outcome,"investigation_accounting":accounting,"evidence_quality":sanitized(quality),"prior_run_reconciliation":sanitized(prior[:200])})
     report.update(projection)
     report.update({"model_routing":routing,"verifier_model":verifier,**aggregate})
-    from report_bundle import publication_metadata
+    from report_bundle import check_cwe_publication, enriched, publication_metadata
     report["publication"]=publication_metadata({**context,"repository":report["repository"]},execution_kind="audit")
     report["publication"]["repositories"]=repositories
     report["publication"]["model_routing"]=routing or {}
@@ -809,6 +831,8 @@ def main()->int:
     checked(report,size_limit=None)
     validate_publication_schema(report,"report.schema.json")
     markdown_text=checked(render_markdown(report,a.scan_base),size_limit=None)
+    if enriched(report):
+        check_cwe_publication(a.scan_base, context["run_id"], final, markdown_text, advantage=False)
     import hashlib
     report["publication"]["markdown_sha256"]=hashlib.sha256(markdown_text.encode("utf-8")).hexdigest()
     validate_publication_schema(report,"report.schema.json")

@@ -275,6 +275,7 @@ def _finding_lines(entry, report, nav, renderer, *, confirmed=True):
     classification = "Material assessment correction" if link["classification"] == "baseline_correction" else link["classification"].replace("_", " ")
     lines = [f'<a id="{anchor}"></a>', f"### {md(finding['title'])}", "",
              f"**{md(finding['severity'])} — {md(classification)}{' (unconfirmed; proposed severity)' if not confirmed else ''}** · {md(report['run_id'])}: {md(finding['id'])}", "",
+             *([label, ""] if confirmed and (label := renderer.cwe_line(finding)) else []),
              md(finding["attack_summary"]), "", "**Evidence:** " + renderer.execution_label(finding) + ".", "",
              "**Source view:** " + md(link["source_view"]) +
              (" (proposed patch view, not unchanged deployed source)." if link["source_view"] == "derived" else "."), ""]

@@ -289,10 +289,15 @@ def catalog_records(scan: Path, execution_id: str, files: list[dict], *,
 
 
 def build_catalog(context: dict, scan: Path) -> dict:
-    from report_bundle import read_publication
+    from report_bundle import enriched, read_publication
     report = _historical_value(scan, "report/security-report.json")
-    run = (read_publication(scan, expected_kind="audit") if isinstance(report, dict) and report.get("publication")
-           else load(scan / "run-manifest.json"))
+    if isinstance(report, dict) and report.get("publication"):
+        run = read_publication(scan, expected_kind="audit")
+    else:
+        final = _historical_value(scan, "final-verification/findings.json")
+        if any(isinstance(doc, dict) and enriched(doc) for doc in (report, final)):
+            raise ValueError("enriched baseline requires its publication evidence")
+        run = load(scan / "run-manifest.json")
     validate_source_audit(scan, run)
     if context.get("source_run_id", run["run_id"]) != run["run_id"]:
         raise ValueError("baseline source belongs to another execution")

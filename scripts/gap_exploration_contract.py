@@ -896,8 +896,11 @@ def load_accepted(base, *, context=None):
             validate_phase(base, active)
             return read(active, PHASE + "/results.json")
     if core.inside(base, "report/security-report.json").is_file():
-        from report_bundle import read_publication
-        bundle = read_publication(Path(base))
+        from report_bundle import publication_identity, read_publication
+        # The retained reader is already checking this publication and its receipt.
+        # Inspect the gap binding without recursively reopening the same evidence.
+        bundle = (publication_identity(Path(base), expected_kind="advantage")
+                  if context and context.get("_retained_publication") else read_publication(Path(base)))
         binding = bundle.get("gap_exploration")
         if binding:
             if binding["ref"] != PHASE + "/results.json" or core.sha256_file(core.inside(base, binding["ref"])) != binding["sha256"]:

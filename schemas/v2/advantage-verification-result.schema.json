@@ -25,6 +25,7 @@
     "fresh_context"
   ],
   "properties": {
+    "cwe_reviews": {"$ref": "synthesis-findings.schema.json#/$defs/cweReviews"},
     "evidence_quality": {"$ref": "evidence-accounting.schema.json#/$defs/quality"},
     "non_promoted": {"type": "array", "maxItems": 2048, "items": {"$ref": "evidence-accounting.schema.json#/$defs/nonPromoted"}},
     "optional_support_reviews": {"type": "array", "maxItems": 128, "items": {"$ref": "evidence-accounting.schema.json#/$defs/optionalReview"}},

@@ -2408,6 +2408,7 @@
             "$ref": "evidence-accounting.schema.json#/$defs/optionalSupport"
           }
         },
+        "cwe_relations": {"$ref": "synthesis-findings.schema.json#/$defs/cweRelations"},
         "primitive_steps": {
           "type": "array",
           "items": {

@@ -5,6 +5,7 @@ No target reads, model dispatch, lifecycle acceptance or assessment restamping.
 """
 from __future__ import annotations
 
+from cwe_catalog import project_cwe
 import copy
 import hashlib
 import json
@@ -187,6 +188,7 @@ class RetainedEvidence:
                     raise ValueError("accepted review was omitted from final authority: " + fid)
                 continue
             effective = review["corrected_finding"] if review["status"] == "corrected" else candidates[fid]
+            effective = project_cwe(effective, review, baseline, candidate=candidates[fid], required="cwe_relations" in accepted[fid])
             expected = {**effective, "verdict": "confirmed", "model_diversity": review["model_diversity"],
                         "independent_verification_ref": expected_ref}
             expected.pop("assessment_context", None)
