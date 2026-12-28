@@ -462,8 +462,8 @@ using test count, authored fixtures or binary presence as assurance claims.
 
 Useful entrypoints include [investigation acceptance tests](tests/test_investigation_acceptance.py),
 [workflow scenarios](tests/test_redteam_workflow.py), [native lifecycle probes](scripts/probe-omp-lifecycle.py)
-and [toolchain probes](scripts/probe-toolchain.sh). Offline installation and live
-provider readiness are distinct; preparation is documented in [offline.md](offline.md).
+and [toolchain probes](scripts/probe-toolchain.sh). [Image verification](offline.md#verify-and-configure-an-installed-image)
+checks the installed inventory. Live provider readiness requires a separate check.
 
 ## Implementation map
 
