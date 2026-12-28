@@ -22,21 +22,13 @@ jobs:
       - run: pip install pytest==9.0.3 ruff==0.17.6 pyrefly==1.5.1
       - name: Lint and type-check
         run: bash scripts/lint.sh
+      - name: Install locked scanner binaries for the normalization tests
+        run: bash scripts/install-tools.sh wraith poltergeist
       - name: Tests
         run: |
-          mkdir -p scans                      # tests create fixtures beneath ROOT/scans
+          mkdir -p scans .harness
           cp config.toml.example config.toml  # this throwaway checkout only
-          # Deselected:
-          #  - test_greenfield_v2 scanner tests need the bundled Wraith/Poltergeist binaries (bins/).
-          #  - test_advantage_session_guard: 3 tests already fail on main (guard/test mismatch,
-          #    "unexpected unwrapped operation"); re-enable once fixed.
-          python -m pytest -q tests/ \
-            --deselect tests/test_greenfield_v2.py::ScannerContractTests::test_poltergeist_prelude_and_match_fields_never_survive \
-            --deselect tests/test_greenfield_v2.py::ScannerContractTests::test_tool_collection_deduplication_is_ok_coverage \
-            --deselect tests/test_greenfield_v2.py::ScannerContractTests::test_wraith_real_envelope_is_normalized_and_counts_are_checked \
-            --deselect tests/test_advantage_session_guard.py::AdvantageSessionGuardTests::test_native_leaf_packets_block_before_queue_or_attempt \
-            --deselect tests/test_advantage_session_guard.py::AdvantageSessionGuardTests::test_native_render_preserves_failed_validation_and_saved_report \
-            --deselect tests/test_advantage_session_guard.py::AdvantageSessionGuardTests::test_native_render_validates_accepts_and_closes_before_stop
+          python -m pytest -q -rs tests/
 
   stake:
     runs-on: ubuntu-24.04
