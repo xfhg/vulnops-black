@@ -44,6 +44,14 @@ replay. The sandbox exposes system tools, the prepared input and this workspace.
 It cannot read the audit login. Leave cases unresolved if required test access
 is missing. Never put credentials in helpers or published observations.
 
+For discovery, arrange trusted target instrumentation before testing.
+The recorder must measure a fresh session and a separate control, and bind
+the event and effect to the exact discovery ID and native observations.
+For guided work bind the expected scenario instead. Check the returned
+witness before claiming a finding. If it is absent or does not match, keep
+the observation unresolved and the guided scenario blocked. A printed
+assertion cannot establish an effect.
+
 When an effect depends on a rendered session, use a fresh, disposable browser
 inside the scoped replay sandbox. Derive the test from the claim and evidence.
 Use separate controlled users where needed. Compare the normal action against

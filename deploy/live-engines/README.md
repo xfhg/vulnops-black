@@ -64,7 +64,7 @@ rules. An explicit `--scope` takes precedence over a configured legacy path
 or existing `context/live-scope.json`. Legacy permissions replace the derived
 allowlist. Exclusions from the target file still apply. A missing explicit
 scope fails closed. Direct verification also enforces exclusions and configured
-scopes. Unscoped direct verification retains host access. If the file identifies
+scopes. Unscoped direct verification retains the host network. Its shell and replay use an isolated filesystem and a fresh environment. Only system tools, network configuration, the read-only prepared input and this run’s writable probe workspace are available. If the file identifies
 an application, it must match the audit.
 
 ARTEX also asks to pin each destination for its task. VulnOps can confirm
@@ -284,7 +284,7 @@ can start without a completed source audit. Native storage lives below
 `/var/lib/vulnops-live`. ARTEX listens only on `127.0.0.1:8787`; AntiFox listens
 only on `127.0.0.1:8797`. The databases, recording proxies and ARTEX runner have
 no published ports. The supervisor closes target egress before starting a stack,
-pauses stored tasks, removes stale workers, configures the selected scope, and
+rejects unreconciled running tasks, removes stale workers, sets the scope, and
 then creates or resumes its recorded task. A cleanup failure stops the sequence.
 
 The installed firewall unit runs before Docker. The recovery timer checks for
@@ -305,6 +305,111 @@ The audit operator owns the published files. Only the supervisor can read
 AntiFox's original DOCX in private engine storage. A subsequent source audit snapshots these
 leads before ThreatModel. It must review current source and bind a lead to a
 source-backed hunt question before giving it source-finding authority.
+
+## Containment and recovery
+
+The controller checks each address against a complete hostname or CIDR rule,
+transport and port. A DNS alias that shares a named target's address needs
+its own permission or an applicable CIDR. Any forbidden answer blocks the
+request. Packet filtering sees addresses and ports. It cannot distinguish
+arbitrary HTTP hostnames on one address. Review the proxy separately.
+
+Only installation provisions the external Docker bridge. The controller checks
+the network ID, owner label, bridge driver, `vnlive0`, disabled inter-container
+communication and actual attachments. Stop if inspection fails. Investigate
+the network owner before repair. Never rename or remove an unknown network.
+
+Deploy the matching scripts and `vulnops-live-recover.service` together.
+Check the loaded unit with `systemctl cat vulnops-live-recover.service` and
+verify that `vulnops-live-recover.timer` is active. The watchdog must run
+even without Docker or the credentials file. Older units skip this check.
+Keep the previous installation available until qualification completes.
+
+`current-run.json` identifies the supervisor. Private
+`/var/lib/vulnops-live/cleanup-pending.json` identifies unfinished work.
+Never delete either file to unblock a launch. The timer closes egress first,
+keeps the Strix UID restricted during recovery and retries owned cleanup.
+For a persistent failure, inspect the unit journal, confirm the recorded
+operation and repair the missing dependency. Verify the deny rules, absence
+of owned tasks and removal of the pending record. Preserve receipts and
+volumes. Keep the host isolated if closure is uncertain. Restore the previous
+installation only after cleanup, with working recovery support in place.
+
+Run `tests/live_recovery_namespace.py` only on an idle, disposable Linux
+test installation as root with `VULNOPS_LIVE_HOST_TEST=1`. The test uses
+private mount, PID and network namespaces and a separate Docker daemon.
+It exercises the proposed watchdog command. Check the installed unit separately.
+
+## Independent replay evidence
+
+New verifications use investigation version 2 under schema 2.0, including
+verifications of older audits. The preparation record binds the input.
+The first assignment freezes the source-backed plan and deployment.
+Existing earlier runs keep their original interpretation and carry a legacy
+notice when completed. Completed publications stay unchanged.
+
+Arrange independent target or test instrumentation before a decisive replay.
+The harness supplies a fresh `VULNOPS_REPLAY_ID` for correlation. It is a
+label, never proof of identity. The recorder must observe the actual actor,
+affected authority, event, starting population, ordered changes, control and
+effect. For login, correlate the observed sign-in with an authenticated
+identity response in the same session. Use a separate control session and a
+rendered marker for browser evidence. Never accept role or result fields from
+a request header or helper as the measurement.
+
+Before the helper exits, the recorder must atomically write one private
+`<replay-id>.json` in `<state>/runs/<parent-run>/witness/`. Scoped work
+uses root-owned `/var/lib/vulnops-live`. Unscoped direct work uses
+`work/live-verification/<parent-run>/authority` under the trusted operator.
+Use mode 0600, no links and no credentials, session tokens or personal data.
+Keep the recorder outside the probe workspace. Direct mode trusts the local
+operator. It does not isolate a malicious workstation owner.
+
+Follow the [witness schema](../../schemas/v2/live-engine.schema.json) and
+[working example](../../tests/test_live_direct.py). Use `run`, `assignment`,
+`replay` and `cases` from the active assignment. Record the event `url`,
+`session`, `control_session`, `actor`, `authority`, `event` and `state`.
+`identity` contains the verified `session`, `authority` and response `url`.
+Each entry in `measurements` contains `case`, `requirement` and observed
+`value`. Record `method`, `control`, `observed`, `state_changes` and the
+applicable `impact`, `browser_marker` and `effective_control`.
+For additional effects, include SHA-256 digests of the canonicalized
+observations in `related`. The controller rechecks the original record
+at publication. Missing or inconsistent evidence leaves the claim unresolved.
+
+The recorder must attest to a newly established session with `fresh_session: true`.
+Check the active replay ID before accepting a request. Never construct a path
+from an unchecked header. Issue identities from trusted application state.
+
+For discovery, set `assignment` to the run ID. Record the observed
+`outcome` as `reproduced` or `contradicted`. For a finding to cover a
+blind scenario, include its exact `id` and `expected` in `scenario`. For a blind decision set
+`cases` to the single discovery ID and `observation_ids` to the native
+observations that the control actually measured. Match `actor` to
+`attacker_access`, `event` to `attack_path` and `observed` to the finding
+observation. Measure `boundary` and `impact` against the crossed boundary
+and impact of that finding. The impact category and chain must match the
+assessment. For guided work use the scenario ID and the single requirement
+`expected`. Use the same session, method, control and measured observation
+in the guided or browser replay. The browser marker must agree. Contradictions
+require an effective control. Leave missing evidence unresolved or blocked.
+
+The recorder is deployment-specific. The harness includes a test recorder
+only. Before accepting a frozen batch, have a reviewer independent of the
+helper compare each source, chosen path, observations and controls. Record
+the reviewer, references, decision and reason separately. Withhold credit for
+disputed results.
+
+### Recovery after interrupted work
+
+The watchdog checks the kernel lock before it changes the firewall. With a
+free lock it denies access before reading configuration, credentials or a lease.
+A damaged lease with a valid independent cleanup record is preserved under
+`damaged-lease-<sha256>`. The timer retries the operation without starting
+a new job. If no independent owner can be established, leave the firewall
+closed and preserve the state for administrator reconciliation. Restore a
+missing prepared input before attempting to close its interrupted receipt.
+Never adopt a task by numeric ID alone.
 
 ## Reading the evidence
 

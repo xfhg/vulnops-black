@@ -88,7 +88,7 @@ def check_session_evidence(replay, method, demonstrated):
 
 def coverage_ledger(data, results, bundle, state=None):
     """Called after discovery_reviews. Only supervisor-held receipts can prove a result."""
-    from live_bundle import check_replays
+    from live_bundle import check_replays, discovery_event
     rows = _inventory(data)
     snapshot = _snapshot(data, results, rows)
     checkpoint = _checkpoint(data, state) if state is not None else None
@@ -132,10 +132,16 @@ def coverage_ledger(data, results, bundle, state=None):
             if (not finding or finding["outcome"] != DECISIONS[status]
                     or rid not in finding["replays"] or row["url"] not in finding["response_urls"]):
                 raise ValueError("scenario differs from its blind finding")
+            event = replay["witness"]
+            if (event["cases"] != [row["finding"]] or event["method"] != row["method"]
+                    or event.get("outcome") != DECISIONS[status] or event["url"] != row["url"]
+                    or event.get("scenario") != {"id": row["id"], "expected": row["expected"]}):
+                raise ValueError("scenario differs from its measured finding")
             row["pass"] = "blind"
         else:
             if not frozen:
                 raise ValueError("guided checks require a frozen blind pass")
+            discovery_event(data, row, replay, guided=True)
             row["pass"] = "guided"
         if row["pass"] == "guided" or row["method"] == "browser":
             _session_evidence(row, replay)

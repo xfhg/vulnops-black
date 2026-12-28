@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -11,11 +12,12 @@ import platform
 import signal
 import sys
 import time
+import live_cleanup
 
 from live_contract import ENGINES, ROOT, atomic_json, checked_json, config, safe_text, selected_engines
 from live_host import STATE, GATEWAY_KEYS, Host, close_firewall, command, gateway, initialize_env, prepare_artex
 from live_assignments import bind, stopped as stopped_run, stop as mark_stopped
-from live_supervisor import cancel_run, execute, now, owner_alive, ownership, owns_run, prepared, recover_orphans
+from live_supervisor import LOCK, OwnerBusy, host_lock, cancel_run, execute, now, owner_alive, ownership, owns_run, prepared, recover_orphans
 
 
 def load_program(name):
@@ -62,6 +64,65 @@ def doctor(host):
             "running": {name: host.is_running(name) for name in ENGINES}}
 
 
+def recover(watchdog, *, cancelling=None):
+    lease = STATE / "current-run.json"
+    pending = STATE / live_cleanup.PENDING
+
+    def idle():
+        return not any(os.path.lexists(p) for p in (lease, pending, STATE / "strix-active.json"))
+
+    if watchdog and idle():
+        return 0
+    try:
+        with host_lock(STATE, LOCK):
+            if watchdog and idle():
+                return 0
+            # Revoke first. Neither user configuration nor Docker nor JSON parsing
+            # may prevent denial once the lock has proved there is no active owner.
+            close_firewall()
+            old = None
+            if os.path.lexists(lease):
+                try:
+                    old = checked_json(lease)
+                    if (not isinstance(old, dict) or not isinstance(old.get("run"), str) or not old["run"]
+                            or type(old.get("pid")) is not int or old["pid"] <= 1
+                            or not isinstance(old.get("start_ticks"), str) or not old["start_ticks"].isdecimal()):
+                        raise ValueError("invalid run lease")
+                except (ValueError, RecursionError):
+                    if lease.is_symlink() or not lease.is_file() or not live_cleanup.pending(STATE):
+                        raise RuntimeError("unreadable lease without independent cleanup ownership") from None
+                    # Keep the original in place until the independent record has been reconciled.
+                    with lease.open("rb") as stream:
+                        key = hashlib.file_digest(stream, "sha256").hexdigest()
+                    archive = STATE / ("damaged-lease-" + key)
+                    if not archive.exists():
+                        os.link(lease, archive)
+                        live_cleanup.sync_directory(STATE)
+                    old = None
+            record = live_cleanup.pending(STATE)
+            if cancelling and any(r and r.get("run") != cancelling for r in (old, record)):
+                raise RuntimeError("another live run owns recovery")
+            if not old and not record and (STATE / "strix-active.json").exists():
+                raise RuntimeError("unowned Strix state requires reconciliation")
+            if old or record:
+                recover_orphans(Host(), old)
+            if os.path.lexists(lease):
+                lease.unlink()
+                live_cleanup.sync_directory(STATE)
+    except OwnerBusy:
+        if not watchdog:
+            raise
+        # A routine timer tick never changes the firewall of a live lock holder.
+        try:
+            current = checked_json(lease)
+        except (ValueError, OSError, RecursionError):
+            return 0
+        if owner_alive(current) and current.get("deadline") and current["deadline"] < time.time():
+            cancel_run(current["run"], STATE)
+        return 0
+    return 0 if watchdog or cancelling else print_result({"status": "recovered"})
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
@@ -97,13 +158,25 @@ def main(argv=None):
         if args.action == "firewall-closed":
             close_firewall()
             return 0
-        if args.action == "install":
-            initialize_env()
-        host = Host()
+        if args.action == "recover":
+            return recover(args.watchdog)
+        if args.action == "cancel":
+            try:
+                signalled = cancel_run(args.run, STATE)
+            except (OSError, ValueError, RecursionError):
+                # A corrupt lease cannot authenticate a PID. Revoke if the lock is free.
+                recover(False, cancelling=args.run)
+                raise
+            recover(False, cancelling=args.run)
+            return print_result({"run": args.run, "cancelled": signalled, "cleanup": "complete"})
         if args.action == "install":
             with ownership(maintenance("install"), lease_seconds=18000):
+                initialize_env()
+                host = Host()
                 result = host.install(lambda value: print("[live-engines] " + value, file=sys.stderr, flush=True), offline=args.offline)
-        elif args.action == "doctor":
+            return print_result(result)
+        host = Host()
+        if args.action == "doctor":
             result = doctor(host)
         elif args.action == "gateway-check":
             with ownership(maintenance("gateway-check"), lease_seconds=180), host.model_access():
@@ -112,38 +185,22 @@ def main(argv=None):
             result = []
             with ownership(maintenance("bootstrap"), recover=lambda old: recover_orphans(host, old), lease_seconds=1200):
                 for engine in selected_engines(args.engine):
+                    if stopped:
+                        raise InterruptedError("bootstrap cancelled")
+                    host.verify_network()
+                    guard = live_cleanup.begin(host, maintenance("bootstrap"), "bootstrap", engine=engine)
                     client = None
                     try:
                         host.disk_check()
-                        client = host.start(engine)
+                        if stopped:
+                            raise InterruptedError("bootstrap cancelled")
+                        client = host.start(engine, cancelled=stopped_by_signal, guard=guard)
                         row = {"engine": engine, "checked_at": now(), "version": client.health().get("version"),
                                "revision": host.pins[engine]["revision"], "authenticated": True, "stored_task_count": len(client.tasks())}
                         result.append(row)
                     finally:
-                        host.cleanup(engine, client)
+                        live_cleanup.finish_engine(host, guard, client)
                 atomic_json(host.state / "bootstrap-receipt.json", result)
-        elif args.action == "recover":
-            previous = checked_json(STATE / "current-run.json") if (STATE / "current-run.json").is_file() else None
-            if args.watchdog and not previous:
-                return 0
-            if previous and owner_alive(previous):
-                if previous.get("deadline") == 0 or previous.get("deadline", 0) >= time.time():
-                    return 0 if args.watchdog else print_result({"status": "owned", "run": previous["run"]})
-                cancel_run(previous["run"])
-            try:
-                with ownership(maintenance("recovery"), recover=lambda old: recover_orphans(host, old or previous), lease_seconds=180):
-                    result = {"status": "recovered"}
-            except RuntimeError as exc:
-                if args.watchdog and "live engine is busy" in str(exc):
-                    return 0
-                raise
-            if args.watchdog:
-                return 0
-        elif args.action == "cancel":
-            previous = checked_json(STATE / "current-run.json") if (STATE / "current-run.json").is_file() else None
-            signalled = cancel_run(args.run)
-            with ownership(maintenance("cancel"), recover=lambda old: recover_orphans(host, old or previous), lease_seconds=180):
-                result = {"run": args.run, "cancelled": signalled, "cleanup": "complete"}
         else:
             data = prepared(args.input)
             def cancelled():

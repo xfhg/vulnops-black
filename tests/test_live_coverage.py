@@ -38,14 +38,39 @@ class Coverage(unittest.TestCase):
             atomic_json(self.work / "coverage.json", rows)
         return coverage_ledger(self.data, results or [], load_records(self.data, self.host.state), self.host.state)
 
-    def run_probe(self, row, outcome="reproduced", **extra):
+    def record(self, name, proof, key, *, guided=False, scenario=None, measured=None):
+        def runner(data, host, argv, **kwargs):
+            rid = data["_replay_id"]
+            url, = proof["response_urls"]
+            evidence = json.loads(proof["observation"]) if guided else {}
+            event = dict(run=data["run"], assignment=data["run"], replay=rid, cases=[key], url=url,
+                         session="visit", control_session="owner", fresh_session=True,
+                         identity=dict(session="visit", authority="peer", url=url),
+                         actor="client", authority="peer", event="requests order", state="private order",
+                         measurements=[dict(case=key, requirement="expected", value="peer read")],
+                         method=evidence.get("method", "http"), control="owner read",
+                         observed="peer comparison", state_changes=[])
+            event["outcome"] = measured or proof["outcome"]
+            if scenario:
+                event["scenario"] = {"id": scenario, "expected": "peer read"}
+            if "browser_marker" in evidence:
+                event.update(browser_marker=evidence["browser_marker"])
+            if event["outcome"] == "contradicted":
+                event.update(effective_control=True)
+            path = host.state / "runs" / data["run"] / "witness" / (rid + ".json")
+            atomic_json(path, event)
+            path.chmod(0o600)
+            return 0, json.dumps(proof).encode()
+        return replay(self.data, self.host, name, runner=runner)["id"]
+
+    def run_probe(self, row, outcome="reproduced", *, measured=None, **extra):
         name = "helpers/guided/" + row["id"] + ".py"
         (self.work / name).write_text("# offline fixture\n")
         begin_guided(self.data, self.host.state, name)
         evidence = {"method": row["method"], "fresh_session": True, "control": "owner read",
-                    "observed": "peer comparison", **extra}
+                    "observed": "peer comparison", "session": "visit", **extra}
         result = {"outcome": outcome, "response_urls": [self.url], "observation": json.dumps(evidence)}
-        return replay(self.data, self.host, name, runner=lambda *_a, **_kw: (0, json.dumps(result).encode()))["id"]
+        return self.record(name, result, row["id"], guided=True, measured=measured)
 
     def test_incomplete_and_all_nondecisive_statuses(self):
         self.assertIn("incomplete", coverage_summary(self.ledger()))
@@ -80,6 +105,12 @@ class Coverage(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "executed bytes"):
             self.ledger(rows)
 
+    def test_guided_denial_cannot_be_promoted_by_a_helper(self):
+        self.ledger([self.row])
+        rid = self.run_probe(self.row, "reproduced", measured="contradicted")
+        with self.assertRaisesRegex(ValueError, "independent"):
+            self.ledger([dict(self.row, replay=rid, status="demonstrated")])
+
     def test_browser_and_session_evidence(self):
         row = dict(self.row, method="browser")
         self.ledger([row])
@@ -92,12 +123,12 @@ class Coverage(unittest.TestCase):
         helper = "helpers/blind.py"
         (self.work / helper).write_text("# original blind helper\n")
         proof = {"outcome": "reproduced", "response_urls": [self.url], "observation": "peer read"}
-        rid = replay(self.data, self.host, helper, runner=lambda *_a, **_kw: (0, json.dumps(proof).encode()))["id"]
+        rid = self.record(helper, proof, "LF-1", scenario=self.row["id"])
         finding = dict(proof, id="LF-1", scripts=[helper], replays=[rid])
         row = dict(self.row, status="demonstrated", finding="LF-1", replay=rid)
         ledger = self.ledger([row], [finding])
         self.assertEqual(ledger["demonstrated"], {"blind": 1, "guided": 0})
-        for invalid in (dict(row, finding="LF-2"), dict(row, method="browser"), dict(row, replay="RP-fake")):
+        for invalid in (dict(row, expected="Account takeover"), dict(row, finding="LF-2"), dict(row, method="browser"), dict(row, replay="RP-fake")):
             with self.assertRaises(ValueError):
                 self.ledger([invalid], [finding])
         with self.assertRaisesRegex(ValueError, "blind finding credit"):
@@ -110,7 +141,7 @@ class Coverage(unittest.TestCase):
         rows = []
         for i, url in enumerate(urls):
             proof = {"outcome": "reproduced", "response_urls": [url], "observation": "peer read"}
-            rid = replay(self.data, self.host, helper, runner=lambda *_a, **_kw: (0, json.dumps(proof).encode()))["id"]
+            rid = self.record(helper, proof, "LF-1", scenario=f"op-{i}")
             rows.append(dict(self.row, id=f"op-{i}", url=url, status="demonstrated", finding="LF-1", replay=rid))
         finding = dict(id="LF-1", outcome="reproduced", response_urls=urls, scripts=[helper],
                        replays=[row["replay"] for row in rows])

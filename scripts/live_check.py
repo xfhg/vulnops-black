@@ -8,7 +8,7 @@ import sys
 import time
 from urllib.parse import urlsplit
 
-from live_contract import ROOT, allowed_addresses, host_name, load_scope, transport
+from live_contract import ROOT, allowed_addresses, host_name, intake_resolver, load_scope, transport
 from live_intake import assert_idle, inventory, target_config
 
 
@@ -49,7 +49,8 @@ def check(root, scope_path=None):
         if scope is None:
             scope = load_scope(root, scope_path, target=target, application=source["application_id"] if source else None,
                                check_only=True)
-        pins = allowed_addresses(scope, url)
+            lookup = intake_resolver(scope)
+        pins = allowed_addresses(scope, url, resolver=lookup)
         if not pins:
             print(label, "blocked by scope or unresolved", flush=True)
             success = False

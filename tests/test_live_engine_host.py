@@ -153,7 +153,15 @@ with HTTPServer(("127.0.0.1", 3128), Proxy) as server:
                 self.end_headers()
                 self.wfile.write(body)
 
-        listeners = [ThreadingHTTPServer((address, 0), Listener) for _ in range(3)]
+        class CountConnections(ThreadingHTTPServer):
+            connections = 0
+
+            def get_request(self):
+                conn = super().get_request()
+                self.connections += 1
+                return conn
+
+        listeners = [CountConnections((address, 0), Listener) for _ in range(3)]
         threads = [threading.Thread(target=server.serve_forever, daemon=True) for server in listeners]
         for thread in threads:
             thread.start()
@@ -239,12 +247,32 @@ print(json.dumps([render("control"), render("render")]))
             os.chown(probe, owner.st_uid, owner.st_gid)
             with ownership(data, recover=lambda previous: recover_orphans(host, previous)):
                 code, output = scoped_process(data, host, ["python3", str(probe)])
+                self.assertFalse((host.state / "cleanup-pending.json").exists())
+                self.assertFalse(command(["docker", "ps", "-aq", "--filter",
+                                          "label=com.vulnops.live.run=" + data["run"]]).stdout.strip())
+                final_rules = command(["nft", "list", "table", "inet", "vulnops_live"]).stdout
+                self.assertNotIn(address + "/32", final_rules)
             self.assertEqual(code, 0, output.decode(errors="replace"))
             self.assertEqual(json.loads(output), [False, True])
+            with ownership(data, recover=lambda previous: recover_orphans(host, previous)):
+                # Trigger cancellation only after the actual helper entered the sandbox.
+                started = workspace / "started"
+                code, _ = scoped_process(data, host, ["python3", "-c",
+                    "from pathlib import Path; import time; Path('started').touch(); time.sleep(10)"],
+                    cancelled=started.exists)
+                self.assertTrue(started.exists())
+                self.assertEqual(code, 124)
+                self.assertFalse((host.state / "cleanup-pending.json").exists())
+                self.assertFalse(command(["docker", "ps", "-aq", "--filter",
+                                          "label=com.vulnops.live.run=" + data["run"]]).stdout.strip())
+                final_rules = command(["nft", "list", "table", "inet", "vulnops_live"]).stdout
+                self.assertNotIn(address, final_rules)
+                self.assertIn("counter packets", final_rules)
             self.assertFalse((ROOT / ".harness/scope-transport-write-denied").exists())
-            self.assertFalse(command(["docker", "ps", "-aq", "--filter", "label=com.vulnops.live.probe=true"]).stdout.strip())
-            final_rules = command(["nft", "list", "table", "inet", "vulnops_live"]).stdout
-            self.assertNotIn(address + "/32", final_rules)
+            self.assertGreater(listeners[0].connections, 0)
+            self.assertEqual([server.connections for server in listeners[1:]], [0, 0])
+            print("Listener connections (permitted, excluded, undeclared)", [s.connections for s in listeners],
+                  "network", host.network_id, flush=True)
             if original_table.returncode == 0:
                 after = command(["nft", "-j", "list", "table", "inet", "openlab_operator_metadata"]).stdout
                 def stable(raw):
@@ -255,8 +283,7 @@ print(json.dumps([render("control"), render("render")]))
                     return remove_counters(json.loads(raw))
                 self.assertEqual(stable(original_table.stdout), stable(after))
         finally:
-            host.firewall()
-            host.remove_probes()
+            # scoped_process closes access and removes its own probe under the lock.
             shutil.rmtree(working)
             for server in listeners:
                 server.shutdown()

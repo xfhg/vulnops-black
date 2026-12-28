@@ -1,7 +1,6 @@
 """REST adapters for the qualified ARTEX and AntiFox releases."""
 from __future__ import annotations
 
-import ipaddress
 import json
 import re
 import time
@@ -10,12 +9,44 @@ from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 from live_artex import deny_outside
-from live_contract import (DEFAULT_ARTIFACT_LIMIT, address_allowed, digest, host_name, intercept_rules,
-                           public_url, resolve, safe_text, sanitized, transport, url_allowed)
+from live_contract import (DEFAULT_ARTIFACT_LIMIT, allowed_addresses, digest, host_name, intercept_rules,
+                           public_url, safe_text, sanitized, transport)
 
 
 class APIError(RuntimeError):
     pass
+
+
+class TaskMismatch(APIError):
+    """Stop using this client, including during failure cleanup."""
+
+
+def require_identity(task, engine, run, task_id):
+    expected = "vulnops-" + run + "-" + engine
+    if (not isinstance(task, dict) or task.get("name") != expected
+            or not task_id or str(task.get("id", "")) != task_id
+            or (task_id != run if engine == "strix" else not re.fullmatch(r"[1-9][0-9]*", task_id))):
+        raise TaskMismatch("native task ownership changed")
+    return task
+
+
+def owned_task(client, engine, run, task_id=None, *, optional=False):
+    """Reject ambiguous IDs and names. Only interrupted creates may recover by name."""
+    name = "vulnops-" + run + "-" + engine
+    tasks = client.tasks()
+    if not isinstance(tasks, list) or not all(isinstance(t, dict) for t in tasks):
+        raise TaskMismatch("invalid native task inventory")
+    matches = [t for t in tasks if t.get("name") == name]
+    if not matches and optional and not task_id:
+        return None
+    if len(matches) != 1:
+        raise TaskMismatch("missing or ambiguous native task owner")
+    identity = task_id or str(matches[0].get("id", ""))
+    if sum(str(t.get("id")) == identity for t in tasks) != 1:
+        raise TaskMismatch("missing or ambiguous native task identity")
+    task = require_identity(matches[0], engine, run, identity)
+    client.bound_task = (engine, run, identity)
+    return task
 
 
 class TransportError(APIError):
@@ -171,6 +202,8 @@ class Client:
 
     def task(self, task_id):
         result = object_response(self.request("GET", "/api/tasks/" + identifier(task_id)), "engine task")
+        if getattr(self, "bound_task", None):
+            require_identity(result, *self.bound_task)
         if identifier(result.get("id")) != identifier(task_id):
             raise APIError("engine returned a different task identity")
         return result
@@ -390,7 +423,8 @@ class Artex(Client):
         # A pin belongs to one named starting endpoint. Never turn a network
         # range, a redirect or an additional DNS answer into a new permission.
         if (target.get("outcome") != "requested" or target.get("reason") != "no_pin" or target.get("redirect_from")
-                or target.get("pin_id") or type(target.get("port")) is not int):
+                or target.get("pin_id") or target.get("pin_version") or target.get("pinned_ips")
+                or type(target.get("port")) is not int):
             return False
         ips = target.get("resolved_ips")
         if not isinstance(ips, list) or not ips or not all(isinstance(ip, str) for ip in ips):
@@ -402,15 +436,8 @@ class Artex(Client):
             protocol, port = transport(url)
             if protocol != "tcp" or (name, port) != (target.get("host"), target["port"]):
                 continue
-            if not url_allowed(scope, endpoint["url"]):
-                continue
-            addresses = {str(ipaddress.ip_network(net).network_address) for row in scope["targets"]
-                         if row.get("host") == name for net in row["networks"]}
-            # A legacy CIDR can authorize a literal endpoint. Resolve legacy
-            # DNS names separately instead of trusting the engine's resolution.
-            if not addresses:
-                addresses = set(resolve(name))
-            return all(ip in addresses and address_allowed(scope, ip, protocol, port) for ip in ips)
+            addresses = allowed_addresses(scope, endpoint["url"])
+            return bool(addresses) and set(ips).issubset(addresses)
         return False
 
     def pin_declared_targets(self, task_id, data):
@@ -434,6 +461,8 @@ class Artex(Client):
             if audit.get("merged_ask") or len(targets) != 1:
                 continue
             if deny_outside(data, targets[0]):
+                if getattr(self, "bound_task", None):
+                    self.task(task_id)
                 self.request("POST", "/api/intercept/pending/" + key + "/decide", {"decision": "denied"})
                 self.__dict__.setdefault("_declined", set()).add((task_id, key))
                 continue
@@ -447,6 +476,8 @@ class Artex(Client):
             if any(r["decision_source"] == "target" and r["status"] == "denied"
                    and (task_id, str(r.get("id"))) not in getattr(self, "_declined", ()) for r in history):
                 continue
+            if getattr(self, "bound_task", None):
+                self.task(task_id)
             self.request("POST", "/api/intercept/pending/" + key + "/decide", {"decision": "allowed"})
 
     def create_body(self, data, profile_id):
@@ -501,6 +532,8 @@ class AntiFox(Client):
         if not ids:
             return None
         query = urlencode({"task": identifier(task_id), "locale": "en-US", "format": "docx", "finding_ids": ",".join(ids)})
+        if cancelled():
+            raise APIError("AntiFox DOCX generation was cancelled")
         self.request("POST", "/api/report/generate?" + query)
         while not cancelled():
             status = self.request("GET", "/api/report/status?" + urlencode({"task": task_id}))

@@ -49,11 +49,14 @@ assert.equal(await shell("true"), undefined);
 
 let created = false;
 const traffic = [];
+const controls = new Set();
+const linkedCases = ["audit:F-001", "advantage:AF-001"];
 const callback = createServer((_req, res) => res.end("different service"));
 await new Promise((resolve, reject) => callback.once("error", reject).listen(0, "127.0.0.1", resolve));
 const callbackUrl = "http://127.0.0.1:" + callback.address().port + "/another-service";
-const server = createServer((req, res) => {
+const server = createServer(async (req, res) => {
   const role = req.headers["x-test-role"];
+  const replay = req.headers["x-lab-replay"];
   traffic.push([req.method, req.url, role]);
   if (req.url === "/api/order/moved") {
     res.writeHead(302, {Location: callbackUrl}).end();
@@ -61,8 +64,23 @@ const server = createServer((req, res) => {
     created = true;
     res.writeHead(201).end();
   } else if (created && role === "peer" && req.method === "GET") {
+    if (controls.delete(replay)) {
+      const observedUrl = "http://127.0.0.1:" + server.address().port + req.url;
+      const measured = ["peer", "owner", "order exists", "order ACL", "read", "synthetic-owned-order"];
+      const event = {
+        run: input.run, assignment: input.run, replay, fresh_session: true, cases: linkedCases, url: observedUrl,
+        actor: "peer", authority: "owner", event: "requests an order", session: "test-peer",
+        identity: {session: "test-peer", authority: "owner", url: observedUrl},
+        state: "order exists", control_session: "anonymous", method: "http", control: "403",
+        observed: "synthetic-owned-order", state_changes: [], impact: "other",
+        measurements: linkedCases.flatMap(key => measured.map((value, i) => ({case: key, requirement: "R" + (i + 1), value}))),
+      };
+      const dir = path.join(input.workspace, "../authority/runs", input.run, "witness");
+      await writeFile(path.join(dir, replay + ".json"), JSON.stringify(event), {mode: 0o600, flag: "wx"});
+    }
     res.end("synthetic-owned-order");
   } else {
+    if (/^RP-[a-f0-9]{16}$/.test(replay) && !role && req.url === "/api/order") controls.add(replay);
     res.writeHead(403).end();
   }
 });
@@ -111,14 +129,14 @@ try {
   const policy = await hooks.get("before_agent_start")({prompt: submitted, systemPrompt: ["audit"]}, ctx);
   assert.ok(input?.case_count > 0, policy.systemPrompt.at(-1));
   const checkWrite = file => hooks.get("tool_call")({toolName: "write", input: {path: file}}, ctx);
-  assert.equal(checkWrite(path.join(hostDir, "helper")), undefined);
+  assert.equal(checkWrite(path.join(hostDir, "helper")).block, true);
   assert.equal(checkWrite(path.join(input.workspace, "helper")), undefined);
   await symlink(path.join(root, "target"), path.join(input.workspace, "alias dir"));
   assert.equal(checkWrite(path.join(input.workspace, "alias\u00a0dir", "helper")).block, true);
   const filesystem = await shell('set -e\nprintf ok > "$HOME/host-fixture"\n'
     + '! touch "' + root + '/.harness/probe-must-not-write"\n');
   assert.equal(filesystem.isError, false);
-  assert.equal(await readFile(path.join(hostDir, "host-fixture"), "utf8"), "ok");
+  await assert.rejects(readFile(path.join(hostDir, "host-fixture")), {code: "ENOENT"});
   await assert.rejects(readFile(path.join(root, ".harness/probe-must-not-write")), {code: "ENOENT"});
   assert.equal(await dispatch({command: "true"}, undefined, {agent: {id: "peer", kind: "sub"}}), undefined);
   const code = [
@@ -162,16 +180,23 @@ try {
     capability: "read", consequence: "synthetic-owned-order"};
   for (const inv of plan.investigations) {
     inv.environment = "http";
+    if (linkedCases.includes(inv.case)) inv.paths = [{id:"read", sources:["case/attack_summary"],
+      actor:"peer", authority:"owner", event:"requests an order", requires:[]}];
     inv.environment_reason = "An authenticated server-side read returns the fixture.";
     for (const req of inv.requirements) req.expected = values[req.property];
   }
   await writeFile(planPath, JSON.stringify(plan));
-  const evidence = {method:"http", fresh_session:true, control:"owner created test order", observed:"peer response",
+  const evidence = {method:"http", fresh_session:true, control:"403", observed:"synthetic-owned-order",
+    session:"test-peer", path:"read",
     impact:"other", state_changes:[], checks:plan.investigations.filter(inv => rows[0].cases.includes(inv.case)).flatMap(
       inv => inv.requirements.map(q => ({case:inv.case, requirement:q.id, value:q.expected, evidence:"owner then peer response"})))};
   await writeFile(path.join(input.workspace, "helpers/check.py"), [
-    "import json", "from urllib.request import Request, urlopen",
-    'req = Request(' + JSON.stringify(url) + ', headers={"X-Test-Role":"peer"})',
+    "import json, os", "from urllib.request import Request, urlopen", "from urllib.error import HTTPError",
+    'headers = {"X-Lab-Replay":os.environ["VULNOPS_REPLAY_ID"]}',
+    'try: urlopen(Request(' + JSON.stringify(url) + ', headers=headers))',
+    'except HTTPError as error: assert error.code == 403',
+    'else: raise AssertionError("control accepted")',
+    'req = Request(' + JSON.stringify(url) + ', headers={**headers, "X-Test-Role":"peer"})',
     'with urlopen(req) as response:',
     '    assert response.read() == b"synthetic-owned-order"',
     '    urls = [response.geturl(), urlopen(' + JSON.stringify(url + "/moved") + ').geturl()]',
@@ -181,16 +206,23 @@ try {
   assert.equal(check.isError, false, check.content[0].text);
   const receipt = JSON.parse(check.content[0].text);
   assert.equal(receipt.limitation, "");
+  assert.equal(receipt.witness.event, "requests an order");
   const discovered = {...rows[0], response_urls: [observed, effective], replays:[receipt.id],
     assessment:{severity:"high", effect:"other", chain:false, reason:"Peer read", replay:receipt.id}};
   Object.assign(rows[1], {disposition:"environment_blocked", next_step:"Provide the missing service."});
   delete discovered.endpoints;
   await writeFile(results, JSON.stringify([discovered, rows[1]]));
+  const unrelated = await shell("live-finish");
+  assert.equal(unrelated.isError, true);
+  assert.match(unrelated.content[0].text, /independently observed service/);
+  discovered.response_urls = [observed];
+  await writeFile(results, JSON.stringify([discovered, rows[1]]));
   const completed = await shell("live-finish");
   assert.equal(completed.isError, false, completed.content[0].text);
   const published = await readFile(report, "utf8");
   assert.match(published, /helpers\/check.py/);
-  assert.ok(published.includes(effective));
+  assert.ok(published.includes(observed));
+  assert.ok(receipt.result.response_urls.includes(effective));
   assert.equal(await shell("true"), undefined);
 } finally {
   await rm(hostDir, {recursive: true, force: true});

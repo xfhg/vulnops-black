@@ -98,7 +98,7 @@ to its main session. Each path uses a different level of host access.
 | Request | Execution boundary |
 |---|---|
 | `/verify-live --check` | The HTTP client connects to an approved address, preserves the host name and TLS identity and follows no redirects. It returns status and timing without a model turn, gateway, engine or finding verdict. |
-| `/verify-live` | Direct probes run in Bubblewrap with the checkout and imported reports mounted read-only and a writable probe workspace. Without `--from-audit`, exclusions or a scope file they retain the invoking account's host tools, filesystem access outside those mounts and host network access. |
+| `/verify-live` | Without `--from-audit`, exclusions or a scope file, direct probes retain host networking. Bubblewrap exposes system tools, read-only prepared input, a writable probe workspace and a private temporary home. The host environment, device tree, checkout and imported reports stay outside the sandbox. |
 | Direct verification with exclusions or a scope file | The scoped runner gives probes a filtered network namespace, system tools, read-only prepared input and a writable workspace. It does not mount the operator's home, audit login or source tree. |
 | Explicit engine verification or `/scan-live` | The supervisor enforces the compiled network scope. Discovery defaults to AntiFox and needs no source checkout. `both` runs ARTEX followed by AntiFox. Strix runs separately. |
 

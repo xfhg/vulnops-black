@@ -58,6 +58,10 @@ def contributions(data, bundle):
         receipt = next(r for r in bundle["receipts"] if r["run"] == owner["id"] and r["engine"] == obs["engine"])
         _, checks = measurements(bundle["history"], replay)
         check = checks.get((key, row["requirement"]))
+        if bundle["history"]["plan"].get("version") == 2:
+            if not any(r["case"] == key and r["requirement"] == row["requirement"] and
+                       rid in r["evidence"] and r["status"] == "proven" for r in bundle.get("verification_coverage", [])):
+                raise ValueError("engine attribution requires independently proven coverage")
         if (not check or fact not in check["evidence"]
                 or not any(contains(obs[k], fact) for k in ("claim", "urls", "engine_observation", "reproduction"))
                 or datetime.fromisoformat(receipt["finished_at"]) > datetime.fromisoformat(replay["started_at"])):
@@ -110,6 +114,9 @@ def summarize(data, bundle, results):
             for key in result["cases"]:
                 effect = [(r["property"], r["expected"]) for r in claims[key]["requirements"]
                           if r["property"] in ("access", "identity", "capability", "boundary", "consequence")]
+                if record["plan"].get("version") == 2:
+                    observed = bundle["replays"][result["assessment"]["replay"]]["witness"]
+                    effect.extend((field, observed[field]) for field in ("actor", "authority", "impact"))
                 effects.add(digest(effect))
     elapsed = (datetime.now(timezone.utc) - datetime.fromisoformat(data["prepared_at"])).total_seconds()
     return {"selected_cases": len(claims), "assignments": len(record["assignments"]),

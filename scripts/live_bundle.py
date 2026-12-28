@@ -10,6 +10,7 @@ import math
 from pathlib import Path
 import re
 import zipfile
+import live_cleanup
 from tempfile import TemporaryDirectory
 
 from advantage_contract import inside
@@ -19,7 +20,8 @@ from live_replay import helper_bytes, scope_hash
 from live_assignments import aggregate, history
 from live_coverage import check_session_evidence
 from live_risk import check_assessment, reporting, report_lines
-from live_supervisor import private_records
+from live_supervisor import private_records, check_receipt
+from live_api import require_identity, owned_task
 
 
 @contextmanager
@@ -52,6 +54,12 @@ def load_records(data, state=STATE):
             raise ValueError("archived replay helper integrity check failed")
         if data.get("investigation_version") and (not record or row.get("assignment") not in {a["id"] for a in record["assignments"]}):
             raise ValueError("unassigned replay")
+        if "witness" in row:
+            from live_replay import attach_witness
+            verified = {k: row[k] for k in ("id", "run", "assignment", "result")}
+            attach_witness(replay_dir.parent / "witness" / path.name, verified)
+            if verified.get("witness") != row["witness"] or row.get("witness_error"):
+                raise ValueError("independent observation changed after replay")
         if "parts" in row or "parts_sha256" in row:
             if not row.get("parts") or digest(row["parts"]) != row.get("parts_sha256"):
                 raise ValueError("incomplete replay manifest")
@@ -96,6 +104,24 @@ def check_replays(data, bundle, ids, outcome, scripts, response_urls):
             raise ValueError("a decisive engine finding needs a successful independent replay of every claimed response")
         if data.get("scope") and not all(url_allowed(data["scope"], url) for url in urls):
             raise ValueError("a decisive finding names an out-of-scope response")
+        if data.get("investigation_version") == 2 or data.get("mode") == "discover":
+            witnessed = set()
+            for rid in decisive:
+                replay = bundle["replays"][rid]
+                event = replay.get("witness")
+                if not event:
+                    raise ValueError(replay.get("witness_error") or "missing independent event")
+                if (event.get("fresh_session") is not True or event["run"] != data["run"]
+                        or event["replay"] != rid or event["assignment"] != replay.get("assignment")
+                        or event["identity"]["session"] != event["session"]
+                        or event["identity"]["authority"] != event["authority"]
+                        or event["session"] == event["control_session"]):
+                    raise ValueError("unbound independent event")
+                if event["url"] not in urls:
+                    raise ValueError("the result omits the independently observed service")
+                witnessed.update([event["url"], event["identity"]["url"]])
+            if not set(urls) <= witnessed:
+                raise ValueError("a decisive response lacks an independently observed service")
     return decisive
 
 
@@ -172,6 +198,42 @@ def verify_reviews(data, results, bundle):
     return bundle
 
 
+def discovery_event(data, row, replay, *, guided=False):
+    """Match the recorder's measurement to the actual assertion, including its impact."""
+    event = replay.get("witness")
+    if not event or event["assignment"] != data["run"] or event["cases"] != [row["id"]]:
+        raise ValueError("missing independent event for this discovery")
+    method = row.get("method", "http")
+    reproduced = replay["result"]["outcome"] == "reproduced"
+    if (event.get("outcome") != replay["result"]["outcome"]
+            or event["method"] != method or not event["observed"].strip()
+            or (reproduced and event.get("effective_control") is True)
+            or (not reproduced and event.get("effective_control") is not True)
+            or (method == "browser" and event.get("browser_marker") is not reproduced)):
+        raise ValueError("independent method, control or browser effect differs")
+    if guided or method == "browser":
+        check_session_evidence(replay, method, reproduced)
+        evidence = json.loads(replay["result"]["observation"])
+        if any(evidence.get(k) != event.get(k) for k in ("session", "control", "observed", "browser_marker")):
+            raise ValueError("independent session or measurement differs")
+    if guided:
+        expected = {"expected": row["expected"]}
+    else:
+        expected = {"boundary": row["crossed_boundary"], "impact": row["impact"]}
+        if (event["actor"] != row["attacker_access"] or event["event"] != row["attack_path"]
+                or event["observed"] != row["observation"]
+                or sorted(event.get("observation_ids", [])) != sorted(row["observations"])):
+            raise ValueError("independent discovery identity or observation differs")
+        if reproduced:
+            review = row.get("assessment", {})
+            if (not event.get("impact") or review.get("effect") != event["impact"]
+                    or event.get("chain", False) != review.get("chain")):
+                raise ValueError("independent discovery impact differs")
+    values = {(m["case"], m["requirement"]): m["value"] for m in event["measurements"]}
+    if len(values) != len(event["measurements"]) or values != {(row["id"], k): v for k, v in expected.items()}:
+        raise ValueError("independent discovery measurements differ")
+
+
 def discovery_reviews(data, results, bundle):
     known = {row["id"] for row in bundle["observations"]}
     seen, finding_ids, used, reviews = set(), set(), set(), []
@@ -185,7 +247,10 @@ def discovery_reviews(data, results, bundle):
             raise ValueError("discovery has duplicate, missing, or unknown engine observations")
         seen.update(ids)
         row["response_urls"] = list(dict.fromkeys(public_url(url) for url in row["response_urls"]))
-        check_result(data, row, bundle, row["replays"])
+        decisive = check_result(data, row, bundle, row["replays"])
+        if row["outcome"] != "unresolved":
+            for rid in decisive:
+                discovery_event(data, row, bundle["replays"][rid])
         if used.intersection(row["replays"]):
             raise ValueError("a replay cannot prove separate findings, group observations sharing the same effect")
         used.update(row["replays"])
@@ -225,22 +290,40 @@ def collect_docx(data, bundle, host, *, cancelled=lambda: False):
             continue
         key = digest({"task": task, "finding_ids": ids, "locale": "en-US"})[:20]
         saved = host.state / "runs" / data["run"] / ("antifox-" + key + ".docx")
-        client, attempted = None, False
+        client, guard = None, None
         try:
+            matches = [r for r in bundle["receipts"] if r["engine"] == "antifox" and r["task_id"] == task]
+            if len(matches) != 1:
+                raise ValueError("AntiFox DOCX needs one task receipt")
+            receipt, = matches
+            owner = receipt["run"]
+            assignment = data
+            if data.get("investigation_version"):
+                from live_assignments import task_input
+                record = history(data, host.state)
+                item, = [a for a in record["assignments"] if a["id"] == owner]
+                assignment = task_input(data, record, item)
+            check_receipt(assignment, "antifox", receipt, host.pins)
             if saved.is_file():
                 content = saved.read_bytes()
             else:
+                if cancelled():
+                    raise InterruptedError("export cancelled")
                 with host.model_access() as g:
                     host.check_gateway()
-                    attempted = True
-                    client = host.start("antifox")
-                    selected = client.task(task)
-                    owner = next((r["run"] for r in bundle["receipts"] if r["engine"] == "antifox" and r["task_id"] == task), data["run"])
-                    if selected.get("name") != "vulnops-" + owner + "-antifox":
-                        raise ValueError("AntiFox DOCX task ownership mismatch")
+                    if cancelled():
+                        raise InterruptedError("export cancelled")
+                    guard = live_cleanup.begin(host, data, "export", engine="antifox")
+                    client = host.start("antifox", cancelled=cancelled, guard=guard)
+                    owned_task(client, "antifox", owner, task)
+                    require_identity(client.task(task), "antifox", owner, task)
                     client.configure(g)
+                    if cancelled():
+                        raise InterruptedError("export cancelled")
                     host.firewall(provider=True)
+                    owned_task(client, "antifox", owner, task)
                     content = client.export_docx(task, ids, cancelled=cancelled)
+                    owned_task(client, "antifox", owner, task)
                 valid_docx(content)
                 temporary = saved.with_suffix(".tmp")
                 temporary.write_bytes(content)
@@ -252,8 +335,8 @@ def collect_docx(data, bundle, host, *, cancelled=lambda: False):
         except Exception as exc:
             bundle["limitations"].append("AntiFox native report unavailable: " + safe_text(str(exc), 500))
         finally:
-            if attempted:
-                host.cleanup("antifox", client, task)
+            if guard:
+                live_cleanup.finish_engine(host, guard)
     return bundle
 
 

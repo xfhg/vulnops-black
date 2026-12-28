@@ -51,7 +51,9 @@ class LiveVerification(unittest.TestCase):
         self.url = "http://127.0.0.1:8080/api"
         self.config = self.root / "context/target.json"
         put(self.config, {"endpoints": [{"url": self.url, "repo": "shop"}]})
-        finding = {"id": "F-001", "title": "Private order", "status": "needs_environment", "severity": "high"}
+        claim = "A peer requests an order belonging to a different owner."
+        finding = {"id": "F-001", "title": "Private order", "status": "needs_environment", "severity": "high",
+                   "attack_summary": claim}
         bundle(self.audit, "audit", [finding], input_claims=[
             {"input_ref": live.SAST + ":linked", "finding_ids": ["F-001"], "disposition": "eligible"},
             {"input_ref": live.SAST + ":closed", "finding_ids": [], "disposition": "rejected"}])
@@ -60,7 +62,7 @@ class LiveVerification(unittest.TestCase):
                 for key in ("linked", "closed", "open")]
         put(self.audit / live.SAST, rows)
         review_ref = "final-verification/results/AF-001.json"
-        dossier = {"id": "AF-001", "title": "Private order on clone", "severity": "critical"}
+        dossier = {"id": "AF-001", "title": "Private order on clone", "severity": "critical", "attack_summary": claim}
         review = {"finding_id": "AF-001", "status": "needs_environment", "closure_reason": "Needs two users.",
                   "dossier_review": {"dossier_sha256": dossier_hash(dossier)}}
         put(self.adv / review_ref, review)
@@ -80,6 +82,7 @@ class LiveVerification(unittest.TestCase):
         path = Path(run["input"])
         data = json.loads(path.read_text())
         del data["investigation_version"]
+        (path.parent / "investigation-origin.json").unlink()
         put(path, data)
         return run
 
@@ -275,11 +278,21 @@ test -z "$VULNOPS_LIVE_HOST_CARGO_HOME"
                 self.assertIn(r"Supply a second \| isolated user.", report)
                 self.assertIn("| advantage:AF-001 via F-001 | environment blocked | critical |", report)
 
+    def test_direct_publication_cannot_race_a_running_probe(self):
+        from live_supervisor import OwnerBusy, host_lock
+        with patch.dict(os.environ, {"VULNOPS_APPLICATION_NAME": ""}):
+            run = live.prepare(self.root, case_id="audit:F-001")
+        working = Path(run["workspace"]).parent
+        with host_lock(working / "authority", working / "direct.lock"), self.assertRaises(OwnerBusy):
+            live.finish(self.root, run["run"])
+        self.assertFalse(Path(run["output"]).exists())
+
     def test_legacy_runs_can_finish_without_guessing_from_observation_text(self):
         run = live.prepare(self.root, engine="strix")
         path = Path(run["input"])
         data = json.loads(path.read_text())
         del data["case_reconciliation"], data["investigation_version"]
+        (path.parent / "investigation-origin.json").unlink()
         put(path, data)
         put(Path(run["workspace"]) / "results.json", [dict(cases=[c["id"] for c in data["cases"]],
             outcome="unresolved", attack_path="Check read access.", observation="Blocked or untested.")])

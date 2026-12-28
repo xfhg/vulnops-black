@@ -277,10 +277,40 @@ def load_scope(root=ROOT, path=None, *, target=None, application=None, check_onl
                           "targets": allow, "exclusions": target.get("exclusions", [])}, check_only=check_only)
 
 
+def intake_resolver(scope):
+    """Reuse even an exclusion's DNS answer and cache negative answers for this intake."""
+    answers = {row["host"]: [str(ipaddress.ip_network(n).network_address) for n in row["networks"]]
+               for group in ("targets", "exclusions") for row in scope[group] if "host" in row}
+
+    def lookup(name):
+        if name not in answers:
+            try:
+                answers[name] = resolve(name)
+            except OSError:
+                answers[name] = []
+        return answers[name]
+
+    return lookup
+
+
 def scope_endpoints(scope, endpoints):
+    """Resolve operator-declared routes once. No consumer of engine output gets a resolver."""
     admitted, leads = [], []
+    lookup = intake_resolver(scope)
     for endpoint in endpoints:
-        (admitted if url_allowed(scope, endpoint["url"]) else leads).append(endpoint)
+        url = endpoint["url"]
+        pins = allowed_addresses(scope, url, resolver=lookup)
+        (admitted if pins else leads).append(endpoint)
+        if pins:
+            route = urlsplit(url)
+            name = host_name(route.hostname)
+            if name not in pins and not any(r.get("host") == name for r in scope["targets"]):
+                # This exact name, transport, port and complete answer were already
+                # permitted by a CIDR. Keep the CIDR itself for authorized discovery.
+                protocol, port = transport(route)
+                scope["targets"].append({"host": name, "protocol": protocol, "ports": [[port, port]],
+                                         "networks": sorted({str(ipaddress.ip_network(ip)) for ip in pins})})
+    scope["sha256"] = digest({k: v for k, v in scope.items() if k != "sha256"})
     if not admitted:
         raise ValueError("context/target.json has no starting route inside the declared live scope")
     return admitted, leads
@@ -306,7 +336,8 @@ def validate_compiled(scope):
     return scope
 
 
-def address_allowed(scope, address, protocol, port):
+def address_allowed(scope, address, protocol, port, *, hostname=None):
+    """With a URL, a single matching rule must grant both name and transport."""
     address = ipaddress.ip_address(address)
     # A mapped IPv6 literal would use the IPv4 path and bypass IPv4 exclusions.
     if getattr(address, "ipv4_mapped", None) or any(address.version == net.version and address in net for net in NEVER):
@@ -314,7 +345,9 @@ def address_allowed(scope, address, protocol, port):
     def matches(row):
         return row["protocol"] == protocol and any(a <= port <= b for a, b in row["ports"]) and any(
             address.version == net.version and address in net for net in map(ipaddress.ip_network, row["networks"]))
-    return not any(matches(row) for row in scope["exclusions"]) and any(matches(row) for row in scope["targets"])
+    return not any(matches(row) for row in scope["exclusions"]) and any(
+        (hostname is None or row.get("host") == hostname or "cidr" in row) and matches(row)
+        for row in scope["targets"])
 
 
 def public_url(raw):
@@ -331,7 +364,7 @@ def transport(p):
     return protocol, p.port or {"http": 80, "https": 443, "ws": 80, "wss": 443}.get(p.scheme.lower())
 
 
-def allowed_addresses(scope, raw, resolver=resolve):
+def allowed_addresses(scope, raw, resolver=None):
     """Return the approved pins so clients never resolve a checked name again."""
     p = urlsplit(public_url(raw))
     protocol, port = transport(p)
@@ -341,19 +374,28 @@ def allowed_addresses(scope, raw, resolver=resolve):
     for row in scope["exclusions"]:
         if row.get("host") == host and row["protocol"] == protocol and any(a <= port <= b for a, b in row["ports"]):
             return []
-    known = [str(ipaddress.ip_network(n).network_address) for row in scope["targets"] if row.get("host") == host for n in row["networks"]]
+    known = sorted({str(ipaddress.ip_network(n).network_address) for row in scope["targets"]
+                    if row.get("host") == host for n in row["networks"]})
     # Do not silently authorize another hostname that happens to share a target IP.
     if not any((row.get("host") == host or "cidr" in row) and row["protocol"] == protocol and
                any(a <= port <= b for a, b in row["ports"]) for row in scope["targets"]):
         return []
     try:
-        addresses = known or resolver(host)
-    except (OSError, ValueError):
+        # IP literals are already their complete answer, even with a custom resolver.
+        try:
+            literal = str(ipaddress.ip_address(host))
+        except ValueError:
+            literal = None
+        addresses = known or ([literal] if literal else list(resolver(host)) if resolver else [])
+        if addresses and all(isinstance(ip, str) and address_allowed(scope, ip, protocol, port, hostname=host)
+                             for ip in addresses):
+            return addresses
+    except (OSError, ValueError, TypeError):
         return []
-    return addresses if all(address_allowed(scope, address, protocol, port) for address in addresses) else []
+    return []
 
 
-def url_allowed(scope, raw, resolver=resolve):
+def url_allowed(scope, raw, resolver=None):
     return bool(allowed_addresses(scope, raw, resolver))
 
 

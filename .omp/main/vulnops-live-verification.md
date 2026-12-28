@@ -28,6 +28,21 @@ prepared case or its review, such as `case/transitions/0` or
 credentials, proposed solutions, example inputs, scores, benchmark knowledge
 or another executor's conclusions into a question.
 
+For investigation version 2 keep the generated version. Put shared requirement
+IDs in `common`. Keep access, identity, starting state, boundary, capability and
+consequence there. Move only conditional prerequisites and transitions to a
+path's `requires`. Account for every requirement. Record each alternative in
+`paths`, even when the claim has only one. Use the exact actor, affected
+authority and event from a cited source statement. A title alone is insufficient.
+
+```json
+{"id":"profile","sources":["case/conditions/1"],"actor":"member","authority":"reader","event":"opens the roster","requires":["R5"]}
+```
+
+Check that the citation supports those roles in that order. If the source is
+ambiguous, leave `paths` empty, keep all requirements common and report the gap.
+Never supply a weaker role or a different event to obtain a verdict.
+
 The first assignment or replay freezes the plan. Check
 `verification-coverage.json` after each attempt. A blocker earns no coverage.
 Use the same evidence for multiple cases only under identical conditions.
@@ -42,7 +57,7 @@ Read the prepared input. In scoped runs use its supplied evidence and the author
 
 Use Bash directly for host commands, pipelines, and authored scripts. It starts in the probe workspace. Only unscoped direct runs use the host network. If the input contains `scope`, follow the scoped engine instructions below even for direct verification. Use `timeout: 0` for long operations. Save reusable, sanitized scripts under helpers/ there. Keep sensitive response data in memory and emit only the observation needed. Test the stated starting access, the intervening decisions and the claimed effect. Distinguish a working control that contradicts a claim from a missing account, unreachable endpoint or inconclusive probe. Findings apply to the tested clone.
 
-For unscoped direct runs, Bubblewrap mounts the checkout and imported reports read-only and makes the probe workspace writable. Scoped helpers can access only system tools, the prepared input and the probe workspace. If the native editor cannot resolve a write safely, use live Bash for that edit.
+Direct and scoped shells expose system tools, the read-only prepared input and this run’s writable probe workspace. The temporary home disappears after each invocation. Keep reusable scripts in the workspace. Host credentials and imported reports stay outside the helper. If the native editor cannot resolve a write safely, use live Bash for that edit.
 
 The default lab profile supports OMP's native Bash jobs and terminal options. With enforced ordinary-audit egress, live Bash runs foreground commands on the host network. Use shell pipelines or parallel subprocesses for coordinated probes. The console redacts a preview of the first 64 KiB of combined command output and drains the rest so the probe can finish.
 
@@ -62,6 +77,19 @@ with the following fields.
   Set `effective_control` to true for a measured contradiction. A missing
   prerequisite, weaker identity, absent response or unexecuted chain is
   unresolved. Do not combine disconnected steps to establish an end effect.
+
+For version 2, include the path ID in `path` and a sanitized test-session
+label in `session`. Correlate `VULNOPS_REPLAY_ID` with the authorized target
+recorder. Never write the recorder's evidence from the helper. Include the
+event URL and the URL that established identity in `response_urls`.
+Keep incidental redirects in the raw replay only. Credit only URLs the
+independent recorder observed as the event or the identity response.
+See the [independent recorder contract](../../deploy/live-engines/README.md#independent-replay-evidence).
+If the recorder is unavailable or reports a different event, retain the
+receipt and submit `unresolved` with the specific gap. Record the narrower
+effect separately. A reproduction needs all common checks and one complete
+path in a single receipt. A contradiction needs each path ruled out with its
+prerequisites and an effective control. Split cases with different proofs.
 
 A large proof can use sanitized JSON files under `evidence/`. Supply a
 top-level `parts` array in order with `index` starting at 1, `path` and

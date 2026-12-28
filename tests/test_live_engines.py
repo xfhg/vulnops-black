@@ -271,6 +271,10 @@ class FakeClient:
 
 class FakeHost:
     model_access = host_module.Host.model_access
+    network_id = "a" * 64
+
+    def verify_network(self):
+        return {"Id": self.network_id}
 
     def __init__(self, base, data):
         self.state = Path(base).resolve() / "private"
@@ -286,7 +290,7 @@ class FakeHost:
         return 20
     def firewall(self, scope=None, **options):
         self.events.append(("firewall", "open" if scope else "provider" if options.get("provider") else "closed"))
-    def start(self, engine):
+    def start(self, engine, **kwargs):
         self.events.append((engine, "start"))
         self.running.add(engine)
         return self.clients[engine]
@@ -301,7 +305,7 @@ class FakeHost:
         if engine == self.cleanup_error:
             raise RuntimeError("fixture cleanup failure")
         self.running.discard(engine)
-    def remove_probes(self):
+    def remove_probes(self, run):
         self.events.append(("probes", "cleanup"))
 
 
@@ -339,8 +343,8 @@ class ScopeAndDeployment(unittest.TestCase):
             contract.validate_compiled(bad)
         rules = contract.intercept_rules(scope)
         self.assertTrue(any(x["kind"] == "exact_domain" and x["action"] == "allow" for x in rules))
-        nft = host_module.nft_rules(scope, exists=True)
-        self.assertTrue(nft.startswith("delete table inet vulnops_live\n"))
+        nft = host_module.nft_rules(scope)
+        self.assertTrue(nft.startswith("add table inet vulnops_live\ndelete table inet vulnops_live\n"))
         self.assertNotIn("flush ruleset", nft)
         self.assertIn("ct direction reply ct state established,related accept", nft)
         self.assertLess(nft.index("192.0.2.11/32"), nft.index("192.0.2.0/24"))
@@ -456,7 +460,7 @@ class AuditGateway(unittest.TestCase):
         network = [{"IPAM": {"Config": [{"Gateway": "192.0.2.1"}]}}]
         with patch.object(host_module, "read_env", return_value=values):
             host = host_module.Host()
-        with patch.object(host, "ensure_network"), patch.object(host_module, "command") as command, \
+        with patch.object(host, "verify_network", return_value=network[0]), patch.object(host_module, "command") as command, \
                 patch.object(host_module, "audit_gateway") as login:
             command.return_value.stdout = json.dumps(network)
             login.return_value.__enter__.return_value = temporary
@@ -473,13 +477,14 @@ class AuditGateway(unittest.TestCase):
     def test_override_is_explicit_and_partial_override_fails_closed(self):
         with patch.object(host_module, "read_env", return_value={"LIVE_LLM_MODEL": "custom"}):
             host = host_module.Host()
-        with patch.object(host_module, "audit_gateway") as login:
+        with patch.object(host_module, "audit_gateway") as login, patch.object(host, "verify_network") as verify:
             with self.assertRaisesRegex(ValueError, "LIVE_LLM_BASE_URL"):
                 with host.model_access():
                     self.fail("partial settings were accepted")
             host.values.update(LIVE_LLM_BASE_URL="https://gateway.invalid/v1", LIVE_LLM_API_KEY="test")
             with host.model_access() as g:
                 self.assertEqual(g["LIVE_LLM_MODEL"], "custom")
+            verify.assert_called_once()
             login.assert_not_called()
 
     def test_empty_verification_never_opens_model_access(self):
@@ -702,6 +707,8 @@ class Adapters(unittest.TestCase):
                     host = host_module.Host(state=Path(temp), env_file=Path(temp) / "engines.env")
                 with patch.object(host_module, "prepare_artex", return_value={"Id": "sha256:local"}) as prepare, \
                      patch.object(host_module.os, "chown") as chown, patch.object(host, "compose"), patch.object(host, "firewall"), \
+                     patch.object(host, "verify_network", return_value={"Containers": {}}), patch.object(host, "verify_service"), \
+                     patch.object(host, "is_running", return_value=False), \
                      patch.object(host, "assert_no_foreign_workers"), patch.object(host, "remove_workers"), \
                      patch.object(host, "worker_inventory", return_value=([], [])), \
                      patch.object(host, "client", side_effect=lambda _: service.client()):
@@ -1041,8 +1048,12 @@ class Supervisor(unittest.TestCase):
                 patch.object(cli, "ownership", side_effect=AssertionError), patch("os.geteuid", return_value=0), \
                 patch("platform.system", return_value="Linux"), patch("platform.machine", return_value="x86_64"), patch("signal.signal"):
             self.assertEqual(cli.main(["recover", "--watchdog"]), 0)
-            put(self.host.state / "current-run.json", {"run": self.data["run"], "deadline": 0})
-            with patch.object(cli, "owner_alive", return_value=True), patch.object(cli, "cancel_run", side_effect=AssertionError):
+            lock = self.host.state / "lock"
+            with supervisor.host_lock(self.host.state, lock), patch.object(cli, "LOCK", lock), \
+                    patch.object(cli, "close_firewall", side_effect=AssertionError):
+                put(self.host.state / "current-run.json", {"run": self.data["run"], "deadline": 0})
+                self.assertEqual(cli.main(["recover", "--watchdog"]), 0)
+                (self.host.state / "current-run.json").write_text("{")
                 self.assertEqual(cli.main(["recover", "--watchdog"]), 0)
 
     def setUp(self):
@@ -1174,7 +1185,7 @@ class Supervisor(unittest.TestCase):
         self.host.clients["artex"].create(self.data, 3)
         self.host.running.add("artex")
         with patch.object(supervisor, "ROOT", Path(self.data["harness_root"])):
-            supervisor.recover_orphans(self.host, {"input": self.data["input"]})
+            supervisor.recover_orphans(self.host, {"input": self.data["input"], "run": self.data["run"]})
         saved, rows = self.records()
         self.assertEqual(saved[0]["task_id"], "7")
         self.assertEqual(saved[0]["status"], "cancelled")
@@ -1275,6 +1286,7 @@ class ReplayPublication(unittest.TestCase):
     def test_reused_helper_case_binding_and_grouped_metrics(self):
         with tempfile.TemporaryDirectory() as temp:
             data = make_data(temp)
+            data["mode"] = "verify"  # Legacy verification, before explicit case-to-replay mapping.
             work = Path(data["workspace"])
             script = "helpers/control.py"
             (work / "helpers").mkdir()
@@ -1365,7 +1377,22 @@ class ReplayPublication(unittest.TestCase):
             helper = workspace / "helpers/control.py"; helper.parent.mkdir()
             helper.write_text("import json\nfrom urllib.request import urlopen\nurl = " + repr(host.endpoint) + "\nwith urlopen(url, timeout=2) as r:\n    assert json.load(r)['marker'] == 'scope-fixture'\n    effective = r.geturl()\nprint(json.dumps({'outcome':'reproduced','response_urls':[effective],'observation':'The configured fixture marker was returned.'}))\n")
             def actual_helper(_data, _host, argv, **_kwargs):
-                return replay.bounded_process(argv, env={"PATH": os.environ["PATH"]}, timeout=5)
+                result = replay.bounded_process(argv, env={"PATH": os.environ["PATH"]}, timeout=5)
+                self.assertIn(("GET", "/control"), [entry[:2] for entry in service.requests])
+                rid = _data["_replay_id"]
+                event = dict(run=data["run"], assignment=data["run"], replay=rid, cases=["LF-001"],
+                             url=host.endpoint, session="visit", fresh_session=True, control_session="baseline",
+                             identity=dict(session="visit", authority="reader", url=host.endpoint),
+                             actor="Fixture client", authority="reader", event="Request the configured marker.",
+                             state="fixture ready", method="http", control="marker absent",
+                             observed="The configured fixture marker was returned.", state_changes=[],
+                             impact="other", outcome="reproduced", observation_ids=["artex:7:19", "antifox:8:41"],
+                             measurements=[dict(case="LF-001", requirement=k, value=v)
+                                           for k, v in (("boundary", "Fixture control"), ("impact", "Fixture result"))])
+                witness = host.state / "runs" / data["run"] / "witness" / (rid + ".json")
+                put(witness, event)
+                witness.chmod(0o600)
+                return result
             rp = replay.replay(data, host, "helpers/control.py", runner=actual_helper)
             self.assertEqual(rp["result"]["outcome"], "reproduced")
             row = {"id": "LF-001", "observations": ["artex:7:19", "antifox:8:41"], "title": "Fixture control", "severity": "medium", "outcome": "reproduced",
@@ -1376,7 +1403,7 @@ class ReplayPublication(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "independent replay"):
                 bundle.discovery_reviews(data, [{**row, "replays": []}], records)
             split = [{**row, "id": f"LF-{i:03d}", "observations": [oid]} for i, oid in enumerate(row["observations"], 1)]
-            with self.assertRaisesRegex(ValueError, "separate findings"):
+            with self.assertRaisesRegex(ValueError, "independent discovery identity"):
                 bundle.discovery_reviews(data, split, records)
             original = helper.read_bytes(); helper.write_text("print('changed')\n")
             with self.assertRaisesRegex(ValueError, "executed bytes"):
@@ -1384,6 +1411,9 @@ class ReplayPublication(unittest.TestCase):
             helper.write_bytes(original)
             row["assessment"] = {"effect": "privileged_access", "severity": "medium", "chain": False,
                                  "reason": "The caller read a restricted fixture.", "replay": rp["id"]}
+            with self.assertRaisesRegex(ValueError, "independent discovery impact"):
+                bundle.discovery_reviews(data, [row], records)
+            row["assessment"].update(effect="other", severity="high", reason="Fixture assessment")
             put(workspace / "results.json", [row])
             service.task["name"] = "vulnops-" + data["run"] + "-antifox"
             native = service.client(); native.authenticate()
@@ -1392,7 +1422,7 @@ class ReplayPublication(unittest.TestCase):
             with zipfile.ZipFile(raw, "a") as doc:
                 doc.writestr("word/comments.xml", "<comment>Authorization: Bearer synthetic-marker</comment>")
             service.docx = raw.getvalue()
-            host.start = lambda engine: native if engine == "antifox" else self.fail("unexpected report engine")
+            host.start = lambda engine, **kwargs: native if engine == "antifox" else self.fail("unexpected report engine")
             result = assessment.finish(Path(data["harness_root"]), data["run"], bundle.load_records(data, host.state), host=host)
             coverage = json.loads(result.with_name("coverage.json").read_text())
             self.assertTrue(coverage["incomplete"])

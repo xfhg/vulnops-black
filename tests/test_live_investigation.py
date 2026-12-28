@@ -5,9 +5,17 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from test_live_verification import put
+from live_contract import digest
 from live_investigation import PLAN, assignment_cases, initialize, pending, reviewed_plan
+
+
+def write_event(host, data, rid, event):
+    path = host.state / "runs" / data["run"] / "witness" / (rid + ".json")
+    put(path, event)
+    path.chmod(0o600)
 
 
 def complete(data, environment="browser"):
@@ -16,6 +24,9 @@ def complete(data, environment="browser"):
     plan = json.loads(path.read_text())
     for row in plan["investigations"]:
         row.update(environment=environment, environment_reason="Independent session with a control.")
+        if data["cases"][0].get("attack_summary") == "A writer changes the record for a peer.":
+            row["paths"] = [dict(id="edit", sources=["case/attack_summary"], actor="writer",
+                                 authority="peer", event="changes the record", requires=[])]
         for req in row["requirements"]:
             if not req["expected"]:
                 req["expected"] = "measured " + req["property"]
@@ -69,7 +80,8 @@ class Assignment(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.data = make_data(temp.name, "direct", run="20261227T000000Z-0abcdef01234")
         self.key = "audit:Z-42"
-        self.data.update(mode="verify", cases=[dict(id=self.key, title="Peer record")],
+        self.data.update(mode="verify", cases=[dict(id=self.key, title="Peer record",
+                         attack_summary="A writer changes the record for a peer.")],
                          reviewed_evidence={self.key: {}})
         self.host = FakeHost(temp.name, self.data)
         self.work = Path(self.data["workspace"])
@@ -83,7 +95,23 @@ class Assignment(unittest.TestCase):
         from live_replay import replay
         value = {"outcome": "reproduced", "observation": observation,
                  "response_urls": [self.host.endpoint], **extra}
-        return replay(self.data, self.host, self.helper, runner=lambda *a, **k: (0, json.dumps(value).encode()))
+        def runner(data, host, argv, **kwargs):
+            if observation.startswith("{"):
+                rid = data["_replay_id"]
+                proof = json.loads(observation)
+                event = dict(fresh_session=True, run=data["run"], assignment=data["run"], replay=rid, cases=[self.key],
+                             url=self.host.endpoint, session="visit", control_session="control",
+                             identity=dict(session="visit", authority="peer", url=self.host.endpoint),
+                             measurements=[{k: c[k] for k in ("case", "requirement", "value")} for c in proof["checks"]],
+                             actor="writer", authority="peer", event="changes the record", state="measured state",
+                             method="browser", control="negative control", observed="marker set in independent session",
+                             state_changes=[], impact="other", browser_marker=proof.get("browser_marker"),
+                             related=[digest(r) for r in proof.get("related", [])])
+                if "effective_control" in proof:
+                    event.update(effective_control=True)
+                write_event(host, data, rid, event)
+            return 0, json.dumps(value).encode()
+        return replay(self.data, self.host, self.helper, runner=runner)
 
     def test_large_proof_and_missing_page(self):
         from live_bundle import load_records
@@ -104,6 +132,22 @@ class Assignment(unittest.TestCase):
         self.assertTrue(bad["limitation"])
         self.assertEqual(bad["result"]["outcome"], "unresolved")
 
+    def test_post_replay_witness_edit_blocks_publication_and_ledger_edits_cannot_prove_a_case(self):
+        from live_bundle import load_records
+        from live_proof import reconcile
+        rid = self.record(json.dumps(self.observed(browser_marker=True)))["id"]
+        put(self.work / "verification-coverage.json", [{"status": "proven", "case": "invented"}])
+        bundle = load_records(self.data, self.host.state)
+        row = dict(cases=[self.key], replays=[rid], outcome="reproduced", observation="measured",
+                   assessment=dict(replay=rid, effect="other"))
+        bundle["case_replays"] = [row]
+        reconcile(self.data, [row], bundle)
+        self.assertEqual({x["case"] for x in bundle["verification_coverage"]}, {self.key})
+        path = self.host.state / "runs" / self.data["run"] / "witness" / (rid + ".json")
+        put(path, dict(json.loads(path.read_text()), authority="other"))
+        with self.assertRaisesRegex(ValueError, "changed after replay"):
+            load_records(self.data, self.host.state)
+
     def test_bound_plan_and_sticky_cancellation(self):
         from live_assignments import bind
         from live_supervisor import cancel_run
@@ -121,7 +165,7 @@ class Assignment(unittest.TestCase):
                   for r in self.plan["investigations"][0]["requirements"]]
         return dict({"fresh_session": True, "method": "browser", "control": "negative control",
                      "observed": "marker set in independent session", "browser_marker": True, "impact": "other",
-                     "checks": checks, "state_changes": []}, **replace)
+                     "checks": checks, "state_changes": [], "path": "edit", "session": "visit"}, **replace)
 
     def test_require_actual_identity_environment_and_impact(self):
         from live_proof import reconcile
@@ -234,7 +278,8 @@ class Paired(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.data = make_data(temp.name, "both", run="20261227T000000Z-0abcdef01234")
         self.key = "audit:Z-42"
-        self.data.update(mode="verify", cases=[dict(id=self.key, title="Peer record")],
+        self.data.update(mode="verify", cases=[dict(id=self.key, title="Peer record",
+                         attack_summary="A writer changes the record for a peer.")],
                          reviewed_evidence={self.key: {"review": {"status": "needs_environment"}}})
         self.host = FakeHost(temp.name, self.data)
         self.work = Path(self.data["workspace"])
@@ -295,11 +340,27 @@ class Paired(unittest.TestCase):
         checks = [dict(case=self.key, requirement=r["id"], value=r["expected"], evidence="Fixture control")
                   for r in self.plan["investigations"][0]["requirements"]]
         evidence = dict(method="browser", fresh_session=True, observed="peer", control="owner", state_changes=[],
+                        session="visit", path="edit",
                         checks=checks, browser_marker=True, impact="other")
         value = {"outcome": "reproduced", "observation": json.dumps(evidence), "response_urls": [self.host.endpoint]}
-        receipt = replay(self.data, self.host, "helpers/independent.py", runner=lambda *a, **k: (0, json.dumps(value).encode()))
+        def runner(data, host, argv, **kwargs):
+            rid = data["_replay_id"]
+            event = dict(fresh_session=True, run=data["run"], assignment=data["run"], replay=rid, cases=[self.key],
+                         url=self.host.endpoint, session="visit", control_session="control",
+                         identity=dict(session="visit", authority="peer", url=self.host.endpoint),
+                         measurements=[{k: c[k] for k in ("case", "requirement", "value")} for c in checks],
+                         actor="writer", authority="peer", event="changes the record", state="measured state",
+                         method="browser", control="owner", observed="peer", state_changes=[],
+                         impact="other", browser_marker=True)
+            write_event(host, data, rid, event)
+            return 0, json.dumps(value).encode()
+        receipt = replay(self.data, self.host, "helpers/independent.py", runner=runner)
         bundle = load_records(self.data, self.host.state)
         oid, rid = "artex:7:19", receipt["id"]
+        from live_proof import reconcile
+        bundle["case_replays"] = [dict(cases=[self.key], replays=[rid])]
+        reconcile(self.data, [dict(cases=[self.key], outcome="reproduced", observation="peer",
+                                   assessment=dict(replay=rid, effect="other"))], bundle)
         bundle["reviews"] = [dict(observation_id=oid, cases=[self.key], replays=[rid], outcome="reproduced")]
         row = dict(observation_id=oid, case=self.key, requirement="R2", replay=rid,
                    fact="Fixture control", reason="Identifies the control path.")
@@ -329,7 +390,7 @@ class Paired(unittest.TestCase):
         self.assertFalse(self.goals)
 
     def test_foreign_reference_cleanup_and_stop(self):
-        from live_supervisor import cancel_run
+        from live_supervisor import cancel_run, recover_orphans
         first = self.execute()
         self.request(first["assignment"], "What happened?", ["artex:7:999"])
         with self.assertRaisesRegex(ValueError, "foreign"):
@@ -339,9 +400,15 @@ class Paired(unittest.TestCase):
         second = self.execute(True)
         self.assertEqual([r["status"] for r in second["engines"]], ["cleanup_failed", "not_started"])
         self.request(second["assignment"], "Another?", [])
-        with self.assertRaisesRegex(ValueError, "containment"):
+        with self.assertRaisesRegex(RuntimeError, "containment"):
             self.execute(True)
         self.host.cleanup_error = None
+        with self.assertRaisesRegex(RuntimeError, "input unavailable"):
+            recover_orphans(self.host)
+        self.assertTrue((self.host.state / "cleanup-pending.json").is_file())
+        with patch("live_supervisor.prepared", return_value=self.data):
+            recover_orphans(self.host)
+        self.assertFalse((self.host.state / "cleanup-pending.json").exists())
         self.execute(True)
         cancel_run(self.data["run"], self.host.state)
         with self.assertRaisesRegex(ValueError, "cancelled"):

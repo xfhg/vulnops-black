@@ -159,8 +159,8 @@ def input_record(root, mode, engine, scope_path, declared, *, target=None, appli
     if mode == "verify":
         from live_investigation import initialize
         data["reviewed_evidence"] = evidence or {}
-        initialize(data)
         data["case_reconciliation"] = True  # Previously prepared runs can still finish.
+        initialize(data)
     atomic_json(working / "input.json", data)
     return data
 

@@ -71,7 +71,7 @@ class AuditHandoff(unittest.TestCase):
         data = self.prepare("strix")
         work = self.root / "controller"
         work.mkdir()
-        sx = live_strix.Strix(SimpleNamespace(state=self.root, pins=locks()))
+        sx = live_strix.Strix(SimpleNamespace(state=self.root, pins=locks(), verify_network=lambda: {}))
         sx.hosts = "127.0.0.1 localhost"
         sx.gateway = {"LIVE_LLM_MODEL": "fake", "LIVE_LLM_API_KEY": "private-value", "LIVE_LLM_BASE_URL": "http://local"}
         with patch.object(tempfile, "mkdtemp", return_value=str(work)), patch.object(os, "chown"), \

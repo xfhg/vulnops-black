@@ -53,6 +53,11 @@ def dispatch(data, host, *, follow=False, cancelled=lambda: False, execute_task=
     """Call under supervisor ownership. A repeat is a read of the original immutable receipts."""
     from live_bundle import load_records
     from live_supervisor import execute, publish_engine_records
+    from live_cleanup import pending
+    if pending(host.state):
+        raise RuntimeError("restore containment before an assignment")
+    if cancelled():
+        raise InterruptedError("cancelled before assignment")
     record = bind(data, host.state)
     entry = record["assignments"][-1]
     if follow:
@@ -73,6 +78,8 @@ def dispatch(data, host, *, follow=False, cancelled=lambda: False, execute_task=
                 except RuntimeError as exc:
                     raise ValueError("restore containment before continuing") from exc
                 record["restored"] = failed
+            if cancelled():
+                raise InterruptedError("cancelled before continuation")
             entry = authorize(data, record, bundle, request)
             record["assignments"].append(entry)
             save(data, host.state, record)
@@ -81,6 +88,8 @@ def dispatch(data, host, *, follow=False, cancelled=lambda: False, execute_task=
         from live_supervisor import private_records
         rows, _ = private_records(task, host.state, complete=False)
         if not rows:
+            if cancelled():
+                raise InterruptedError("cancelled before execution")
             try:
                 (execute_task or execute)(task, host, cancelled=cancelled)
             except (OSError, RuntimeError, ValueError) as exc:

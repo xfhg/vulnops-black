@@ -13,7 +13,7 @@ function inside(directory, file) {
 function editorCanWrite(raw, cwd, run) {
   if (typeof raw !== "string" || !raw || /^[@~]|[:#\\[\]\x00-\x1f]/.test(raw) || raw.split("/").includes("..")) return false;
   const file = path.resolve(cwd, raw.replace(/[\u00a0\u2000-\u200a\u202f\u205f\u3000]/g, " "));
-  if (run.scoped && !inside(run.workspace, file)) return false;
+  if (!inside(run.workspace, file)) return false;
   if (run.sources.some(source => inside(source, file)) || (inside(run.root, file) && !inside(run.workspace, file))) return false;
   for (let part = file; part !== path.dirname(part); part = path.dirname(part)) {
     try {
@@ -183,26 +183,16 @@ export function installLiveVerification(pi, sessionState, parseArgs) {
       }
       return toolResult(await pi.exec("python3", [run.engineScript, ...args], {cwd: run.root, signal, timeout: 0}));
     }
-    // Give probes the host filesystem and network. Protect the checkout (including active
-    // OMP state) and any separately imported evidence; only this run's workspace overlays them.
-    const args = ["--die-with-parent", "--bind", "/", "/", "--dev-bind", "/dev", "/dev",
-      "--ro-bind", run.root, run.root];
-    for (const source of run.sources) args.push("--ro-bind", source, source);
-    for (const [key, value] of Object.entries(process.env)) {
-      if (!key.startsWith("VULNOPS_LIVE_HOST_")) continue;
-      const name = key.slice("VULNOPS_LIVE_HOST_".length);
-      args.push(...(value ? ["--setenv", name, value] : ["--unsetenv", name]));
-    }
-    args.push("--bind", run.workspace, run.workspace, "--chdir", path.resolve(run.workspace, params.cwd ?? "."),
-      "/bin/bash", "-o", "pipefail", "-c", '/bin/bash -c "$1" 2>&1 | python3 "$2" --stream',
-      "live-verification", command, path.join(run.root, "scripts/redact-output.py"));
+    // Use the same mount and environment policy as direct replay.
+    const args = [run.script, "shell", run.run, "--cwd", path.resolve(run.workspace, params.cwd ?? "."),
+      "--command=" + command];
     if (process.env.VULNOPS_LINUX_AGENT_EGRESS === "policy_only") {
       // Keep OMP's own job, PTY, cancellation and timeout handling in the normal lab profile.
       const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
-      return ctx.invokeTool({ ...params, timeout: 0, cwd: run.workspace, command: ["bwrap", ...args].map(quote).join(" ") }, { signal });
+      return ctx.invokeTool({ ...params, timeout: 0, cwd: run.workspace, command: ["python3", ...args].map(quote).join(" ") }, { signal });
     }
     // An enforced ordinary shell already has a private network. Start this explicit
     // live probe from the host so it can still reach the lab.
-    return toolResult(await pi.exec("bwrap", args, { cwd: run.root, signal, timeout: 0 }));
+    return toolResult(await pi.exec("python3", args, { cwd: run.root, signal, timeout: 0 }));
   };
 }

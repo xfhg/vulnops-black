@@ -153,7 +153,7 @@ class Strix:
             raise RuntimeError("Strix controller UID is already allocated")
         if self.command(["pgrep", "-u", str(UID)], check=False).returncode != 1:
             raise RuntimeError("Strix controller UID is busy")
-        net = json.loads(self.command(["docker", "network", "inspect", self.network]).stdout)[0]
+        net = self.host.verify_network()
         if net.get("Containers"):
             raise RuntimeError("Strix needs the live bridge to itself")
         self.gateway = gateway
@@ -186,7 +186,8 @@ class Strix:
             os.chown(path, UID, UID)
         extract(self.host.state, self.pin, self.work / "strix")
         hosts = sandbox_hosts(data["scope"], data["endpoints"])
-        self.proxy = endpoint(self.work / "api.sock", UID, self.pin["image"], self.network, run, hosts)
+        self.host.verify_network()
+        self.proxy = endpoint(self.work / "api.sock", UID, self.pin["image"], self.network, run, hosts, host=self.host)
         self.proxy.__enter__()
         env = dict(PATH="/usr/local/bin:/usr/bin:/bin", USER="vulnops-strix", HOME="/home", TMPDIR="/tmp", LANG="C.UTF-8",
                    DOCKER_HOST="unix:///api.sock", STRIX_IMAGE=self.pin["image"], STRIX_RUN_ID=run,
@@ -320,7 +321,11 @@ class Strix:
         if self.proxy:
             self.proxy.__exit__(None, None, None)
             self.proxy = None
-        query = ["docker", "ps", "-aq", "--filter", "label=" + LABEL + "=" + run]
+        # A recovered supervisor has no Popen handle. Keep the UID deny rule until
+        # the controller and all its children have actually disappeared.
+        if self.command(["pgrep", "-u", str(UID)], check=False).returncode != 1:
+            raise RuntimeError("cannot confirm Strix controller shutdown")
+        query = ["docker", "ps", "-aq", "--no-trunc", "--filter", "label=" + LABEL + "=" + run]
         ids = self.command(query).stdout.split()
         if ids:
             self.command(["docker", "rm", "-f", "-v", *ids], timeout=60)

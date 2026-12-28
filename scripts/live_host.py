@@ -20,6 +20,7 @@ from urllib.request import urlopen
 from live_gateway import audit_gateway
 from live_api import Artex, AntiFox, APIError, check_gateway
 import live_strix
+import live_cleanup
 from live_contract import ROOT, NEVER, atomic_json, checked_json, digest, locks, resolve, safe_text, validate_compiled
 
 STATE = Path("/var/lib/vulnops-live")
@@ -217,7 +218,7 @@ def compose_document(state=STATE, pins=None):
     return doc
 
 
-def nft_rules(scope=None, infrastructure=(), protected=(), *, exists=False, controller=None):
+def nft_rules(scope=None, infrastructure=(), protected=(), *, controller=None):
     if scope is not None:
         validate_compiled(scope)
     def rules(rows, verdict):
@@ -234,7 +235,9 @@ def nft_rules(scope=None, infrastructure=(), protected=(), *, exists=False, cont
     blocked = rules(deny, "drop") + rules(scope["exclusions"] if scope else [], "drop")
     outgoing = blocked + rules(infrastructure, "accept") + rules(reserved, "drop")
     outgoing += rules(scope["targets"] if scope else [], "accept") + ["    counter drop"]
-    lines = (["delete table inet vulnops_live"] if exists else []) + ["table inet vulnops_live {",
+    # Idempotent add, delete and recreation are one atomic nft transaction.
+    # No preliminary inspection can mistake an error for an empty table.
+    lines = ["add table inet vulnops_live", "delete table inet vulnops_live", "table inet vulnops_live {",
         "  chain forward {", "    type filter hook forward priority -10; policy accept;",
         f'    iifname != "{BRIDGE}" return', *outgoing, "  }", "  chain input {",
         "    type filter hook input priority -10; policy accept;", f'    iifname != "{BRIDGE}" return',
@@ -251,10 +254,20 @@ def nft_rules(scope=None, infrastructure=(), protected=(), *, exists=False, cont
 
 def close_firewall():
     """Works before Docker starts, including on host boot."""
-    exists = command(["nft", "list", "table", "inet", "vulnops_live"], check=False).returncode == 0
-    rules = nft_rules(exists=exists, controller=[] if (STATE / live_strix.ACTIVE).exists() else None)
+    rules = nft_rules(controller=[] if (STATE / live_strix.ACTIVE).exists() else None)
     command(["nft", "--check", "-f", "-"], data=rules)
     command(["nft", "-f", "-"], data=rules)
+
+
+def verify_idle_tasks(tasks):
+    """The same strict inventory check applies before and after the service restart."""
+    terminal = {"done", "completed", "failed", "timeout", "cancelled", "archived", "paused"}
+    for task in tasks:
+        if (not isinstance(task, dict) or type(task.get("paused", False)) is not bool
+                or not re.fullmatch(r"[1-9][0-9]*", str(task.get("id", "")))
+                or not isinstance(task.get("name"), str) or not task["name"].strip()
+                or task.get("status") not in terminal):
+            raise RuntimeError("unreconciled active or malformed task before launch")
 
 
 class Host:
@@ -264,6 +277,8 @@ class Host:
         self.values = read_env(env_file)
         self.compose_path = self.state / "compose.json"
         self.strix = None
+        self.network_id = None
+        self.active_engine = None
 
     def environment(self):
         values = {**os.environ, **self.values}
@@ -276,10 +291,11 @@ class Host:
     def model_access(self):
         # A partial explicit override must never silently use the operator's quota.
         if any(self.values.get(key, "").strip() for key in GATEWAY_KEYS):
-            yield gateway(self.values)
+            settings = gateway(self.values)
+            self.verify_network()
+            yield settings
             return
-        self.ensure_network()
-        network = json.loads(command(["docker", "network", "inspect", NETWORK]).stdout)[0]
+        network = self.verify_network()
         address = next((row["Gateway"] for row in network["IPAM"]["Config"] if row.get("Gateway")
                         and ipaddress.ip_address(row["Gateway"]).version == 4), None)
         if not address:
@@ -321,25 +337,123 @@ class Host:
             private.chmod(0o700)
         os.chown(data, 0, 10001)
         data.chmod(0o750)
-        private_json(self.compose_path, compose_document(self.state, self.pins))
+        document = compose_document(self.state, self.pins)
+        guard = live_cleanup.pending(self.state)
+        if guard:
+            for service in document["services"].values():
+                service["labels"]["com.vulnops.live.operation"] = guard["id"]
+            document["services"]["artex-runner"]["environment"]["ARTEX_TASK_NET_PREFIX"] = self.worker_prefix()
+        private_json(self.compose_path, document)
 
-    def ensure_network(self):
-        result = command(["docker", "network", "inspect", NETWORK], check=False)
-        if result.returncode:
+    def provision_network(self):
+        names = command(["docker", "network", "ls", "--format", "{{.Name}}"]).stdout.splitlines()
+        if NETWORK not in names:
             command(["docker", "network", "create", "--driver", "bridge", "--opt", "com.docker.network.bridge.name=" + BRIDGE,
                      "--opt", "com.docker.network.bridge.enable_icc=false", "--label", "com.vulnops.live=true", NETWORK])
-        else:
-            row = json.loads(result.stdout)[0]
-            if row.get("Labels", {}).get("com.vulnops.live") != "true" or row.get("Options", {}).get("com.docker.network.bridge.name") != BRIDGE:
-                raise ValueError("the live-engine network name belongs to another deployment")
+        self.verify_network()
+
+    def verify_network(self):
+        rows = json.loads(command(["docker", "network", "inspect", NETWORK]).stdout)
+        if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):
+            raise RuntimeError("invalid live network inspection")
+        row = rows[0]
+        options = row.get("Options") or {}
+        if (row.get("Name") != NETWORK or row.get("Driver") != "bridge"
+                or not isinstance(row.get("Id"), str) or not re.fullmatch("[0-9a-f]{64}", row["Id"])
+                or self.network_id not in (None, row["Id"])
+                or not isinstance(row.get("Labels"), dict) or row["Labels"].get("com.vulnops.live") != "true"
+                or not isinstance(options, dict) or not isinstance(row.get("Containers"), dict)
+                or options.get("com.docker.network.bridge.name") != BRIDGE
+                or options.get("com.docker.network.bridge.enable_icc") != "false"
+                or not (Path("/sys/class/net") / BRIDGE / "bridge").is_dir()):
+            raise RuntimeError("untrusted or replaced live network bridge")
+        self.network_id = row["Id"]
+        return row
+
+    def verify_attachment(self, info, *, engine=None, allow_workers=False):
+        attached = info["NetworkSettings"]["Networks"]
+        expected = {NETWORK}
+        if engine:
+            private = PROJECT + "_" + engine + "-private"
+            expected.add(private)
+            internal, = json.loads(command(["docker", "network", "inspect", private]).stdout)
+            members = {info["Id"]}
+            for name in self.dependencies(engine):
+                ids = self.service_ids(name)
+                if len(ids) != 1 or ids[0] in members:
+                    raise RuntimeError("unexpected private engine dependency")
+                members.add(ids[0])
+            if (internal.get("Name") != private or internal.get("Internal") is not True or internal.get("Driver") != "bridge"
+                    or not isinstance(internal.get("Containers"), dict) or set(internal["Containers"]) != members
+                    or any((internal.get("Options") or {}).get("com.docker.network.bridge.gateway_mode_" + family)
+                           != "isolated" for family in ("ipv4", "ipv6"))
+                    or any(entry.get("Gateway") for entry in (internal.get("IPAM") or {}).get("Config", []))
+                    or not internal.get("Id") or attached.get(private, {}).get("NetworkID") != internal["Id"]
+                    or (internal.get("Labels") or {}).get("com.docker.compose.project") != PROJECT):
+                raise RuntimeError("unexpected private engine network")
+        network = self.verify_network()
+        if (set(attached) != expected or attached[NETWORK].get("NetworkID") != self.network_id
+                or not info["State"]["Running"] or info["Id"] not in network["Containers"]
+                or not allow_workers and set(network["Containers"]) != {info["Id"]}):
+            raise RuntimeError("unexpected live network attachment")
+        extra = set(network["Containers"]) - {info["Id"]}
+        if extra and (engine != "artex" or not allow_workers or not extra <= set(self.worker_inventory()[0])):
+            raise RuntimeError("unknown container on the live bridge")
+
+    def service_ids(self, name):
+        query = ["docker", "ps", "-q", "--no-trunc", "--filter", "label=com.docker.compose.project=" + PROJECT,
+                 "--filter", "label=com.docker.compose.service=" + name]
+        ids = command(query).stdout.split()
+        labels = ["--filter", "label=com.vulnops.live.internal=isolated"]
+        guard = live_cleanup.pending(self.state)
+        if guard:
+            labels.extend(["--filter", "label=com.vulnops.live.operation=" + guard["id"]])
+            if ids and guard.get("services") and ids != [guard["services"].get(name)]:
+                raise RuntimeError("live service identity changed")
+        if ids and set(command([*query, *labels]).stdout.split()) != set(ids):
+            raise RuntimeError("foreign live-engine service")
+        return ids
+
+    def verify_service(self, engine):
+        ids = self.service_ids(engine)
+        if len(ids) != 1:
+            raise RuntimeError("expected one running live-engine service")
+        info, = json.loads(command(["docker", "container", "inspect", ids[0]]).stdout)
+        if info["Id"] != ids[0]:
+            raise RuntimeError("live service identity changed")
+        self.verify_attachment(info, engine=engine, allow_workers=engine == "artex")
+        return ids[0]
+
+    def verify_sandbox(self, identity, run):
+        info, = json.loads(command(["docker", "container", "inspect", identity]).stdout)
+        if info["Id"] != identity or info["Config"]["Labels"].get("com.vulnops.live.strix") != run:
+            raise RuntimeError("foreign Strix sandbox")
+        self.verify_attachment(info)
 
     def protected_networks(self):
         out = []
+        names = command(["docker", "network", "ls", "--format", "{{.Name}}"]).stdout.splitlines()
         for name in (NETWORK, PROJECT + "_artex-private", PROJECT + "_antifox-private"):
-            result = command(["docker", "network", "inspect", name], check=False)
-            if result.returncode == 0:
-                out += [ipaddress.ip_network(row["Subnet"], strict=False) for row in json.loads(result.stdout)[0].get("IPAM", {}).get("Config", []) if row.get("Subnet")]
+            if name == NETWORK or name in names:
+                info, = json.loads(command(["docker", "network", "inspect", name]).stdout)
+                out += [ipaddress.ip_network(row["Subnet"], strict=False) for row in info["IPAM"]["Config"] if row.get("Subnet")]
         return out
+
+    def verify_opening(self):
+        if self.active_engine in ("artex", "antifox"):
+            self.verify_service(self.active_engine)
+            return
+        network = self.verify_network()
+        if self.active_engine == "strix":
+            # The proxy creates the sandbox only after the controller starts.
+            if network["Containers"]:
+                raise RuntimeError("live bridge already in use before Strix launch")
+        else:
+            guard = live_cleanup.pending(self.state)
+            if not guard or guard["operation"] != "probe" or set(network["Containers"]) != {guard.get("container")}:
+                raise RuntimeError("expected one owned probe on the live bridge")
+            info, = json.loads(command(["docker", "container", "inspect", guard["container"]]).stdout)
+            self.verify_attachment(info)
 
     def infrastructure(self, *, gateway_access=True):
         out = []
@@ -364,14 +478,18 @@ class Host:
         return out
 
     def firewall(self, scope=None, *, provider=False, dns=False):
-        exists = command(["nft", "list", "table", "inet", "vulnops_live"], check=False).returncode == 0
+        opening = scope is not None or provider or dns
+        if opening:
+            self.verify_opening()
         controller = None
         if (self.strix and self.strix.permissions) or (self.state / live_strix.ACTIVE).exists():
             controller = self.strix.permissions if self.strix and provider else []
         # While Strix runs, no gateway or DNS egress from the sandbox.
         infra = self.infrastructure(gateway_access=provider) if controller is None and (provider or dns) else ()
-        text = nft_rules(scope, infra, self.protected_networks(), exists=exists, controller=controller)
+        text = nft_rules(scope, infra, self.protected_networks() if opening else (), controller=controller)
         command(["nft", "--check", "-f", "-"], data=text)
+        if opening:
+            self.verify_opening()
         command(["nft", "-f", "-"], data=text)
 
     def client(self, engine):
@@ -389,21 +507,55 @@ class Host:
     def is_running(self, engine):
         if engine == "strix":
             return (self.state / live_strix.ACTIVE).exists()
-        return bool(command(["docker", "ps", "-q", "--filter", "label=com.docker.compose.project=" + PROJECT,
-                             "--filter", "label=com.docker.compose.service=" + engine]).stdout.strip())
+        return bool(self.service_ids(engine))
 
-    def remove_probes(self):
-        ids = command(["docker", "ps", "-aq", "--filter", "label=com.vulnops.live.probe=true"]).stdout.split()
+    def remove_probe(self, record):
+        name = record["probe"]
+        # A failed inspection is ambiguous. Only a successful exact inventory can prove absence.
+        if not re.fullmatch("vulnops-live-probe-[a-f0-9]{16}", name):
+            raise RuntimeError("invalid live probe name")
+        query = ["docker", "ps", "-aq", "--no-trunc", "--filter", "name=^/" + name + "$"]
+        ids = command(query).stdout.split()
+        if not ids:
+            operation = "label=com.vulnops.live.operation=" + record["id"]
+            if command(["docker", "ps", "-aq", "--no-trunc", "--filter", operation]).stdout.strip():
+                raise RuntimeError("recorded live probe changed name")
+            return
+        if len(ids) != 1 or record.get("container", ids[0]) != ids[0]:
+            raise RuntimeError("live probe identity changed")
+        info, = json.loads(command(["docker", "container", "inspect", ids[0]]).stdout)
+        labels = info["Config"]["Labels"]
+        if (info["Name"] != "/" + name or info["Id"] != ids[0]
+                or labels.get("com.vulnops.live.probe") != "true"
+                or labels.get("com.vulnops.live.run") != record["assignment"]
+                or labels.get("com.vulnops.live.operation") != record["id"]):
+            raise RuntimeError("live probe has a different owner")
+        command(["docker", "rm", "-f", ids[0]], timeout=60)
+        if command(query).stdout.strip():
+            raise RuntimeError("live probe remains")
+
+    def remove_probes(self, run):
+        # Older leases predate the per-operation cleanup record.
+        query = ["docker", "ps", "-aq", "--no-trunc", "--filter", "label=com.vulnops.live.probe=true",
+                 "--filter", "label=com.vulnops.live.run=" + run]
+        ids = command(query).stdout.split()
         if ids:
             command(["docker", "rm", "-f", *ids], timeout=60)
-        if command(["docker", "ps", "-aq", "--filter", "label=com.vulnops.live.probe=true"]).stdout.strip():
+        if command(query).stdout.strip():
             raise RuntimeError("live replay containers remain")
 
-    def start(self, engine):
+    def start(self, engine, *, cancelled=lambda: False, guard=None):
+        def before_launch():
+            if cancelled():
+                raise InterruptedError("cancelled before live service launch")
+            if self.verify_network().get("Containers"):
+                raise RuntimeError("live bridge already in use")
+
+        before_launch()
         self.assert_no_foreign_workers()
         self.firewall()
+        self.active_engine = engine
         if engine == "strix":
-            self.ensure_network()
             self.strix = self.client(engine)
             self.strix.health()
             return self.strix
@@ -412,8 +564,12 @@ class Host:
             self.values["ARTEX_CONTROLLER_IMAGE"] = prepare_artex(self.pins, "controller", offline=True)["Id"]
             self.values["ARTEX_WORKER_IMAGE"] = prepare_artex(self.pins, "worker", offline=True)["Id"]
             self.values["ARTEX_EGRESS_PROXY_IMAGE"] = prepare_artex(self.pins, "proxy", offline=True)["Id"]
+        if self.is_running(engine) or (guard and any(self.is_running(name) for name in self.dependencies(engine))):
+            raise RuntimeError("a live service is already running")
         self.configure_files()
+        before_launch()
         self.compose("up", "-d", "--wait", "--wait-timeout", "180", engine, timeout=240)
+        self.verify_service(engine)
         client = self.client(engine)
         # ARTEX exposes its build identity only to an authenticated session.
         client.authenticate()
@@ -421,21 +577,31 @@ class Host:
         if str(health.get("version", "")).lstrip("v") != self.pins[engine]["version"].lstrip("v"):
             raise RuntimeError(f"{engine} health version differs from the integration lock")
         tasks = client.tasks()
-        for task in tasks:
-            client.pause(task["id"])
-        # A pause persists the native state. Restart the application to terminate
-        # any subprocess that outlived its former worker before reopening egress.
+        verify_idle_tasks(tasks)
+        # Never pause unrelated tasks during bootstrap. Restart the dedicated
+        # service to retire old subprocesses before admitting any traffic.
         if tasks or (engine == "artex" and self.worker_inventory()[0]):
             self.compose("stop", "-t", "20", *([engine, "artex-runner"] if engine == "artex" else [engine]), timeout=90)
             if engine == "artex":
                 self.remove_workers()
+            before_launch()
             self.compose("up", "-d", "--wait", "--wait-timeout", "180", engine, timeout=240)
+            self.verify_service(engine)
             client = self.client(engine)
             client.authenticate()
-            if any(t.get("status") not in {"done", "completed", "failed", "timeout", "cancelled", "archived", "paused"} and not t.get("paused") for t in client.tasks()):
-                raise RuntimeError(engine + " restored an unpaused task")
+            verify_idle_tasks(client.tasks())
+        if guard:
+            services = {}
+            for name in (engine, *self.dependencies(engine)):
+                identity, = self.service_ids(name)
+                services[name] = identity
+            live_cleanup.update(self.state, guard, services=services)
         client.prepare_settings()
         return client
+
+    @staticmethod
+    def dependencies(engine):
+        return ("artex-runner", "artex-db") if engine == "artex" else ("antifox-db",)
 
     def record_traffic(self, task_id):
         if not re.fullmatch(r"[1-9][0-9]*", str(task_id)):
@@ -446,17 +612,23 @@ class Host:
         self.compose("exec", "-T", "-d", "artex", "python3", "-I", "-B", "-c", script, str(task_id))
         self.compose("exec", "-T", "artex", "python3", "-I", "-B", "-c", script, str(task_id), "check")
 
+    def worker_prefix(self):
+        guard = live_cleanup.pending(self.state)
+        return PREFIX + guard["id"] + "-" if guard else PREFIX
+
     def worker_inventory(self):
         ids = command(["docker", "ps", "-aq", "--filter", "label=artex.managed_by=artex-runner"]).stdout.split()
         if not ids:
             return [], []
         rows = json.loads(command(["docker", "inspect", *ids]).stdout)
         own, foreign = [], []
-        prefix = str(self.state / "artex/data/tasks") + "/"
+        prefix = self.worker_prefix()
+        roots = tuple(str(self.state / "artex/data" / directory) + "/" for directory in ("tasks", "egress-audit"))
         for row in rows:
             networks = row.get("NetworkSettings", {}).get("Networks", {})
             mounts = row.get("Mounts", [])
-            ours = any(name.startswith(PREFIX) for name in networks) or any(str(m.get("Source", "")).startswith(prefix) for m in mounts)
+            ours = (any(name.startswith(prefix) for name in networks)
+                    and (prefix != PREFIX or any(str(m.get("Source", "")).startswith(roots) for m in mounts)))
             (own if ours else foreign).append(row["Id"])
         return own, foreign
 
@@ -470,43 +642,41 @@ class Host:
         if own:
             command(["docker", "rm", "-f", *own], timeout=60)
         networks = command(["docker", "network", "ls", "--format", "{{.Name}}"]).stdout.split()
+        prefix = self.worker_prefix()
         for name in networks:
-            if name.startswith(PREFIX):
+            if prefix != PREFIX and name.startswith(prefix):
                 info = json.loads(command(["docker", "network", "inspect", name]).stdout)[0]
                 if info.get("Labels", {}).get("artex.managed_by") == "artex-runner" and not info.get("Containers"):
-                    command(["docker", "network", "rm", name])
+                    command(["docker", "network", "rm", info["Id"]])
 
     def cleanup(self, engine, client=None, task_id=None):
+        self.active_engine = None
         errors = []
         try:
             self.firewall()
         except Exception as exc:
             errors.append(safe_text(str(exc), 300))
         if engine == "strix":
-            (client or self.strix or self.client(engine)).close()
+            controller = client or self.strix or self.client(engine)
+            guard = live_cleanup.pending(self.state)
+            if guard and controller.active and controller.active["run"] != guard["assignment"]:
+                raise RuntimeError("foreign Strix controller")
+            controller.close()
             self.strix = None
             self.firewall()
             if errors:
                 raise RuntimeError("live-engine cleanup failed: " + "; ".join(errors))
             return
-        if client and task_id:
-            try:
-                client.pause(task_id)
-            except Exception:
-                pass  # Container termination below establishes the cleanup result.
-        names = {"artex": ["artex", "artex-runner", "artex-db"], "antifox": ["antifox", "antifox-db"]}[engine]
-        try:
-            self.compose("stop", "-t", "20", *names, timeout=90)
-        except Exception:
-            pass  # The exact project/service checks below provide a fallback.
+        names = [engine, *self.dependencies(engine)]
         for name in names:
-            query = ["docker", "ps", "-q", "--filter", "label=com.docker.compose.project=" + PROJECT,
-                     "--filter", "label=com.docker.compose.service=" + name]
             try:
-                running = command(query).stdout.split()
+                running = self.service_ids(name)
                 if running:
-                    command(["docker", "rm", "-f", *running], timeout=60)
-                if command(query).stdout.strip():
+                    command(["docker", "stop", "-t", "20", *running], check=False, timeout=90)
+                    remaining = self.service_ids(name)
+                    if remaining and set(remaining) <= set(running):
+                        command(["docker", "rm", "-f", *remaining], timeout=60)
+                if self.service_ids(name):
                     errors.append(name + " is still running")
             except Exception as exc:
                 errors.append(safe_text(str(exc), 300))
@@ -563,7 +733,7 @@ class Host:
         live_strix.install(self.state, self.pins["strix"], offline=offline)
         self.install_units()
         command(["systemctl", "enable", "--now", "docker"], timeout=60)
-        self.ensure_network()
+        self.provision_network()
         self.firewall()
         self.compose("config", "--quiet")
         sizes = {}

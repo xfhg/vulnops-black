@@ -11,10 +11,11 @@ import signal
 import subprocess
 import time
 from uuid import uuid4
+import live_cleanup
 
 from advantage_contract import inside
 from live_contract import checked_json, operator_files, sanitized, DEFAULT_ARTIFACT_LIMIT, atomic_json, checked_publication, digest, mirror_json, public_url, safe_text, url_allowed
-from live_host import NETWORK, command
+from live_host import command
 from live_supervisor import now
 from live_assignments import history
 
@@ -23,7 +24,7 @@ PART_SIZE = 128 * 1024
 
 def bounded_process(argv, *, env, timeout=None, cancelled=lambda: False, pass_fds=()):
     """Drain output without writing raw proof data to disk or allowing an OOM."""
-    process = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, start_new_session=True, pass_fds=pass_fds)
+    process = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, start_new_session=True, pass_fds=pass_fds)
     output = bytearray()
     end = time.monotonic() + timeout if timeout else float("inf")
     expired = overflow = False
@@ -72,24 +73,41 @@ def scoped_process(data, host, argv, *, cwd=None, timeout=None, cancelled=lambda
         raise InterruptedError("live probe cancelled")
     host.disk_check(data["live_config"]["min_free_disk_gib"])
     host.firewall()
+    host.verify_network()
     name = "vulnops-live-probe-" + uuid4().hex[:16]
-    attempted = False
+    guard = live_cleanup.begin(host, data, "probe", probe=name)
     try:
-        attempted = True
-        command(["docker", "create", "--pull=never", "--name", name, "--network", NETWORK, "--label", "com.vulnops.live.probe=true",
+        if cancelled():
+            raise InterruptedError("live probe cancelled")
+        created = command(["docker", "create", "--pull=never", "--name", name, "--network", host.network_id,
+                 "--label", "com.vulnops.live.probe=true", "--label", "com.vulnops.live.operation=" + guard["id"],
                  "--label", "com.vulnops.live.run=" + data["run"], "--read-only", "--cap-drop", "ALL",
                  "--security-opt", "no-new-privileges:true", "--pids-limit", "16", "--memory", "64m", "--cpus", "0.25",
                  "--entrypoint", "/usr/bin/sleep", host.pins["artex-worker"]["image"], "infinity"])
-        command(["docker", "start", name])
-        info = json.loads(command(["docker", "inspect", name]).stdout)[0]
+        cid = created.stdout.strip()
+        if not re.fullmatch("[0-9a-f]{64}", cid):
+            raise RuntimeError("invalid probe identity")
+        live_cleanup.update(host.state, guard, phase="created", container=cid)
+        if cancelled():
+            raise InterruptedError("live probe cancelled")
+        host.verify_network()
+        command(["docker", "start", cid])
+        info, = json.loads(command(["docker", "container", "inspect", cid]).stdout)
+        host.verify_attachment(info)
         pid = int(info["State"]["Pid"])
         if pid <= 0:
             raise RuntimeError("live probe network namespace did not start")
         if cancelled():
             raise InterruptedError("live probe cancelled")
         host.firewall(data["scope"], dns=True)
+        current, = json.loads(command(["docker", "container", "inspect", cid]).stdout)
+        host.verify_attachment(current)
+        if current["State"]["Pid"] != pid or cancelled():
+            raise InterruptedError("probe ownership changed or cancelled")
         env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8",
                "VULNOPS_LIVE_INPUT": data["input"]}
+        if data.get("_replay_id"):
+            env["VULNOPS_REPLAY_ID"] = data["_replay_id"]
         # Enter the owned network while privileged, then drop to the workspace
         # owner before creating the filesystem/PID sandbox. A root user mapping
         # here would otherwise expose the host's mode-0600 files to the probe.
@@ -114,38 +132,46 @@ def scoped_process(data, host, argv, *, cwd=None, timeout=None, cancelled=lambda
             host.firewall()
         except Exception as exc:
             errors.append(safe_text(str(exc), 300))
-        if attempted:
-            try:
-                inspect = command(["docker", "inspect", name], check=False)
-                if inspect.returncode == 0:
-                    labels = json.loads(inspect.stdout)[0].get("Config", {}).get("Labels", {})
-                    if labels.get("com.vulnops.live.probe") != "true" or labels.get("com.vulnops.live.run") != data["run"]:
-                        raise RuntimeError("replay container name has a different owner")
-                    command(["docker", "rm", "-f", name], timeout=60)
-                    if command(["docker", "inspect", name], check=False).returncode == 0:
-                        errors.append("live replay container remains")
-            except Exception as exc:
-                errors.append(safe_text(str(exc), 300))
+        try:
+            host.remove_probe(guard)
+        except Exception as exc:
+            errors.append(safe_text(str(exc), 300))
         if errors:
+            live_cleanup.update(host.state, guard, phase="cleanup_failed")
             raise RuntimeError("live replay cleanup failed: " + "; ".join(errors))
+        live_cleanup.complete(host.state, guard)
+
+
+def direct_command(data, argv, *, cwd=None, redact=False):
+    """Keep the host network, with only system tools and this probe's artifacts mounted."""
+    root = Path(data["harness_root"])
+    working = inside(root, root / "work/live-verification" / data["run"])
+    workspace = inside(working, working / "probes")
+    source = inside(working, working / "input.json")
+    if data["workspace"] != str(workspace) or data["input"] != str(source):
+        raise ValueError("unexpected direct probe mount")
+    target = inside(workspace, cwd or workspace)
+    env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8", "HOME": "/tmp/live-home",
+           "TMPDIR": "/tmp", "VULNOPS_LIVE_INPUT": str(source)}
+    if data.get("_replay_id"):
+        env["VULNOPS_REPLAY_ID"] = data["_replay_id"]
+    args = ["bwrap", "--die-with-parent", "--unshare-user", "--uid", "0", "--gid", "0",
+            "--disable-userns", "--unshare-pid", "--unshare-ipc", "--unshare-uts", "--new-session",
+            "--cap-drop", "ALL", "--ro-bind", "/usr", "/usr", "--tmpfs", "/tmp",
+            "--proc", "/proc", "--dev", "/dev", "--dir", env["HOME"]]
+    for entry in ("/bin", "/sbin", "/lib", "/lib64", "/etc/ssl", "/etc/ca-certificates",
+                  "/etc/pki", "/etc/nsswitch.conf", "/etc/ld.so.cache", "/etc/hosts", "/etc/resolv.conf"):
+        if Path(entry).exists():
+            args += ["--ro-bind", entry, entry]
+    if redact:
+        args += ["--ro-bind", str(root / "scripts/redact-output.py"), "/redact-output.py"]
+    args += ["--ro-bind", str(source), str(source), "--bind", str(workspace), str(workspace),
+             "--chdir", str(target), "--", *argv]
+    return args, env
 
 
 def host_process(data, host, argv, *, timeout=None, cancelled=lambda: False):
-    """Match the direct Bash mounts while keeping receipts and source publications read-only."""
-    root, workspace = data["harness_root"], data["workspace"]
-    args = ["bwrap", "--die-with-parent", "--bind", "/", "/", "--dev-bind", "/dev", "/dev",
-            "--ro-bind", root, root]
-    for source in data["sources"].values():
-        args.extend(["--ro-bind", source, source])
-    env = dict(os.environ)
-    for key, value in os.environ.items():
-        if key.startswith("VULNOPS_LIVE_HOST_"):
-            name = key.removeprefix("VULNOPS_LIVE_HOST_")
-            if value:
-                env[name] = value
-            else:
-                env.pop(name, None)
-    args.extend(["--bind", workspace, workspace, "--chdir", workspace, *argv])
+    args, env = direct_command(data, argv)
     return bounded_process(args, env=env, cancelled=cancelled)
 
 
@@ -189,14 +215,48 @@ def evidence_parts(data, result):
             yield {"observation_fragment": text[i:i + PART_SIZE // 4]}
 
 
+def attach_witness(path, receipt):
+    """Only trusted target instrumentation writes this directory, outside the probe mount."""
+    try:
+        if not path.exists():
+            receipt["witness_error"] = "No independent role and event observation for this replay."
+            return
+        if (path.parent.is_symlink() or path.is_symlink() or path.stat().st_uid != os.geteuid()
+                or path.stat().st_mode & 0o7777 != 0o600 or path.stat().st_nlink != 1):
+            raise ValueError("unsafe observation file")
+        observed = checked_publication(checked_json(path), "live-engine.schema.json", "witness")
+        identity = observed["identity"]
+        if (sanitized(observed) != observed or observed.get("fresh_session") is not True
+                or identity["session"] != observed["session"] or identity["authority"] != observed["authority"]
+                or identity["url"] not in receipt["result"]["response_urls"]
+                or observed["replay"] != receipt["id"]
+                or observed["run"] != receipt["run"] or observed["assignment"] != receipt["assignment"]
+                or observed["url"] not in receipt["result"]["response_urls"]
+                or observed["session"] == observed["control_session"]
+                or any(isinstance(v, str) and not v.strip() for v in observed.values())):
+            raise ValueError("invalid or unrelated observation")
+        receipt["witness"] = observed
+    except (OSError, ValueError, TypeError, KeyError):
+        receipt["witness_error"] = "Invalid or unrelated independent role and event observation."
+
+
 def replay(data, host, name, *, cancelled=lambda: False, runner=scoped_process):
     from live_coverage import begin_guided
     path, content = helper_bytes(data["workspace"], name)
     begin_guided(data, host.state, name)
     argv = ["python3", str(path)] if path.suffix == ".py" else ["/bin/bash", str(path)] if path.suffix == ".sh" else [str(path)]
     rid = "RP-" + uuid4().hex[:16]
+    witness = None
+    if data.get("investigation_version") == 2 or data.get("mode") == "discover":
+        witness = host.state / "runs" / data["run"] / "witness" / (rid + ".json")
+        witness.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if witness.parent.is_symlink() or witness.exists() or witness.is_symlink():
+            raise ValueError("unsafe or reused observation location")
     started = now()
-    code, raw = runner(data, host, argv, timeout=None, cancelled=cancelled)
+    if cancelled():
+        raise InterruptedError("replay cancelled")
+    execution = dict(data, _replay_id=rid) if witness else data
+    code, raw = runner(execution, host, argv, timeout=None, cancelled=cancelled)
     limitation = ""
     try:
         if raw.startswith(b"\x00record overflow"):
@@ -240,6 +300,10 @@ def replay(data, host, name, *, cancelled=lambda: False, runner=scoped_process):
         receipt.update(parts=parts, parts_sha256=digest(parts))
     if data.get("investigation_version"):
         receipt["assignment"] = history(data, host.state)["assignments"][-1]["id"]
+    elif data.get("mode") == "discover":
+        receipt["assignment"] = data["run"]
+    if witness:
+        attach_witness(witness, receipt)
     checked_publication(receipt, "live-engine.schema.json", "replay")
     saved_helper = inside(host.state / "runs" / data["run"], host.state / "runs" / data["run"] / receipt["helper_artifact"])
     saved_helper.parent.mkdir(parents=True, exist_ok=True)

@@ -19,6 +19,7 @@ from remediation_common import atomic_json
 from report_bundle import artifact_value, document, publication_identity, read_publication
 from live_intake import target_config, declared_endpoints, input_record, prepared_reply, report_case
 from live_contract import scope_file, selected_engines
+from live_investigation import check_version
 
 ROOT = Path(__file__).resolve().parents[1]
 SAST = "sast/verified-findings.json"
@@ -249,30 +250,56 @@ def prepare(root, audit_path=None, advantage_path=None, *, engine="direct", scop
             "case_count": len(cases), "sources": list(sources.values())}
 
 
-def direct_action(root, run, action, helper=None):
-    """Run without privilege. Direct replay must retain the ordinary operator's host access."""
+def direct_action(root, run, action, helper=None, *, cwd=None, command=None):
+    """Run without privilege. Only unscoped probes retain host networking."""
     from types import SimpleNamespace
     from live_assignments import bind, stop, stopped
-    from live_replay import host_process, replay
+    from live_replay import bounded_process, direct_command, host_process, replay
     from live_supervisor import ownership, owns_run
     working = inside(root, root / "work/live-verification" / component(run))
     data = document(working, "input.json")
+    check_version(data, working)
     if (data["run"] != run or data["engine"] != "direct" or data.get("scope")
             or data["workspace"] != str(working / "probes") or data["harness_root"] != str(root)):
         raise ValueError("invalid direct execution owner")
     host = SimpleNamespace(state=working / "authority")
+    revoked = host.state / "revoked-owner.json"
     if action == "cancel":
-        stop(host.state, run)
+        try:
+            stop(host.state, run)
+        except (OSError, ValueError):
+            # This authority directory belongs only to the validated direct run.
+            # Revoke the live lease without writing new data or signalling a PID
+            # from an operator-writable file. Keep the fault visible to the caller.
+            lease = host.state / "current-run.json"
+            if lease.is_file() and document(host.state, lease.name).get("run") == run:
+                try:
+                    lease.replace(revoked)
+                except OSError:
+                    lease.unlink(missing_ok=True)
+            raise
         return {"cancelled": True}
+
     def cancelled():
+        if revoked.exists() or stopped(host.state, run):
+            return True
         if not owns_run(host.state, run):
             stop(host.state, run)
             return True
-        return stopped(host.state, run)
+        return False
 
     with ownership(data, host.state, working / "direct.lock"):
         if cancelled():
             raise InterruptedError("direct run was cancelled or lost its owner")
+        if action == "shell":
+            if stopped(host.state, run) or Path(data["output"]).exists():
+                raise ValueError("direct run is closed")
+            argv = ["/bin/bash", "-o", "pipefail", "-c",
+                    '/bin/bash -c "$1" 2>&1 | python3 -I /redact-output.py --stream', "live-verification", command]
+            args, env = direct_command(data, argv, cwd=cwd, redact=True)
+            code, output = bounded_process(args, env=env, cancelled=cancelled)
+            sys.stdout.buffer.write(output)
+            return code if 0 <= code <= 255 else 1
         if action == "continue":
             from live_gaps import dispatch
             return dispatch(data, host, follow=True, cancelled=cancelled)
@@ -287,7 +314,17 @@ def prose(value):
 
 
 def finish(root, run, *, bundle=None, host=None, cancelled=lambda: False):
-    data = document(root, f"work/live-verification/{component(run)}/input.json")
+    working = inside(root, root / "work/live-verification" / component(run))
+    data = document(working, "input.json")
+    if not data.get("scope"):
+        from live_supervisor import host_lock
+        with host_lock(working / "authority", working / "direct.lock"):
+            return _publish(root, run, data, bundle, host, cancelled)
+    return _publish(root, run, data, bundle, host, cancelled)
+
+
+def _publish(root, run, data, bundle, host, cancelled):
+    check_version(data, root / "work/live-verification" / run)
     out = inside(root, root / "scans" / component(data["application"]) / "live-verifications" / run)
     if data["output"] != str(out) or data["run"] != run:
         raise ValueError("live verification destination mismatch")
@@ -305,6 +342,8 @@ def finish(root, run, *, bundle=None, host=None, cancelled=lambda: False):
     attachments = set()
     sources = {}
     lines = ["# Live verification", ""]
+    if data["cases"] and data.get("investigation_version", 0) < 2:
+        lines.extend(["Legacy verification · This run predates role and event evidence checks.", ""])
     for kind, source in data["sources"].items():
         relative = os.path.relpath(Path(source) / "report/security-report.md", out)
         sources[kind] = str(Path(relative).with_suffix(".json"))
@@ -415,6 +454,8 @@ def finish(root, run, *, bundle=None, host=None, cancelled=lambda: False):
         if data.get("investigation_version"):
             publication.update(application=data["application"], execution_kind="live-verification",
                                publication_status="complete", related_discoveries=bundle["related"])
+        if data["cases"]:
+            publication["investigation_version"] = data.get("investigation_version", 0)
         encoded = atomic_json(staged / "results.json", publication)
         if publication.get("related_discoveries"):
             from live_related import source_leads
@@ -450,6 +491,10 @@ if __name__ == "__main__":
     sub.add_parser("finish").add_argument("run")
     sub.add_parser("cancel").add_argument("run")
     sub.add_parser("continue").add_argument("run")
+    shell = sub.add_parser("shell")
+    shell.add_argument("run")
+    shell.add_argument("--cwd", required=True)
+    shell.add_argument("--command", required=True)
     helper = sub.add_parser("replay")
     helper.add_argument("run")
     helper.add_argument("helper")
@@ -460,7 +505,9 @@ if __name__ == "__main__":
                                      scope_path=options.scope, case_id=options.case_id, from_audit=options.from_audit)))
         elif options.action == "finish":
             print(finish(ROOT, options.run))
+        elif options.action == "shell":
+            sys.exit(direct_action(ROOT, options.run, "shell", cwd=options.cwd, command=options.command))
         else:
             print(json.dumps(direct_action(ROOT, options.run, options.action, getattr(options, "helper", None))))
-    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError) as exc:
         parser.exit(1, f"[live-verification] {exc}\n")

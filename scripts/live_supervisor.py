@@ -11,7 +11,8 @@ import signal
 import time
 
 from live_artex import attend
-from live_api import TransportError
+import live_cleanup
+from live_api import TaskMismatch, TransportError, owned_task, require_identity
 from live_assignments import current, stop, stopped
 from advantage_contract import component, inside
 from live_contract import ENGINES, ROOT, atomic_json, checked_json, checked_publication, config, digest, locks, safe_text, selected_engines, url_allowed, validate_compiled
@@ -40,6 +41,9 @@ def prepared(path):
     expected_workspace = expected.parent / "probes"
     if inside(ROOT, data.get("workspace", "")) != expected_workspace.resolve():
         raise ValueError("live workspace differs from its prepared owner")
+    if mode == "verify":
+        from live_investigation import check_version
+        check_version(data, expected.parent)
     validate_compiled(data["scope"])
     config(values=data["live_config"])
     if not selected_engines(data["engine"]) and mode != "verify":
@@ -64,7 +68,8 @@ def process_start(pid):
 
 
 def owner_alive(lease):
-    return bool(lease.get("start_ticks")) and process_start(lease.get("pid", 0)) == lease["start_ticks"]
+    return (isinstance(lease, dict) and type(lease.get("pid")) is int and lease["pid"] > 1
+            and bool(lease.get("start_ticks")) and process_start(lease["pid"]) == lease["start_ticks"])
 
 
 def owns_run(state, run):
@@ -77,8 +82,13 @@ def owns_run(state, run):
         return False
 
 
+class OwnerBusy(RuntimeError):
+    pass
+
+
 @contextmanager
-def ownership(data, state=STATE, lock_path=LOCK, *, recover=None, lease_seconds=None):
+def host_lock(state, lock_path):
+    """The kernel lock is authoritative, even if the lease is missing or damaged."""
     state, lock_path = Path(state), Path(lock_path)
     state.mkdir(parents=True, exist_ok=True, mode=0o700)
     lock_path.parent.mkdir(parents=True, exist_ok=True)
@@ -86,11 +96,24 @@ def ownership(data, state=STATE, lock_path=LOCK, *, recover=None, lease_seconds=
         try:
             fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            lease = checked_json(state / "current-run.json") if (state / "current-run.json").is_file() else {}
-            raise RuntimeError("live engine is busy with run " + str(lease.get("run", "unknown"))) from None
+            raise OwnerBusy("live engine is busy") from None
+        yield
+
+
+@contextmanager
+def ownership(data, state=STATE, lock_path=LOCK, *, recover=None, lease_seconds=None):
+    state = Path(state)
+    with host_lock(state, lock_path):
+        current_path = state / "current-run.json"
+        previous = checked_json(current_path) if current_path.is_file() else None
+        if previous and owner_alive(previous):
+            raise RuntimeError("live engine is busy with an active owner")
+        if previous and not recover and state == STATE:
+            raise RuntimeError("recover the previous supervisor before maintenance")
         if recover:
-            previous = checked_json(state / "current-run.json") if (state / "current-run.json").is_file() else None
             recover(previous)
+        if live_cleanup.pending(state) is not None:
+            raise RuntimeError("live cleanup still pending")
         # Live work is owned by a process identity, independent of elapsed time.
         lease = {"run": data["run"], "pid": os.getpid(), "start_ticks": process_start(os.getpid()),
                  "deadline": time.time() + lease_seconds if lease_seconds else 0,
@@ -99,7 +122,8 @@ def ownership(data, state=STATE, lock_path=LOCK, *, recover=None, lease_seconds=
         try:
             yield
         finally:
-            (state / "current-run.json").unlink(missing_ok=True)
+            if current_path.exists() and checked_json(current_path) == lease:
+                current_path.unlink()
 
 
 def private_records(data, state=STATE, *, complete=True):
@@ -155,9 +179,54 @@ def terminal_status(status):
     return "completed" if status in {"done", "completed"} else "timeout" if status == "timeout" else "cancelled" if status == "cancelled" else "failed"
 
 
+def check_receipt(data, engine, receipt, pins):
+    checked_publication(receipt, "live-engine.schema.json", "receipt")
+    if (receipt["run"] != data["run"] or receipt["engine"] != engine or receipt["input_sha256"] != digest(data)
+            or receipt["scope_sha256"] != data["scope"]["sha256"]
+            or any(receipt[key] != pins[engine][key] for key in ("image", "revision", "version"))):
+        raise TaskMismatch("stored engine receipt belongs to different input or image")
+
+
+def confirm_task(client, receipt):
+    engine, run, tid = receipt["engine"], receipt["run"], receipt["task_id"]
+    if not isinstance(tid, str) or not tid:
+        raise TaskMismatch("missing native task identifier")
+    if engine == "strix":
+        if tid != run:
+            raise TaskMismatch("foreign Strix task")
+        return  # Local controller methods also verify the active descriptor.
+    owned_task(client, engine, run, tid)
+
+
+def collect_owned(client, receipt):
+    tid = receipt["task_id"]
+    confirm_task(client, receipt)
+    client.pause(tid)
+    confirm_task(client, receipt)
+    rows = client.collect(tid)
+    confirm_task(client, receipt)
+    if any(row["task_id"] != tid or row["engine"] != receipt["engine"] for row in rows):
+        raise TaskMismatch("foreign native observations")
+    return rows
+
+
 def recover_orphans(host, previous=None):
     """Called while holding the host lock; never starts an engine."""
     host.firewall()
+    pending = live_cleanup.pending(host.state)
+    if pending:
+        previous = pending
+        if pending["operation"] == "probe":
+            host.remove_probe(pending)
+            live_cleanup.complete(host.state, pending)
+            return
+        if pending["operation"] in {"bootstrap", "export"}:
+            live_cleanup.finish_engine(host, pending)
+            return
+        if pending["operation"] != "engine" or pending["engine"] not in ENGINES:
+            raise RuntimeError("unknown pending operation")
+    elif not previous:
+        return
     data = None
     if previous and previous.get("input"):
         try:
@@ -168,55 +237,85 @@ def recover_orphans(host, previous=None):
         except (OSError, ValueError, KeyError):
             pass
     errors = []
-    for engine in ENGINES:
+    if pending and (not data or data["run"] != pending["assignment"]
+                    or data.get("parent_run", data["run"]) != pending["run"]):
+        # Deny and physically stop only the recorded operation. Keep pending
+        # until we can independently reconcile its private receipt.
+        data = None
+        errors.append("recovery input unavailable or assignment changed")
+    for engine in ([pending["engine"]] if pending else ENGINES):
         client, task_id, receipt, rows, native_status = None, None, None, [], None
+        rejected = False
         directory = host.state / "runs" / data["run"] / engine if data else None
-        if directory and (directory / "receipt.json").is_file():
-            receipt = checked_json(directory / "receipt.json")
-            if receipt.get("cleanup") == "complete" and receipt.get("status") not in {"prepared", "running"}:
-                receipt = None
-            else:
-                task_id = receipt.get("task_id")
         try:
-            if host.is_running(engine):
+            if directory and (directory / "receipt.json").is_file():
+                candidate = checked_json(directory / "receipt.json")
+                check_receipt(data, engine, candidate, host.pins)
+                if candidate.get("cleanup") != "complete" or candidate["status"] in {"prepared", "running"}:
+                    receipt = candidate
+                    task_id = receipt.get("task_id")
+            elif pending and directory:
+                errors.append("missing interrupted engine receipt")
+            if not pending and not receipt:
+                continue
+            if receipt and receipt["status"] in {"running", "prepared"} and host.is_running(engine):
+                if pending and engine in {"artex", "antifox"}:
+                    host.verify_service(engine)
                 client = host.client(engine)
                 client.authenticate()
-                tasks = client.tasks()
-                if receipt and not task_id:
-                    matches = [task for task in tasks if task.get("name") == "vulnops-" + data["run"] + "-" + engine]
-                    if len(matches) > 1:
-                        raise ValueError("multiple native tasks claim the interrupted run")
-                    if matches:
-                        task_id = receipt["task_id"] = str(matches[0]["id"])
-                for task in tasks:
-                    if str(task.get("id")) == task_id:
-                        native_status = task.get("status")
-                    client.pause(task["id"])
-                if receipt and task_id:
-                    rows = client.collect(task_id)
-                    receipt["usage"] = {k: v for k, v in client.usage(task_id).items() if type(v) in {int, float}}
+                task = owned_task(client, engine, data["run"], task_id)
+                task_id = receipt["task_id"] = str(task["id"])
+                rows = collect_owned(client, receipt)
+                usage = client.usage(task_id)
+                confirm_task(client, receipt)
+                receipt["usage"] = {k: v for k, v in usage.items() if type(v) in {int, float}}
+                native_status = task.get("status")
         except Exception as exc:
-            if receipt:
+            if not receipt:
+                errors.append(safe_text(str(exc), 400))
+            else:
                 receipt["limitations"].append("Orphan recovery collection: " + safe_text(str(exc), 400))
+                if isinstance(exc, TaskMismatch):
+                    rejected = True
+                    rows = []
+                    receipt["usage"] = {}
+            client, task_id = None, None
         try:
-            host.cleanup(engine, client, task_id)
+            host.cleanup(engine)
+            if host.is_running(engine):
+                raise RuntimeError("live engine still running after recovery")
             cleanup = "complete"
         except Exception as exc:
             cleanup = "failed"
             errors.append(safe_text(str(exc), 500))
         if receipt:
-            if not rows and (directory / "observations.json").is_file():
-                rows = checked_json(directory / "observations.json")
+            if not rejected and not rows and (directory / "observations.json").is_file():
+                saved = checked_json(directory / "observations.json")
+                if digest(saved) == receipt["observations_sha256"] and len(saved) == receipt["observation_count"]:
+                    rows = saved
+                elif pending and receipt["status"] in {"running", "prepared"} and not receipt["observation_count"]:
+                    # Interrupted between observations and receipt. Preserve the
+                    # uncommitted bytes separately and award no evidence credit.
+                    path = directory / "observations.json"
+                    archive = directory / ("uncommitted-" + digest(saved) + ".json")
+                    if not archive.exists():
+                        os.link(path, archive)
+                    receipt["limitations"].append("Uncommitted observations retained for review.")
+                else:
+                    raise ValueError("stored observations differ from interrupted receipt")
             status = terminal_status(native_status) if native_status in TERMINAL else "timeout" if 0 < receipt["deadline_unix"] < time.time() else "cancelled"
-            receipt.update(status="cleanup_failed" if cleanup == "failed" else status, cleanup=cleanup, finished_at=now())
+            if receipt["status"] in {"running", "prepared"}:
+                receipt.update(status="cleanup_failed" if cleanup == "failed" else status, finished_at=now())
+            receipt["cleanup"] = cleanup
             receipt["limitations"].extend(x for x in getattr(client, "limitations", []) if x not in receipt["limitations"])
-            receipt["limitations"].append("Recovered after the previous supervisor exited.")
+            receipt["limitations"].append("Supervisor recovery cleanup: " + cleanup + ".")
             save_record(directory, receipt, rows)
-    try:
-        host.remove_probes()
-    except Exception as exc:
-        errors.append(safe_text(str(exc), 500))
-    if data:
+    if not pending and previous and previous.get("run"):
+        try:
+            host.remove_probes(previous["run"])
+        except Exception as exc:
+            errors.append(safe_text(str(exc), 500))
+    if data and not errors:
         for engine in selected_engines(data["engine"]):
             directory = host.state / "runs" / data["run"] / engine
             if not (directory / "receipt.json").is_file():
@@ -231,6 +330,8 @@ def recover_orphans(host, previous=None):
         publish_engine_records(data, receipts, rows)
     if errors:
         raise RuntimeError("orphan cleanup failed: " + "; ".join(errors))
+    if pending:
+        live_cleanup.complete(host.state, pending)
 
 
 def publish_engine_records(data, receipts, observations):
@@ -249,6 +350,8 @@ def execute(data, host, *, cancelled=lambda: False, monotonic=time.monotonic, wa
     config(values=data["live_config"])
     if data["mode"] == "verify" and not data.get("cases"):
         raise ValueError("no eligible cases for live verification")
+    if live_cleanup.pending(host.state):
+        raise RuntimeError("restore containment before starting an engine")
     with host.model_access() as g:
         host.check_gateway()
         return run_engines(data, host, g, cancelled, monotonic, wall_time, sleep)
@@ -272,12 +375,10 @@ def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
         directory.mkdir(parents=True, exist_ok=True, mode=0o700)
         receipt_path = directory / "receipt.json"
         record_path = directory / "observations.json"
-        if receipt_path.is_file():
+        resuming = receipt_path.is_file()
+        if resuming:
             receipt = checked_json(receipt_path)
-            checked_publication(receipt, "live-engine.schema.json", "receipt")
-            if (receipt["run"] != data["run"] or receipt["engine"] != engine or receipt["input_sha256"] != digest(data)
-                    or receipt["scope_sha256"] != data["scope"]["sha256"] or any(receipt[key] != pins[engine][key] for key in ("image", "revision", "version"))):
-                raise ValueError("stored engine receipt belongs to different input or image")
+            check_receipt(data, engine, receipt, pins)
             saved = checked_json(record_path) if record_path.is_file() else []
             if receipt["cleanup"] == "complete" and receipt["status"] not in {"prepared", "running"}:
                 if digest(saved) != receipt["observations_sha256"] or len(saved) != receipt["observation_count"]:
@@ -297,7 +398,7 @@ def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
                 transition("live", data["run"], phase=engine, status="skipped")
                 continue
         atomic_json(receipt_path, receipt)
-        client, rows = None, saved
+        client, rows, guard = None, saved, None
         resources = counters()
         closed = False
         deadline = monotonic() + (receipt["deadline_unix"] - wall_time()) if receipt["deadline_unix"] else float("inf")
@@ -317,17 +418,18 @@ def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
             if cancelled():
                 raise InterruptedError("live task cancelled before start")
             host.disk_check(data["live_config"]["min_free_disk_gib"])
-            client = host.start(engine)
+            guard = live_cleanup.begin(host, data, "engine", engine=engine)
+            remaining()
+            client = host.start(engine, cancelled=cancelled, guard=guard)
+            live_cleanup.update(host.state, guard, phase="running")
+            remaining()
             profile_id = client.configure(g)
-            expected_name = "vulnops-" + data["run"] + "-" + engine
-            tasks = [task for task in client.tasks() if task.get("name") == expected_name]
-            if len(tasks) > 1:
-                raise ValueError("multiple engine tasks claim one VulnOps run")
-            if receipt["task_id"] and (not tasks or str(tasks[0]["id"]) != receipt["task_id"]):
-                raise ValueError("stored task identity no longer matches the engine")
+            task = owned_task(client, engine, data["run"], receipt["task_id"], optional=True)
+            if task and not resuming:
+                raise TaskMismatch("native task predates this receipt")
             expired = monotonic() >= deadline
-            if tasks:
-                receipt["task_id"] = str(tasks[0]["id"])
+            if task:
+                receipt["task_id"] = str(task["id"])
             if cancelled() or expired:
                 receipt["status"] = "cancelled" if cancelled() else "timeout"
             else:
@@ -335,23 +437,23 @@ def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
                 remaining()
                 host.firewall(data["scope"], provider=True)
                 remaining()
-                if not tasks:
+                if not task:
                     try:
                         receipt["task_id"] = client.create(data, profile_id)
                     except (TransportError, TimeoutError):
-                        # A lost POST response is ambiguous. Never repeat the POST.
                         host.firewall()
-                        matches = [t for t in client.tasks() if t.get("name") == expected_name]
-                        if len(matches) != 1:
-                            raise ValueError("cannot reconcile original task after lost create response")
-                        receipt["task_id"] = str(matches[0]["id"])
+                        matched = owned_task(client, engine, data["run"])
+                        receipt["task_id"] = str(matched["id"])
                         receipt["limitations"].append("Recovered native identity after lost create response.")
                         remaining()
                         host.firewall(data["scope"], provider=True)
-                if not tasks or tasks[0].get("status") not in TERMINAL:
+                if not task or task.get("status") not in TERMINAL:
+                    confirm_task(client, receipt)
                     if engine == "artex":
                         host.record_traffic(receipt["task_id"])
-                    if tasks:
+                    if task:
+                        remaining()
+                        confirm_task(client, receipt)
                         client.control(receipt["task_id"], "resume")
                 receipt["status"] = "running"
             atomic_json(receipt_path, receipt)
@@ -368,10 +470,12 @@ def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
                     receipt["status"] = "timeout"
                     break
                 try:
-                    if engine == "artex":
-                        client.pin_declared_targets(receipt["task_id"], data)
-                        remaining()
                     task = client.task(receipt["task_id"])
+                    if engine != "strix":
+                        require_identity(task, engine, data["run"], receipt["task_id"])
+                    if engine == "artex":
+                        remaining()
+                        client.pin_declared_targets(receipt["task_id"], data)
                 except (TransportError, TimeoutError):
                     remaining()
                     if not host.is_running(engine):
@@ -383,9 +487,6 @@ def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
                         atomic_json(receipt_path, receipt)
                     sleep(data["live_config"]["poll_seconds"])
                     continue
-                if str(task.get("id", receipt["task_id"])) != receipt["task_id"] or task.get("name", expected_name) != expected_name:
-                    stop(host.state, root_run)
-                    raise RuntimeError("native task ownership changed")
                 remaining()
                 status = task.get("status")
                 if status in TERMINAL:
@@ -408,10 +509,10 @@ def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
             host.firewall()
             closed = True
             client.request_budget = None
-            if receipt["task_id"]:
-                client.pause(receipt["task_id"])
-                rows = client.collect(receipt["task_id"])
         except Exception as exc:
+            if isinstance(exc, TaskMismatch):
+                stop(host.state, root_run)
+                client = None
             receipt["status"] = "cancelled" if cancelled() else "timeout" if monotonic() >= deadline else "failed"
             if client:
                 client.request_budget = None
@@ -421,27 +522,31 @@ def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
                 closed = True
             except Exception as firewall_error:
                 receipt["limitations"].append("Egress closure failed: " + safe_text(str(firewall_error), 400))
+        finally:
             if closed and client and receipt["task_id"]:
                 try:
-                    client.pause(receipt["task_id"])
-                    rows = client.collect(receipt["task_id"])
-                except Exception as collect_error:
-                    receipt["limitations"].append("Collection incomplete: " + safe_text(str(collect_error), 500))
-        finally:
+                    rows = collect_owned(client, receipt)
+                    usage = client.usage(receipt["task_id"])
+                    confirm_task(client, receipt)
+                    receipt["usage"] = {key: value for key, value in usage.items() if type(value) in {int, float}}
+                except Exception as exc:
+                    receipt["limitations"].append("Collection incomplete: " + safe_text(str(exc), 500))
+                    if isinstance(exc, TaskMismatch):
+                        stop(host.state, root_run)
+                        receipt["status"] = "cancelled"
+                        receipt["usage"] = {}
+                        rows, client = [], None
+                    elif receipt["status"] == "completed" and not rows:
+                        receipt["status"] = "failed"
             if client:
-                if closed and receipt["task_id"]:
-                    try:
-                        receipt["usage"] = {key: value for key, value in client.usage(receipt["task_id"]).items()
-                                            if type(value) in {int, float}}
-                    except Exception as exc:
-                        receipt["limitations"].append("Usage unavailable: " + safe_text(str(exc), 300))
                 if getattr(client, "native_diagnostics", None):
                     receipt["native_diagnostics"] = client.native_diagnostics
                 if getattr(client, "native_coverage", None) is not None:
                     receipt["native_coverage"] = client.native_coverage
                 receipt["limitations"].extend(x for x in getattr(client, "limitations", []) if x not in receipt["limitations"])
             try:
-                host.cleanup(engine, client, receipt["task_id"])
+                if guard:
+                    live_cleanup.finish_engine(host, guard, client if engine == "strix" else None, release=False)
                 receipt["cleanup"] = "complete"
             except Exception as exc:
                 receipt["cleanup"] = "failed"
@@ -453,31 +558,62 @@ def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
             receipts.append(receipt)
             observations.extend(rows)
             publish_engine_records(data, receipts, observations)
+            if guard and receipt["cleanup"] == "complete":
+                # Keep the durable operation until the terminal receipt and its
+                # observations have both been committed, even after shutdown.
+                live_cleanup.complete(host.state, guard)
             transition("live", data["run"], phase=engine, status=receipt["status"])
-        if receipt["cleanup"] != "complete":
+        if guard is None:
+            stop_reason = "Preflight did not establish safe ownership. This engine was not started."
+        elif receipt["cleanup"] != "complete":
             stop_reason = "The previous engine did not complete cleanup. This engine was not started."
     return {"run": data["run"], "engines": [{"engine": r["engine"], "status": r["status"], "observations": r["observation_count"]} for r in receipts],
             "observations": str(Path(data["workspace"]) / "observations.json")}
 
 
+def signal_owner(lease, sig):
+    # Pin the PID before checking its start time so a replacement never receives the signal.
+    try:
+        fd = os.pidfd_open(lease["pid"])
+    except ProcessLookupError:
+        return
+    try:
+        if owner_alive(lease):
+            try:
+                signal.pidfd_send_signal(fd, sig)
+            except ProcessLookupError:
+                pass
+    finally:
+        os.close(fd)
+
+
 def cancel_run(run, state=STATE, *, wait_seconds=30):
     path = Path(state) / "current-run.json"
-    stop(state, run)
+    component(run)
     if not path.is_file():
+        stop(state, run)
         return False
     lease = checked_json(path)
-    if lease.get("run") != run:
+    if not isinstance(lease, dict) or lease.get("run") != run:
         raise RuntimeError("another live run owns the supervisor")
+    marker_error = None
+    try:
+        stop(state, run)
+    except (OSError, ValueError) as exc:
+        # A full filesystem must not disable the physical stop.
+        marker_error = exc
     if owner_alive(lease):
-        os.kill(lease["pid"], signal.SIGTERM)
+        signal_owner(lease, signal.SIGTERM)
         deadline = time.monotonic() + wait_seconds
         while owner_alive(lease) and time.monotonic() < deadline:
             time.sleep(0.2)
         if owner_alive(lease):
-            os.kill(lease["pid"], signal.SIGKILL)
+            signal_owner(lease, signal.SIGKILL)
             deadline = time.monotonic() + 5
             while owner_alive(lease) and time.monotonic() < deadline:
                 time.sleep(0.05)
             if owner_alive(lease):
                 raise RuntimeError("the live supervisor did not exit after cancellation")
+    if marker_error:
+        raise marker_error
     return True

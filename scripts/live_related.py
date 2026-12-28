@@ -53,6 +53,12 @@ def discoveries(data, bundle):
             matches = [r for r in evidence.get("related", []) if r["case"] == key and r["effect"] == row["effect"]]
             if len(matches) != 1:
                 raise ValueError("related consequence was not independently measured")
+            if record["plan"].get("version") == 2:
+                from live_proof import observed_event
+                witness = observed_event(record, selected[key], receipt, evidence)
+                if (digest(matches[0]) not in witness.get("related", [])
+                        or witness.get("authority") != matches[0]["authority"]):
+                    raise ValueError("missing independent observation of the related consequence")
             if evidence["method"] == "browser" or selected[key]["environment"] == "browser":
                 check_session_evidence(receipt, "browser", True)
             proof = {k: matches[0][k] for k in ("authority", "consequence", "impact")}
@@ -60,7 +66,8 @@ def discoveries(data, bundle):
                 raise ValueError("different consequences need distinct effect identities")
             if rid not in result["replays"]:
                 result["replays"].append(rid)
-            result["response_urls"] = list(dict.fromkeys(result["response_urls"] + receipt["result"]["response_urls"]))
+            observed_urls = [witness["url"]] if record["plan"].get("version") == 2 else receipt["result"]["response_urls"]
+            result["response_urls"] = list(dict.fromkeys(result["response_urls"] + observed_urls))
             result.update(outcome="reproduced", proof=proof, service_risk=service_risk(None, proof["impact"]))
     return list(merged.values())
 

@@ -54,6 +54,9 @@ class StrixBoundary(unittest.TestCase):
         endpoints = [{"url": u} for u in ("https://Shop.Example./", "https://denied.example/", "https://outside.example/",
                                            "http://wrong-port.example/", "https://192.0.2.1/")]
         with patch("socket.getaddrinfo", side_effect=lambda host, *_args, **_kw: [(0, 0, 0, "", (addresses[host], 0))]):
+            from live_contract import scope_endpoints
+            scope_endpoints(scope, endpoints)
+        with patch("socket.getaddrinfo", side_effect=AssertionError):
             self.assertEqual(sandbox_hosts(scope, endpoints), ["shop.example:192.0.2.1"])
 
     def test_docker_endpoint_denies_foreign_ids_privileged_exec_and_tunnels(self):
@@ -73,7 +76,9 @@ class StrixBoundary(unittest.TestCase):
     def test_only_created_sandbox_ids_can_issue_execs(self):
         handler = object.__new__(Handler)
         handler.server = SimpleNamespace(containers=set(), execs=set(), image=PIN["image"], run=RUN,
-                                         hosts=[], network=NETWORK, closing=False, creation=nullcontext())
+                                         hosts=[], network=NETWORK, closing=False, creation=nullcontext(),
+                                         host=Mock(), exec_owners={})
+        handler.server.host.verify_network.return_value = {"Id": "c" * 64, "Containers": {}}
         handler.connection = Mock()
         handler.command = "POST"
         spec = {"Image": PIN["image"], "Cmd": ["tail", "-f", "/dev/null"], "Labels": {"strix-run-id": RUN},
@@ -90,6 +95,18 @@ class StrixBoundary(unittest.TestCase):
                 handler.forward()
         self.assertEqual(handler.server.containers, {"a" * 64})
         self.assertEqual(handler.server.execs, {"b" * 64})
+        handler.server.host.verify_sandbox.assert_called_once_with("a" * 64, RUN)
+        handler.server.host.verify_network.return_value["Containers"] = {"f" * 64: {}}
+        handler.server.host.verify_sandbox.side_effect = RuntimeError("foreign attachment")
+        for method, route, payload in (("POST", "/containers/create", json.dumps(spec).encode()),
+                                       ("POST", "/containers/" + "a" * 64 + "/start", b""),
+                                       ("PUT", "/containers/" + "a" * 64 + "/archive", b"tar")):
+            handler.command, handler.path = method, route
+            handler.headers = {"Content-Length": str(len(payload))}
+            handler.rfile = io.BytesIO(payload)
+            with patch("live_strix_docker.socket.socket") as socket, self.assertRaises((ValueError, RuntimeError)):
+                handler.forward()
+            socket.return_value.__enter__.return_value.sendall.assert_not_called()
 
     def test_gateway_only_for_controller_and_exclusion_first(self):
         api = {"networks": ["172.18.0.1/32"], "protocol": "tcp", "ports": [[8888, 8888]]}
@@ -117,11 +134,12 @@ class StrixExecution(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.state = Path(tmp.name).resolve()
-        self.host = SimpleNamespace(state=self.state, pins={"strix": PIN}, values={"LIVE_LLM_API_KEY": "fixture-key"})
+        self.host = SimpleNamespace(state=self.state, pins={"strix": PIN}, values={"LIVE_LLM_API_KEY": "fixture-key"},
+                                    verify_network=Mock())
         self.client = sx.Strix(self.host)
         self.client.active = {"run": RUN, "targets": [URL], "model": "fake", "instruction": digest("check")}
         self.client.work = self.state / "task"
-        self.client.command = Mock(return_value=SimpleNamespace(stdout=""))
+        self.client.command = Mock(return_value=SimpleNamespace(stdout="", returncode=1))
         self.client.process = Mock()
         self.client.process.poll.return_value = 2
         self.client.marker.write_text("{}")
@@ -229,18 +247,27 @@ class StrixExecution(unittest.TestCase):
     def test_cancellation_cleanup_keeps_private_results_only(self):
         self.client.process.poll.return_value = None
         self.client.process.wait.side_effect = [subprocess.TimeoutExpired("test", 10), 0]
-        self.client.command.side_effect = [SimpleNamespace(stdout=s) for s in ("sandbox", "", "")]
+        self.client.command.side_effect = [SimpleNamespace(returncode=1), *(SimpleNamespace(stdout=s) for s in ("sandbox", "", ""))]
         with patch("os.killpg") as kill:
             self.client.close()
             self.assertEqual(kill.call_count, 2)
         self.assertFalse(self.client.marker.exists())
         self.assertFalse(self.client.work.exists())
         self.assertTrue((self.state / "runs" / RUN / "strix/native/data/strix_runs/scan/run.json").is_file())
-        self.assertIn("label=" + LABEL + "=" + RUN, self.client.command.call_args_list[0].args[0])
-        self.assertEqual(self.client.command.call_args_list[1].args[0], ["docker", "rm", "-f", "-v", "sandbox"])
+        self.assertIn("label=" + LABEL + "=" + RUN, self.client.command.call_args_list[1].args[0])
+        self.assertEqual(self.client.command.call_args_list[2].args[0], ["docker", "rm", "-f", "-v", "sandbox"])
+
+    def test_strix_pid_or_inspection_failure_retains_the_marker(self):
+        self.client.process = None
+        for code in (0, 2):
+            self.client.command.return_value = SimpleNamespace(returncode=code)
+            with self.assertRaisesRegex(RuntimeError, "shutdown"):
+                self.client.close()
+            self.assertTrue(self.client.marker.exists())
 
     def test_keep_uid_deny_until_cleanup_even_without_recorded_task(self):
         host = Host.__new__(Host)
+        host.verify_network, host.active_engine = Mock(return_value={"Containers": {}}), "strix"
         host.state, host.strix = self.state, self.client
         host.protected_networks = lambda: []
         self.client.permissions = [{"networks": ["172.18.0.1/32"], "protocol": "tcp", "ports": [[8888, 8888]]}]
@@ -272,6 +299,7 @@ class StrixExecution(unittest.TestCase):
             recovered.configure({})
         with patch.object(Path, "exists", return_value=False), patch.object(recovered, "command") as cmd:
             cmd.return_value.stdout = ""
+            cmd.return_value.returncode = 1
             recovered.close()
             self.assertIn("label=" + LABEL + "=" + RUN, cmd.call_args.args[0])
         self.assertFalse(self.client.marker.exists())

@@ -9,6 +9,8 @@ from live_contract import atomic_json, checked_json, checked_publication, digest
 
 SCHEMA = "live-investigation.schema.json"
 PLAN = "investigation-plan.json"
+VERSION = 2
+ORIGIN = "investigation-origin.json"
 # These are observation requirements, not a mapping of finding classes to tools.
 RENDERED = re.compile(r"\b(?:render(?:ed|ing)? (?:page|document|html)|browser[- ](?:execution|session|effect)|"
                       r"(?:javascript|script|code) execut(?:es?|ion|ed) (?:in|on|when)|"
@@ -44,17 +46,68 @@ def seed(data, case):
             add("transition", "", "Verify the state change in " + ref + " of the reviewed claim.")
     add("capability", None, "Measure the capability obtained under the stated authority.")
     add("consequence", None, "Observe the claimed effect and its impact limits.")
-    return {"id": "I-" + digest([data["run"], key])[:20], "case": key, "claim_sha256": digest(case),
+    row = {"id": "I-" + digest([data["run"], key])[:20], "case": key, "claim_sha256": digest(case),
             "dependencies": case.get("baseline_ids", []), "question": case.get("missing_proof") or case["title"],
             "environment": "browser" if rendered else "", "environment_reason": "",
             "requirements": requirements, "facts": []}
+    if data.get("investigation_version") == VERSION:
+        # A reviewer may split conditional requirements, never drop them.
+        row.update(common=[r["id"] for r in requirements], paths=[])
+    return row
 
 
 def initialize(data):
-    data["investigation_version"] = 1
-    plan = {"run": data["run"], "deployment": deployment(data),
+    data["investigation_version"] = VERSION
+    plan = {"version": VERSION, "run": data["run"], "deployment": deployment(data),
             "investigations": [seed(data, case) for case in data["cases"]]}
     atomic_json(Path(data["workspace"]) / PLAN, plan)
+    if data.get("input"):
+        atomic_json(Path(data["input"]).parent / ORIGIN, {"version": VERSION, "input_sha256": digest(data)})
+
+
+def check_version(data, working):
+    """Consult the preparation record outside the writable probe workspace."""
+    version = data.get("investigation_version")
+    marker = Path(working) / ORIGIN
+    if version == VERSION or marker.exists() or marker.is_symlink():
+        if type(version) is not int or version != VERSION or checked_json(marker) != {
+                "version": VERSION, "input_sha256": digest(data)}:
+            raise ValueError("investigation version or prepared input changed")
+    elif "investigation_version" in data and (type(version) is not int or version != 1):
+        raise ValueError("unknown investigation version")
+
+
+def check_paths(data, row):
+    if "common" not in row or "paths" not in row:
+        raise ValueError("missing investigation paths")
+    required = {r["id"]: r["property"] for r in row["requirements"]}
+    common = set(row["common"])
+    covered = common.copy()
+    ids, citations = set(), set()
+    for path in row["paths"]:
+        branch = set(path["requires"])
+        if path["id"] in ids or branch & common:
+            raise ValueError("duplicate or overlapping proof path")
+        ids.add(path["id"])
+        covered.update(branch)
+        refs = facts(data, row["case"], path["sources"])
+        # The source supplies the alternative, never a helper or an engine.
+        if not refs or not all(isinstance(s, str) and s.strip() for s in refs.values()):
+            raise ValueError("path needs exact source statements")
+        if len(row["paths"]) > 1:
+            specific = frozenset(k for k in refs if k != "case/title")
+            if not specific or specific in citations:
+                raise ValueError("each alternative needs distinct source evidence")
+            citations.add(specific)
+        statements = [s.casefold() for ref, s in refs.items() if ref != "case/title"]
+        for field in ("actor", "authority", "event"):
+            phrase = re.escape(path[field].casefold())
+            statements = [s for s in statements if re.search(r"(?<!\w)" + phrase + r"(?!\w)", s)]
+            if not statements:
+                raise ValueError("proof path lacks source evidence for " + field)
+    if covered != set(required) or any(r not in common for r, prop in required.items()
+                                       if prop not in {"prerequisite", "transition"}):
+        raise ValueError("proof paths must account for every material requirement")
 
 
 def validate(value, definition):
@@ -94,7 +147,11 @@ def facts(data, key, paths):
 
 
 def reviewed_plan(data):
+    if data.get("input"):
+        check_version(data, Path(data["input"]).parent)
     plan = validate(checked_json(Path(data["workspace"]) / PLAN), "plan")
+    if plan.get("version", 1) != data.get("investigation_version", 1):
+        raise ValueError("investigation plan version changed")
     if plan["run"] != data["run"] or plan["deployment"] != deployment(data):
         raise ValueError("investigation plan belongs to another run or deployment")
     cases = {c["id"]: c for c in data["cases"]}
@@ -118,6 +175,10 @@ def reviewed_plan(data):
             seen.add(rid)
         if required:
             raise ValueError("missing material requirement")
+        if plan.get("version") == VERSION:
+            check_paths(data, row)
+        elif "common" in row or "paths" in row:
+            raise ValueError("legacy plan cannot contain versioned proof paths")
         facts(data, key, row["facts"])
     if cases:
         raise ValueError("investigation plan omitted a selected case")
@@ -135,6 +196,8 @@ def assignment_cases(data, plan, selected):
         brief = {"question": row["question"], "environment": row["environment"],
                  "required": [[r["property"], r["expected"]] for r in row["requirements"]],
                  "facts": facts(data, key, row["facts"])}
+        if row.get("paths"):
+            brief.update(common=row["common"], paths=row["paths"])
         result.append(dict(case, investigation=brief))
     return result
 
