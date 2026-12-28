@@ -1231,7 +1231,7 @@ class AdvantagePipelineTests(unittest.TestCase):
         first = self.native_start("investigation", self.result["task_id"])
         first["input_sha256"] = core.digest({"run_id": self.context["run_id"]})
         self.native_failure("investigation", self.result["task_id"], "Wrong global input.")
-        second = self.native_start("investigation", self.result["task_id"])
+        self.native_start("investigation", self.result["task_id"])
         self.native_failure("investigation", self.result["task_id"], "Stopped unusable draft.")
         history = copy.deepcopy(self.workers)
         self.result["attempt"] = 3
@@ -1488,7 +1488,6 @@ class AdvantagePipelineTests(unittest.TestCase):
         gap_dossier.require_cohort(self.context, "final-verification", "supplementary")
 
     def test_failed_supplementary_cohort_closes_unstarted_review_without_fabrication(self):
-        import gap_dossier
         self.admit_fixture_result()
         put(self.base / "investigation/results.json", pipeline.investigation_projection(self.context))
         _, relative = self.accepted_gap_fixture()

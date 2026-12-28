@@ -1,0 +1,16 @@
+# Lint and type-check configuration only; vulnops is not an installable package.
+# Run both with: bash scripts/lint.sh
+
+[tool.ruff]
+target-version = "py311"   # the harness requires Python 3.11+ (scripts/validate-config.sh)
+extend-exclude = ["target", "scans", "work", "remediations", ".harness", "bins", "stake"]
+
+[tool.ruff.lint]
+# Real errors only (pyflakes + syntax). Stricter rule sets are enabled in later, separate steps.
+select = ["F", "E9"]
+
+[tool.pyrefly]
+preset = "basic"
+python-version = "3.11"
+project-includes = ["scripts", "tests"]
+search-path = [".", "scripts", "tests"]

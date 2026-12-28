@@ -14,13 +14,12 @@ from contextlib import nullcontext
 from datetime import datetime, timezone
 import json
 from pathlib import Path
-import sys
 
 import advantage_contract as core
 from artifact_policy import artifact_size_limit, publication_content_error
 from evidence_refs import _parts, artifact_value, source_file
 from intrusion_contract import publish
-from objective_contract import stable_id, validate_registry
+from objective_contract import stable_id, validate_registry  # noqa: F401 (stable_id is re-exported)
 from run_lifecycle import assessment_ref, state_lock
 
 PHASE = "gap-exploration"

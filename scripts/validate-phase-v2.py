@@ -8,11 +8,11 @@ from artifact_policy import oversized_artifacts, phase_for_artifact
 from run_lifecycle import run_status, current_assessment, assessment_ref, routing_for_artifact
 from sast_contract import validate_hunt_result, validate_retained_hunt, effective_threat_model, validate_sast_evidence_accounting, validate_recon_provenance
 from campaign_contract import validate_selection
-from intrusion_contract import validate_intrusion, primitive_updates_view, result_evidence_diagnostics
+from intrusion_contract import validate_intrusion, primitive_updates_view
 from model_identity import finding_contributors, finding_diversity, diversity_summary, contributor_union, validate_provenance
 from investigation_experiments import validate_result as validate_experiment_result
-from evidence_refs import artifact_value, validate_evidence_refs
-from evidence_accounting import classify_refs, summarize, validate_non_promoted
+from evidence_refs import artifact_value
+from evidence_accounting import classify_refs, summarize
 from exploration_evidence import recon_evidence_quality
 from objective_contract import validate_investigation_document
 from dossier_contract import objective_assessments
@@ -86,7 +86,6 @@ def semantic_campaign(scan:Path,target:Path,index:dict,plan:dict,errors:list[str
                     raise ValueError("evidence record contributors differ from canonical source ownership")
             if record.get("source_kind") in {"sca","secret","tool_warning"} and contributors:raise ValueError("deterministic scanner output must not have model contributors")
         except (ValueError,OSError,KeyError,TypeError) as exc:errors.append(f"{record.get('id')}: {exc}")
-    line_counts={}
     for primitive in primitives.values():
         expected=contributor_union(*(records.get(rid,{}).get("contributors",[]) for rid in primitive.get("source_record_ids",[])))
         if primitive.get("contributors")!=expected:errors.append(f"{primitive.get('id')} contributors differ from canonical source records")
@@ -343,7 +342,7 @@ def main()->int:
                 if doc.get(key)!=expected.get(key):errors.append(f"synthesis {key} differs from canonical local accounting")
         except (ValueError,OSError,KeyError,TypeError) as exc:errors.append(str(exc))
     elif phase=="final-verification":
-        schema(root,"final-findings.schema.json",scan/"final-verification/findings.json",errors);final_doc=load(scan/"final-verification/findings.json",errors) or {};synthesis_items=[]
+        schema(root,"final-findings.schema.json",scan/"final-verification/findings.json",errors);final_doc=load(scan/"final-verification/findings.json",errors) or {}
         validate_final_results(root,scan,target,context,final_doc,errors)
         for item in final_doc.get("findings",[]):
             if artifact(scan,str(item.get("independent_verification_ref",""))) is None:errors.append(f"{item.get('id')} independent verification reference does not resolve")

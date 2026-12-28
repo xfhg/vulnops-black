@@ -15,7 +15,7 @@ from pathlib import Path, PurePosixPath
 
 from artifact_policy import DEFAULT_ARTIFACT_LIMIT, artifact_size_limit, contains_raw_secret, publication_content_error
 from evidence_refs import EvidenceIssue, _parts, artifact_value, source_file
-from remediation_common import atomic_json, sha256_file
+from remediation_common import atomic_json, sha256_file  # noqa: F401 (atomic_json is re-exported)
 
 ROOT = Path(__file__).resolve().parents[1]
 PHASES = ("baseline", "planning", "investigation", "gap-exploration", "synthesis", "final-verification", "handoff", "report")

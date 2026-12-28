@@ -21,7 +21,7 @@ from model_identity import validate_provenance, contributor_union
 from evidence_refs import EvidenceIssue
 from exploration_evidence import model_evidence_quality
 from evidence_accounting import classify_refs, summarize, validate_non_promoted
-from run_lifecycle import assessment_ref, current_assessment, require_active_phase, routing_for_artifact
+from run_lifecycle import assessment_ref, current_assessment, require_active_phase
 
 
 SEVERITY = {"informational": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}

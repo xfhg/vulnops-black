@@ -6,7 +6,7 @@ import json
 import sys
 from pathlib import Path
 from artifact_policy import artifact_size_limit, publication_content_error
-from run_lifecycle import run_status, audit_phases, optional_task_closed
+from run_lifecycle import run_status, audit_phases
 
 TERMINAL={"ok","degraded","skipped"}
 

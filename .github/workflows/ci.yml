@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v7   # some harness tests run the native guard hooks under Node
+        with:
+          node-version: "22"
+      - run: pip install pytest==9.0.3 ruff==0.17.6 pyrefly==1.5.1
+      - name: Lint and type-check
+        run: bash scripts/lint.sh
+      - name: Install locked scanner binaries for the normalization tests
+        run: bash scripts/install-tools.sh wraith poltergeist
+      - name: Tests
+        run: |
+          mkdir -p scans .harness
+          cp config.toml.example config.toml  # this throwaway checkout only
+          python -m pytest -q -rs tests/
+
+  stake:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: stake
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: stake/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test

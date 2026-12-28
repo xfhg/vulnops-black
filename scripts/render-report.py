@@ -10,7 +10,7 @@ from urllib.parse import quote
 from typing import Any
 from model_identity import finding_diversity, diversity_summary
 from evidence_accounting import summarize
-from artifact_policy import DEFAULT_ARTIFACT_LIMIT, artifact_size_limit, publication_content_error
+from artifact_policy import DEFAULT_ARTIFACT_LIMIT, publication_content_error
 from dossier_contract import dossier_hash, dossier_evidence_groups, validate_publication_schema, ASPECTS
 from evidence_refs import _parts, artifact_value, EvidenceIssue, SCAN_NAMESPACES
 from run_lifecycle import report_assessment, require_active_phase
