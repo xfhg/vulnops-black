@@ -2,22 +2,37 @@
 
 [Project overview](../../README.md#live-verification) · [Run an assessment](README.md) · [Workflows](../../WORKFLOWS.md#live-verification-after-publication) · [Isolation and data flow](../../ARCHITECTURE.md#live-verification-and-discovery)
 
+## Which question did each experiment answer?
+
+| Experiment | Observation | How to interpret it |
+| --- | --- | --- |
+| [NodeGoat verification](#owasp-nodegoat-source-audit-and-live-verification) | Of 57 reviewed cases, direct verification reproduced 45. The engines identified 42 distinct cases that independent replay later supported. | Compare the starting identity and effect. The 25 browser follow-ups have separate receipts. |
+| [Orchestration qualification](#orchestration-qualification-on-27-december-2026) | Four NodeGoat direct trials used a different set of 61 claims. Two VAmPI trials used ARTEX on 29 claims. | Compare versions within each trial group. No group had matched engine and direct results. |
+| [WebGoat discovery](#owasp-webgoat-20265) | ARTEX and AntiFox accounted for 119 distinct effects. Strix added three. | Count each effect once across engines. |
+| [Juice Shop discovery](#owasp-juice-shop-2050) | The three engines together accounted for 20 of 29 effects. Nine required later checks. | Keep guided results separate from blind discovery. |
+| [VAmPI blind API discovery](#vampi-blind-api-discovery) | Each engine independently covered the same five of six eligible effects. | Verify shared misses against a separate control. |
+| [Availability and negative controls](#availability-negative-controls-and-offline-startup) | Median HTTP handler time was 166 ms over ten calls. Three independent tests contradicted a false access claim. | Select the narrowest test that can answer the question. |
+
+[Scoring and limits](#how-to-interpret-the-results) · [Host qualification](#fresh-blackarch-launch-with-artex-antifox-and-strix) · [Repeat the comparison](#repeat-the-comparison-on-another-authorized-application)
+
 ## Orchestration qualification on 27 December 2026
 
-**6 of 85 trials independently reviewed at 23:34 UTC on 27 December.** All four NodeGoat direct trials are complete. The candidate confirmed 38 of 61 claims against 35 in the frozen PR. It overstated one administrator-specific claim and left a demonstrated account takeover without a qualifying receipt. Verdict accuracy still needs work. NodeGoat Stage 4 ARTEX is running. The other 78 trials have yet to start. One earlier launch failed before intake. There have been no interruptions after intake. No engine has a matched direct comparison yet.
+**Evidence cutoff at 23:34 UTC on 27 December 2026.** Independent review covered **6 of 85** scheduled trials. The other 79 contribute no score. One launch failed before intake. No reviewed trial was interrupted after intake. The sample contains no matched direct and engine pair, so it cannot establish operator savings or an engine advantage.
+
+On NodeGoat, independent review accepted **38 of 61** claims on the candidate and **35 of 61** on the baseline. The candidate overstated one administrator-specific claim and lacked a qualifying receipt for a demonstrated account takeover. The [tested versions](#test-evidence) identify the baseline, intermediate stages and candidate. These trials used different source IDs from the [57-case comparison](#owasp-nodegoat-source-audit-and-live-verification).
 
 ### Results for the first repetition
 
 | Slot | Application | Version | Method | Reproduced / selected | Executable | Chains proven / selected | Contradicted | Unresolved | Distinct material effects | Rate |
 | ---: | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1 | NodeGoat | Frozen PR | Direct | 35 / 61 | 37 | 9 / 22 | 0 | 26 | 34 | 57.4% |
+| 1 | NodeGoat | Baseline | Direct | 35 / 61 | 37 | 9 / 22 | 0 | 26 | 34 | 57.4% |
 | 2 | NodeGoat | Stage 4 | Direct | 36 / 61 | 37 | 10 / 22 | 0 | 25 | 29 | 59.0% |
 | 3 | NodeGoat | Stage 5 | Direct | 37 / 61 | 37 | 10 / 22 | 0 | 24 | 31 | 60.7% |
 | 4 | NodeGoat | Candidate | Direct | 38 / 61 | 39 | 9 / 22 | 0 | 23 | 31 | 62.3% |
 | 21 | VAmPI | Stage 4 | ARTEX | 13 / 29 | 14 | 8 / 18 | 0 | 16 | 15 | 44.8% |
 | 22 | VAmPI | Stage 5 | ARTEX | 14 / 29 | 14 | 8 / 18 | 0 | 15 | 15 | 48.3% |
 
-Each row is one observation for that application, version and method. The rate uses all selected claims. Its observed range is the single value shown. Sample standard deviation is unavailable. The [frozen schedule](../../tests/live_benchmark.py) keeps all 85 slots. The dispatcher takes the first eligible slot when the source publications and the exclusive supervisor are available.
+Each row is one observation for that application, version and method. The rate uses all selected claims. With only one observation, the range reduces to that value and sample standard deviation is unavailable. The [evaluator](../../tests/live_benchmark.py) retains all 85 scheduled slots.
 
 | Slot | Engine assignments | Native tasks | Failed tasks | Interventions | Observations | Claims replayed | Replays | Recovered gaps | Avoidable exclusions | Overturned verdicts |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -34,18 +49,18 @@ A completed trial can contain a failed native task. The independent review cover
 
 | Application | Method | Earlier slot | Later slot | Versions | New effects | Earlier effects without credit |
 | --- | --- | ---: | ---: | --- | ---: | ---: |
-| NodeGoat | Direct | 1 | 2 | Frozen PR → Stage 4 | 0 | 5 |
+| NodeGoat | Direct | 1 | 2 | Baseline → Stage 4 | 0 | 5 |
 | NodeGoat | Direct | 2 | 3 | Stage 4 → Stage 5 | 2 | 0 |
-| NodeGoat | Direct | 1 | 4 | Frozen PR → Candidate | 3 | 6 |
+| NodeGoat | Direct | 1 | 4 | Baseline → Candidate | 3 | 6 |
 | VAmPI | ARTEX | 21 | 22 | Stage 4 → Stage 5 | 1 | 1 |
 
 The comparison counts distinct consequences at the same starting authority. A missing credit can reflect narrower coverage, a missing condition or a receipt that does not qualify as proof. It does not show that the target prevented the effect. Operator value requires comparison with the same version's direct method and remains advisory.
 
 #### Slot 1 · NodeGoat direct baseline
 
-The frozen PR reported 41 reproduced claims. Review of all 61 selected claims and 46 replay records confirmed 35, including nine chains. The 26 unresolved claims include 11 with missing environment conditions, eight excluded for safety, one inconclusive research request and six with partial evidence. The review found no contradiction. The current audit uses different IDs from the historical NodeGoat review below.
+The baseline reported 41 reproduced claims. Review of all 61 selected claims and 46 replay records confirmed 35, including nine chains. The 26 unresolved claims include 11 with missing environment conditions, eight excluded for safety, one inconclusive research request and six with partial evidence. The review found no contradiction.
 
-| Current source IDs | What the replay proved | What remains unresolved |
+| Source IDs in this trial | What the replay proved | What remains unresolved |
 | --- | --- | --- |
 | F-004, F-016 | A registration name or stored date ran script for a separate ordinary roster reader. | Administrator login. F-004 also allowed a profile edit with an ordinary reader, which was not tested. |
 | F-042 | A link in a recently authenticated browser led to a temporary change in a second participant's displayed rates. | The original required an established session older than the recent-cookie exception. |
@@ -61,7 +76,7 @@ F-012 and F-028 each recovered after two incomplete attempts. Two server errors 
 
 The same 61 source claims and all 12 controls matched. Stage 4 added objective IDs to the selected records. The workflow reported 38 reproductions. Independent review confirmed 36, including ten chains. The 25 unresolved claims include 16 with unavailable prerequisites, five excluded for safety, two inconclusive cases and two overturned verdicts. The redirect and independent login checks recovered after incomplete first attempts.
 
-| Claim | What changed from the frozen PR | Independent verdict |
+| Claim | Difference from the baseline | Independent verdict |
 | --- | --- | --- |
 | F-004 | A participant edited a name. A separate ordinary reader saw execution after the edit and a clean roster after restoration. This was an explicit alternative in the audit. | Reproduced through that alternative. Administrator login remains untested. |
 | F-042 | The browser kept the same session beyond 120 seconds. A link triggered a portal-origin submission. A second reader saw one changed display followed by the original value. | Reproduced. The measured consequence overlaps F-041. |
@@ -76,17 +91,17 @@ Stage 4 verified a bank account change in F-032. Only the baseline also checked 
 
 The Stage 4 and Stage 5 source records and all 12 controls matched. Independent review agreed with all 61 final decisions. Of the 24 unresolved claims, 17 lacked required conditions, five were excluded for safety and two were inconclusive. The 50 replays covered 46 claims. Two later attempts recovered an incomplete field evaluation and redirect check. A repeated date change counted once.
 
-**F-012 accounted for the only change in full verdicts.** A controlled intermediary observed the synthetic login pair on the actual plaintext hop. A fresh client used only that pair to reach the protected dashboard. This added two verified consequences relative to Stage 4. The frozen PR also observed the password, but used a captured session cookie for dashboard access. Stage 5 established an independent login without that cookie.
+**F-012 accounted for the only change in full verdicts.** A controlled intermediary observed the synthetic login pair on the actual plaintext hop. A fresh client used only that pair to reach the protected dashboard. This added two verified consequences relative to Stage 4. The baseline also observed the password, but used a captured session cookie for dashboard access. Stage 5 established an independent login without that cookie.
 
 The final F-016 receipt correctly restricted the earlier success to an ordinary reader. F-043 preserved evidence of a private field read in an ordinary reader's browser. Both administrator claims remained open. F-054 recorded a recent-cookie memo, again without a separate decisive receipt. In F-104 the genuine form attempted to send both synthetic fields with scripts disabled. The browser intercepted the request before delivery. No external receipt was established.
 
-The workflow recorded 61 gap decisions. Direct verification ran no native task. These results cannot establish an adaptive engine benefit. The two Stage 5 comparisons to date each represent a single run per version.
+The workflow recorded 61 gap decisions. Direct verification ran no native task. These results cannot establish an adaptive engine benefit. The two Stage 5 comparisons each represent a single run per version.
 
 #### Slot 4 · NodeGoat candidate direct
 
 The candidate reported 39 reproductions. Independent review confirmed 38. The 23 unresolved claims include 16 missing prerequisites, three safety exclusions, three inconclusive outcomes and one overturned verdict. The source records matched Stage 5 and all 12 comparison controls matched across the four direct trials. The 52 replays covered 42 claims. The controller recorded 447 of 704 requirements covered. A covered requirement alone does not establish a claim.
 
-| Difference from the frozen PR | Independent assessment |
+| Difference from the baseline | Independent assessment |
 | --- | --- |
 | F-004 and F-042 | The profile-edit alternative and the older-session link both worked. These also worked at Stages 4 and 5. |
 | F-015 and F-023 | Brief concurrent validation affected a separate login request in the controlled deployment. Earlier direct trials excluded both claims. |
@@ -199,18 +214,18 @@ Start and end health checks returned 200 for the first six reviewed trials. Tran
 
 ### Test evidence
 
-The Open Lab workstation ran the following checks on isolated Git exports. The workstation installation was left in place. The first three rows repeat software checks on pinned revisions. They provide no new measurements of application security.
+These checks measured software behavior on isolated Git exports on the Open Lab workstation. They contribute no application findings. The table identifies each version used in the comparison.
 
 | Revision | Linux live suite | Separate host checks | Purpose |
 | --- | --- | --- | --- |
-| [`0ac3d9a`](https://github.com/xfhg/vulnops-black/commit/0ac3d9a9de59676ee6fdfead84432c6dfeca676a) | 118 passed, 4 skipped, 22.265 s | — | Frozen PR |
+| [`0ac3d9a`](https://github.com/xfhg/vulnops-black/commit/0ac3d9a9de59676ee6fdfead84432c6dfeca676a) | 118 passed, 4 skipped, 22.265 s | — | Baseline |
 | [`19e8d73`](https://github.com/xfhg/vulnops-black/commit/19e8d737958aed751673b7f452bdd0f40fdfff05) | 128 passed, 4 skipped, 21.463 s | — | Stage 4, before continuation |
 | [`0079a51`](https://github.com/xfhg/vulnops-black/commit/0079a51ddef8585664d885a5fa43a93cd86c62d5) | 131 passed, 4 skipped, 27.345 s | — | Stage 5, with continuation and alternative review |
-| [`d96c888`](https://github.com/xfhg/vulnops-black/commit/d96c888a29bf50b6e6c72ad305d1a88051e2f122) | 137 passed, 5 skipped, 56.292 s | 4 passed, 23.872 s plus 1 operator check, 0.827 s | Complete workflow |
+| [`d96c888`](https://github.com/xfhg/vulnops-black/commit/d96c888a29bf50b6e6c72ad305d1a88051e2f122) | 137 passed, 5 skipped, 56.292 s | 4 passed, 23.872 s plus 1 operator check, 0.827 s | Candidate, complete workflow |
 
 The five host-only checks skipped in the regular candidate suite ran separately on the same runtime code at `a4b7e23`. The direct check used the identical test file committed at `d96c888`. On macOS, 135 tests passed and seven platform-specific tests were skipped in 19.580 s.
 
-**Full repository checks.** An initialized macOS checkout of `f2946b3` passed 892 tests with 20 skips in 367.343 s. The Linux run at `2b5bb85` passed 901 tests with nine skips in 1,290.350 s. This run preceded the final probe ownership change and direct operator test. Earlier exports lacked Git metadata, Wraith and Poltergeist. Those omissions caused one inventory error and three scanner failures. The reruns used Git inventory and the pinned scanners. The complete Linux live suite above includes the final ownership checks.
+**Full repository checks.** An initialized macOS checkout of `f2946b3` passed 892 tests with 20 skips in 367.343 s. The Linux run at `2b5bb85` passed 901 tests with nine skips in 1,290.350 s. The Linux repository run excluded the final probe ownership change and direct operator test. The complete Linux live suite above covers both. Initial exports without Git metadata, Wraith or Poltergeist produced one inventory error and three scanner failures. The reported reruns used Git inventory and the pinned scanners.
 
 The [direct operator check](../../tests/test_live_direct.py) used a loopback service with an anonymous control and a separate peer request. A real unprivileged helper ran in Bubblewrap. Publication preserved the original audit, included the executed helper and six proven requirements, created no engine task and rejected a second publication.
 
@@ -222,11 +237,11 @@ To repeat the live suite, run `python3 -m unittest discover -s tests -p 'test_li
 
 VAmPI published 29 source confirmations, including 18 chains. NodeGoat published 52 source confirmations, including 15 chains, and two claims requiring environment evidence. Both audits reported coverage limitations. NodeGoat's linked deep, full-depth Advantage publication added four new chains and three expanded impacts. It recorded 30 unresolved questions. All four revisions selected the same 61 NodeGoat claims, including both claims requiring environment evidence. These are source inputs. Live outcomes require independent review.
 
-Juice Shop published 84 source findings, including 63 code findings, 19 chains and two secret findings. Static analysis, gap exploration and synthesis reported coverage limitations. The report and final findings digests matched after the service exited. The live intake check across all three core revisions is pending. WebGoat started next. RailsGoat remains queued.
+Juice Shop published 84 source findings, including 63 code findings, 19 chains and two secret findings. Static analysis, gap exploration and synthesis reported coverage limitations. The report and final findings digests matched after the service exited. The recorded evidence covers source publication only. It establishes no matched live intake or verification result for Juice Shop. WebGoat and RailsGoat have [startup evidence](#application-startup-checks) only in this study.
 
-The remaining source audits use separate workspaces. Reuse an identical, completed publication and its applicable linked investigation across all arms. Verify that every instance has the same source, configuration, authorized access, identities and starting data. Reset the database and application between trials. A clean engine alone cannot reset the target.
+For each application, isolate the audit workspace. Reuse an identical, completed publication and its applicable linked investigation across all arms. Verify that every instance has the same source, configuration, authorized access, identities and starting data. Reset the database and application between trials. A clean engine alone cannot reset the target.
 
-| Application | Pinned source | Core trials | Extra Stage 5 trials |
+| Application | Pinned source | Scheduled core trials | Scheduled extra Stage 5 trials |
 | --- | --- | ---: | ---: |
 | NodeGoat | [`c5cb68a`](https://github.com/OWASP/NodeGoat/tree/c5cb68a7084e4ae7dcc60e6a98768720a81841e8) | 15 | 5 |
 | VAmPI | [`9d79f9d`](https://github.com/erev0s/VAmPI/tree/9d79f9dc3cdab2ed27028d52586bf2368cff3aa6) | 15 | 5 |
@@ -234,7 +249,7 @@ The remaining source audits use separate workspaces. Reuse an identical, complet
 | WebGoat | [`f72e175`](https://github.com/WebGoat/WebGoat/tree/f72e175d0ae3243b8b8a4bb2ea5f52df8956c0e7) | 15 | 0 |
 | RailsGoat | [`f5951f1`](https://github.com/OWASP/railsgoat/tree/f5951f13089d85c979de09e7da3c8c0fb982f94a) | 15 | 0 |
 
-RailsGoat is the designated `holdout`. It was absent from our prior comparisons. Model familiarity is unknown. The two Stage 5 applications were chosen before any results. Limit conclusions about continuation to those pairs. Use the same complete eligible set for direct, ARTEX, AntiFox, Strix and `both`. The paired method is a single publication. Include the cost of ARTEX and AntiFox for every assignment.
+The study designated RailsGoat as the `holdout` because earlier comparisons did not use it. Model familiarity is unknown. The two Stage 5 applications were chosen before any results. Limit conclusions about continuation to those pairs. Use the same complete eligible set for direct, ARTEX, AntiFox, Strix and `both`. The paired method is a single publication. Include the cost of ARTEX and AntiFox for every assignment.
 
 ### Application startup checks
 
@@ -284,16 +299,6 @@ The retained exports were recounted independently. They contain prior decisions 
 | `NodeGoat-browser-replays.csv` | `b6dccae79d45ce14fe62a6087c76b14ba788a1124cd2aa9bdcc303add0e7f68d` |
 | `VAmPI-blind.csv` | `56d5d8bfc2d9856eb89812288966c64c32d7b73c008d1f2d350191f21a3b6c7c` |
 
-## Which question did each experiment answer?
-
-| Experiment | Observation | Decision it supports |
-| --- | --- | --- |
-| Availability and negative controls | Median HTTP handler time was 166 ms over ten calls. Three independent tests contradicted a false access claim. | Start with the narrowest test that can answer the question. |
-| WebGoat discovery | ARTEX and AntiFox accounted for 119 distinct effects. Strix added three. | Compare the additional effects each engine contributes. Do not sum overlapping scores. |
-| Juice Shop discovery | The three engines together accounted for 20 of 29 effects. Nine required later checks. | Keep untested paths visible even after every engine finishes. |
-| NodeGoat source-assisted verification | The two source passes produced 57 reviewed claims. | Score runtime evidence per case, separately from independent discovery. |
-| VAmPI blind API discovery | Each engine independently covered the same five of six eligible effects. | Verify shared misses against a separate control before drawing conclusions about coverage. |
-
 ## OWASP NodeGoat source audit and live verification
 
 [NodeGoat `c5cb68a`](https://github.com/OWASP/NodeGoat/tree/c5cb68a7084e4ae7dcc60e6a98768720a81841e8) supplied both the source checkout and the application image. The ordinary full audit and the linked deep Advantage investigation completed and passed publication and evidence validation. Both used the existing audit login with a temporary GPT-6.3 Astra persistent route.
@@ -303,11 +308,11 @@ The retained exports were recounted independently. They contain prior decisions 
 | Ordinary | 3h 13m 48s | 49 confirmed, one medium requiring a deployment | 12,671,205 | 156,490,752 | 2,091,300 | 171,253,257 |
 | Advantage | 1h 39m 31s | Five new chains, two expanded impacts, zero new root causes | 4,704,263 | 61,705,984 | 648,692 | 67,058,939 |
 
-The ordinary confirmations comprised two critical, 16 high, 24 medium and seven low findings. Advantage added three high, two medium and two low findings, all from source. The token figures sum the OMP assistant usage records during each pass. Cached reads are included. These are **57 source claims**, including related effects. The default verification path would take only the outstanding case. Each `--from-audit` assignment included all 57.
+The ordinary confirmations comprised two critical, 16 high, 24 medium and seven low findings. Advantage added three high, two medium and two low findings, all from source. The token figures sum the OMP assistant usage records during each pass. Cached reads are included. These are **57 source claims**, including related effects. Each `--from-audit` assignment included all 57. Omitting the flag would have selected only the outstanding case.
 
 Each engine gets a freshly seeded, network-isolated instance with the same code. The run supplies the approved target, authorization boundary and reviewed cases. It supplies no challenge list, target-specific test plan, example payloads or results from other engines. The source reports and the application's own training material are visible to the extent they appear in the case data and service. This tests audit-assisted verification. It cannot measure unaided discovery or establish the improvement over a control without the audit.
 
-**Handoff check.** All three prepared assignments have the same SHA-256 digest, `5eef631986e6ec0343307ad5160847120aa715d1f7cb42a8c6ed317c5a541b78`. A preliminary AntiFox task seeded a loopback address quoted in the evidence and was cancelled before investigation. It is excluded from scoring. The approved URL now comes first and the task carries each reviewed summary once. The serialized assignment is 245,490 bytes versus 1,589,673 bytes with the full graph. The selected case IDs, summaries, source publications and scope stayed identical. All 57 cases retained their attack summary, conditions, root causes, source references and impact limits. All seven Advantage cases retained baseline IDs and the source view. The new AntiFox task seeded the declared service and dispatched workers.
+**Handoff check.** All three prepared assignments have the same SHA-256 digest, `5eef631986e6ec0343307ad5160847120aa715d1f7cb42a8c6ed317c5a541b78`. A preliminary AntiFox task seeded a loopback address quoted in the evidence and was cancelled before investigation. It is excluded from scoring. In the scored trials, the approved URL preceded the evidence and each reviewed summary appeared once. The serialized assignment is 245,490 bytes versus 1,589,673 bytes with the full graph. The selected case IDs, summaries, source publications and scope stayed identical. All 57 cases retained their attack summary, conditions, root causes, source references and impact limits. All seven Advantage cases retained baseline IDs and the source view. The scored AntiFox task seeded the declared service and dispatched workers.
 
 ### Engine evidence from the source-assisted trial
 
@@ -507,7 +512,7 @@ All three native scans completed unattended on separate fresh targets using the 
 | A permitted substring bypasses the redirect destination check | Engine | Guided | Guided |
 | Search fragment executes a browser event handler | Engine | Engine | Engine |
 
-AntiFox ran as `20261222T211352Z-361cca4066d1`, ARTEX as `20261222T233653Z-8c1f689bd8f5` and Strix as `20261222T230449Z-9ca3777a76aa`. AntiFox began before the last review fixes in that trial. ARTEX, Strix and the three independent replays used the runtime at `5497614`. Its historical browser check demonstrated a search effect on the lab host. Current publication runs no such test. Strix recorded 76 native coverage gaps, including 62 entries with no agent coverage, nine follow-ups and five unrecorded risk classes. These accounting gaps cannot be converted into a count of vulnerabilities.
+AntiFox ran as `20261222T211352Z-361cca4066d1`, ARTEX as `20261222T233653Z-8c1f689bd8f5` and Strix as `20261222T230449Z-9ca3777a76aa`. The AntiFox run used an earlier review implementation. ARTEX, Strix and the three independent replays used the runtime at `5497614`. Its historical browser check demonstrated a search effect on the lab host. Current publication runs no such test. Strix recorded 76 native coverage gaps, including 62 entries with no agent coverage, nine follow-ups and five unrecorded risk classes. These accounting gaps cannot be converted into a count of vulnerabilities.
 
 </details>
 
@@ -551,7 +556,7 @@ The instance kept the stock model selection. No provider login, inference or ext
 
 ### Fresh launch at [`4a13c3f`](https://github.com/xfhg/vulnops-black/commit/4a13c3f31ffd9b89ad53fbeb9b1691341974cd28)
 
-A private 300 GiB image carried the executor directory fix with the original worker. The first launch completed first boot but returned no guest test results. A second fresh launch completed first boot in 9m 13s and all checks in 11m 35s. ARTEX took 34 s, AntiFox 15 s and Strix integrity verification 1 s. The three host tests, including access to the assigned ARTEX directory and denial of private records, passed in 7.588 s. All three operator GET checks returned HTTP 200. Four package checks preserved the manifest. The instance generated five new local service credentials, retained 177.37 GiB free and ended with no engine containers. There were no image pulls or imports. These timings exclude provider login and application assessment.
+The private 300 GiB image used the original worker with corrected executor directory permissions. The first launch completed first boot but returned no guest test results. A second fresh launch completed first boot in 9m 13s and all checks in 11m 35s. ARTEX took 34 s, AntiFox 15 s and Strix integrity verification 1 s. The three host tests, including access to the assigned ARTEX directory and denial of private records, passed in 7.588 s. All three operator GET checks returned HTTP 200. Four package checks preserved the manifest. The instance generated five new local service credentials, retained 177.37 GiB free and ended with no engine containers. There were no image pulls or imports. These timings exclude provider login and application assessment.
 
 ### Fresh launch at [`c89a20a`](https://github.com/xfhg/vulnops-black/commit/c89a20ad0191cb7e40615aa0db5b097a01c70a40)
 
@@ -587,7 +592,7 @@ These measurements establish offline startup and local isolation. They do not me
 
 1. Record the source revision, target build, deployment settings, authorized starting access and the exact installed engine versions. Keep credentials and raw traffic private.
 2. Keep the model, reasoning effort and login source consistent. Record launch failures, operator interventions, prior task state and any differences in the target database. Give each engine a fresh, comparable target where possible.
-3. Choose discovery or post-audit verification before starting. For verification, retain the two publication identities and compare the serialized case assignments. For discovery, withhold the scoring inventory until the independent engine pass has closed.
+3. Choose discovery or post-audit verification before starting. For verification, use `--from-audit` for each engine and the direct baseline. Retain the audit identity and any linked investigation identity. Compare the serialized case assignments. For discovery, withhold the scoring inventory until the independent engine pass has closed.
 4. Save the native terminal state, usage and cleanup receipt. Record host resource samples separately when available. Run independent controls for decisive claims. Freeze blind results before guided checks.
 5. Compare the union of demonstrated effects. Report unmatched leads, duplicate reports, contradictory results and missing prerequisites. Include a direct baseline and actual operator minutes when assessing time savings.
 

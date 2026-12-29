@@ -11,7 +11,14 @@ The runtime is selected at build time. A failed local-server request never switc
 
 ## Reviewed weaknesses
 
-Use **Filter CWE** in Findings to select a numeric ID. The summary shows the recorded source, any correction and the order of chain steps. **No precise CWE** records an explicit review. An absent label means classification is unavailable. Stake displays the recorded evidence and cannot authorize live verification or remediation.
+In **Findings**, use **Filter CWE** to select a recorded ID such as
+**CWE-639**. Open a finding to see the mapping source, rationale, corrections
+and chain steps in order. **No precise CWE** means a reviewer found no precise
+match. An absent label means classification is unavailable. Neither changes
+the finding's status. [Classification rules](../ARCHITECTURE.md#dossiers-and-independent-review)
+
+Stake displays the recorded evidence. It cannot authorize remediation or
+[verify a finding on a deployment](../WORKFLOWS.md#live-verification-after-publication).
 
 Historical reports with accepted risk or frozen labels open in preview mode. Stake hides private decisions, the original Markdown and linked artifacts for the affected run. The browser still saves the original ZIP as described above. Use **Remove local assessment** to clear that copy. Stake adds no separate decision storage.
 
@@ -74,7 +81,9 @@ run-folder/
 
 Use compatible schema `2.0` publications with matching execution ownership and agreement between report and final findings. Current embedded publication metadata takes precedence over retired manifests; no runtime context, task ledger, graph cache or source checkout is required. Compatible legacy publications without embedded metadata need exactly one original completed identity manifest: `run-manifest.json` or `advantage-manifest.json`. Inputs are read without migration.
 
-Missing companions, conflicting execution IDs, mismatched dossiers and actions-only Advantage reports are rejected. Distinct folders claiming one execution are not interchangeable. Keep optional canonical support for evidence drilldowns; copying only `report/` is insufficient.
+Missing companions, conflicting execution IDs, mismatched dossiers and actions-only Advantage reports are rejected. Distinct folders claiming one execution are not interchangeable. Keep optional canonical support for evidence drilldowns. Copying only `report/` is insufficient.
+
+Transfer the run folders byte for byte. Editors and text-mode transfers can change [reviewed HTTP line endings](../ARCHITECTURE.md#reports-and-consumption).
 
 Admission checks structure, identity, companion agreement and publication hygiene. It preserves recorded review conclusions without replaying historical reviewers, validating every evidence receipt, proving publisher authenticity or establishing applicability to today's source. Supported unknown and nullable values remain unknown, including an unestablished service name.
 

@@ -60,19 +60,25 @@ separate, constrained report-only operation.
 
 ## Choose a live command
 
-Run `./run.sh` on the prepared Linux auditor. Enter one command in the idle
-OMP main session after any active audit or Advantage work has closed.
+Open OMP with `./run.sh` on the prepared Linux host. Enter one command
+in the idle main session after any audit or Advantage work has closed.
 
-| What you need | OMP command | What runs |
-|---|---|---|
-| HTTP availability | `/verify-live --check` | One unauthenticated GET per eligible endpoint. No audit, model turn, gateway or engine. |
-| Missing deployment proof | `/verify-live` | Direct probes for all eligible cases. |
-| One case | `/verify-live --case audit:F-001` | Direct probes for the selected case. Substitute its actual ID. |
-| Investigation of one unresolved path | `/verify-live --engine artex --case audit:F-001` | ARTEX investigates that case. |
-| All outstanding cases | `/verify-live --engine antifox` | AntiFox investigates eligible environment-dependent cases. |
-| Reviewed findings including confirmed cases | `/verify-live --engine strix --from-audit` | Strix receives evidence from the audit and its linked investigation when available. |
-| Independent discovery | `/scan-live` | AntiFox by default, without source cases. No checkout or audit required. |
-| A specific discovery engine | `/scan-live --engine strix` | Strix investigates the authorized services. |
+**Use `--from-audit` for live engine verification.** This includes confirmed
+findings from the ordinary audit and any linked Advantage investigation.
+Without `--engine`, OMP uses direct probes. Without `--from-audit`, it
+selects only [outstanding cases](#which-cases-qualify).
+
+| Task | Command in OMP |
+|---|---|
+| Verify reviewed cases with ARTEX | `/verify-live --engine artex --from-audit` |
+| Verify reviewed cases with AntiFox | `/verify-live --engine antifox --from-audit` |
+| Verify reviewed cases with Strix | `/verify-live --engine strix --from-audit` |
+| Replay the same cases directly under the compiled scope | `/verify-live --from-audit` |
+| Investigate one reviewed case with ARTEX | `/verify-live --engine artex --from-audit --case audit:F-001` |
+| Check outstanding cases directly or with AntiFox | `/verify-live` or `/verify-live --engine antifox` |
+| Check one outstanding case directly or with ARTEX | `/verify-live --case audit:F-001` or `/verify-live --engine artex --case audit:F-001` |
+| Check HTTP availability without an audit, model turn, gateway or engine | `/verify-live --check` |
+| Discover independently with AntiFox (default) or Strix | `/scan-live` or `/scan-live --engine strix` |
 
 Use `artex`, `antifox` or `strix` with either workflow. `--engine both` runs
 ARTEX, cleans up, then runs AntiFox. Select Strix separately. To compare all
@@ -80,26 +86,38 @@ three, run each command separately against equivalent starting conditions.
 See [Live benchmark evidence](deploy/live-engines/BENCHMARKS.md) for measured
 time, model usage, coverage and limitations.
 
-**Check network access before choosing direct probes.** Direct verification
-uses the operator's host network unless a scope file or target exclusion
-activates the scoped runner. Every engine run uses a
-[compiled network scope](ARCHITECTURE.md#live-verification-and-discovery).
+**Check network access before choosing direct probes.** Engines always use a
+[compiled network scope](ARCHITECTURE.md#entry-points-and-permissions).
+Direct verification uses the scoped runner with `--from-audit`, a scope file
+or exclusions. Other direct probes retain host networking.
 
 ```mermaid
+---
+config:
+  flowchart:
+    wrappingWidth: 162
+    nodeSpacing: 22
+    rankSpacing: 32
+    padding: 10
+---
 flowchart TD
-    A["Completed ordinary audit"] --> C["Select eligible cases"]
+    accTitle: Live verification and discovery
+    accDescr: Direct probes and engine investigations require independent evidence before a decisive verdict. Discovery and availability checks use separate paths.
+    A["Completed audit"] --> C["Select eligible cases"]
     A --> X["Optional linked Advantage investigation"] --> C
     C -->|None| E["Empty linked report"]
-    C -->|Direct| D["Probe the claimed path"]
-    C -->|Engine| V["Investigate selected cases"]
-    V --> R["Review observations and replay effects"]
-    D --> P["Linked verification report"]
-    R --> P
-    T["Approved endpoints"] --> H["HTTP status only"]
-    T --> D
-    T --> S["Compile engine scope"]
-    S --> V
-    S --> B["Discover without audit cases"]
+    C -->|Eligible| M["Select verification method"]
+    T["Approved endpoints"] --> M
+    M --> D["Direct probes on scoped or host network"]
+    M --> V["Investigate with a scoped engine"]
+    D --> R["Review independent replay and controls"]
+    V --> R
+    R -->|Decisive evidence| K["Reproduced or contradicted"]
+    R -->|Insufficient evidence| U["Unresolved"]
+    K --> P["Linked verification report"]
+    U --> P
+    T --> H["HTTP status only"]
+    T --> B["Discover within scope without audit cases"]
     B --> I["Independently replay blind findings"]
     I --> G["Check remaining scenarios separately"]
     G --> L["Discovery report and source leads"]
@@ -155,38 +173,46 @@ scope path or an existing `context/live-scope.json`. A
 allowlist. Target `exclusions` still apply. A missing
 explicit file stops the request. Unapproved destinations remain untested.
 
-Direct probes use Bubblewrap on Linux. Without `--from-audit`, a scope file or exclusions,
-the checkout and imported reports are read-only, but the probe can follow
-other authorized lab services on the host network. To enforce a specific
-allowlist for direct verification, use `/verify-live --scope <file>`.
+On Linux, Bubblewrap gives direct probes system tools, read-only prepared
+input and a writable probe workspace. The source checkout and imported
+reports stay outside the sandbox, even when probes use the host network.
+Use `/verify-live --scope <file>` to enforce a specific allowlist on
+outstanding cases, or add `--from-audit` to include confirmed findings.
 
 ## Live verification after publication
 
-1. **Complete the ordinary audit.** Run `./run.sh "audit the target repo"`
-   with the authorized checkout under `target/`. Confirm the publication in
-   `scans/<application>/runs/<run>/report/security-report.md`.
-2. **Add Advantage if needed.** Run `./advantage.sh "audit directory"`
-   with the run directory containing `report/`. Use a completed `standard`,
+1. **Complete the ordinary audit.** In the shell, run
+   `./run.sh "audit the target application"` with the authorized checkout under
+   `target/`. Open `scans/<application>/runs/<run>/report/security-report.md`.
+2. **Add Advantage if needed.** Run `./advantage.sh "scans/<application>/runs/<run>"`
+   in the shell with the directory containing `report/`. Use a completed `standard`,
    `deep` or `diff` investigation linked to that audit. Actions-only runs
    cannot supply cases.
-3. **Select the reports.** OMP uses the session's selected baseline, otherwise
-   the newest completed ordinary audit for the application. It adds the newest
-   eligible investigation linked to that run. To override selection, use
-   `/verify-live "audit directory" "Advantage directory"`. You can supply just
-   the audit directory and let OMP find its linked investigation.
-4. **Select the work.** Start with `/verify-live` for direct probes. With
-   a global OMP login, you can also start direct probes from the shell with
-   `./run_local.sh "verify the environment-dependent findings"`.
-   Choose a named engine when the path still needs investigation. The original
-   reports stay intact.
+3. **Prepare the lab.** [List the approved endpoints](#prepare-the-target)
+   and arrange an [independent recorder](deploy/live-engines/README.md#independent-replay-evidence)
+   for the actor, control and effect. The bundled recorder is for tests.
+4. **Select the reports and engine.** In OMP, enter
+   `/verify-live --engine artex --from-audit` or [choose another engine](#choose-a-live-command).
+   OMP uses the session's selected baseline or the newest completed ordinary
+   audit for the application. It adds the newest eligible investigation linked
+   to that run. To choose both explicitly, use
+   `/verify-live "audit directory" "Advantage directory" --engine artex --from-audit`.
+   Supply just the audit directory to let OMP find the linked investigation.
+5. **Read the linked report.** [Check each outcome](#read-the-live-report)
+   against the independent evidence. The original reports stay intact.
+
+To probe only outstanding cases directly, use `/verify-live` or
+`/verify-live "audit directory" "Advantage directory"`. With a global OMP
+login, the shell equivalent is
+`./run_local.sh "verify the environment-dependent findings"`.
 
 ### Which cases qualify
 
-| ID prefix | Eligible by default | Added with `--from-audit` |
+| ID prefix | With `--from-audit` | Without the flag |
 |---|---|---|
-| `audit:` | Ordinary findings with verdict `needs_environment`. | Confirmed or verified final findings. |
-| `advantage:` | Linked reviews with status `needs_environment` and matching dossier and review hashes. | Confirmed or verified final findings, including accepted corrections. |
-| `sast:` | Source-reviewed `environment_required` candidates without a final decision. | The same eligible candidates. |
+| `audit:` | Confirmed, verified and `needs_environment` final findings. | Only `needs_environment` findings. |
+| `advantage:` | Confirmed or verified final findings, including accepted corrections, plus eligible `needs_environment` reviews. | Only `needs_environment` reviews with matching dossier and review hashes. |
+| `sast:` | Source-reviewed `environment_required` candidates without a final decision. | The same candidates. |
 
 Rejected or already accounted-for SAST candidates stay out. Use `--case` with
 one eligible ID to narrow either selection. An ineligible ID fails intake.
@@ -195,44 +221,35 @@ empty linked report without resolving target hosts or starting an engine.
 
 ### Review a live investigation
 
-The main session uses the [verification procedure](.omp/main/vulnops-live-verification.md).
-Direct mode remains the default. `--from-audit` changes eligibility. Every
-selected case carries its available review evidence and explicit gaps.
-A linked case supplies context only.
+**Operator.** Authorize the deployment and identities, choose the cases and
+check the outcome. A status question leaves the session intact. Use
+`continue live` to resume the current session or `stop` to cancel. A cancelled
+run cannot start another assignment. Provider constraints and failures
+remain visible.
 
-1. Complete `investigation-plan.json` before the first assignment or replay.
-   Check the starting identity, affected authority, state, prerequisites,
-   boundary, transitions, capability, consequence and observation environment.
-2. Run the selected method. Keep the plan and initial scope fixed. In `both`
-   mode ARTEX runs first and AntiFox runs second. They receive the same
-   question and source facts. Keep their observations separate.
-3. Independently replay the exact claim. Check the starting state again.
-   A previous request may have changed a database even after engine cleanup.
-   Use an independent rendered session and a control when required.
-4. Read `verification-coverage.json`. For a justified new question supply
-   `continuation.json` and run `live-continue`. Each new pair runs in full.
-   A prior failed engine can leave useful observations. A stopped operator
-   session or failed cleanup prevents more work until properly reconciled.
-5. Review authorized alternatives before exclusion. Preserve partial proof
-   as unresolved. Record related effects separately for fresh source review.
-   Run `live-finish` once to publish the joint result.
+**OMP controller.** The main session follows the
+[verification procedure](.omp/main/vulnops-live-verification.md).
+The generated plan and receipts are the record of the investigation.
 
-A status question leaves the session intact. Use `continue live` to resume
-the current session and `stop` to cancel it. A cancelled run cannot initiate
-a new assignment. Provider constraints and actual failures remain visible.
+1. VulnOps creates `investigation-plan.json`. Before the first assignment or
+   replay, OMP completes the questions, starting identity, affected authority,
+   state, prerequisites, boundary, transitions, capability, consequence and
+   observation environment. A linked case supplies context only.
+2. OMP keeps the plan and initial scope fixed. In `both` mode ARTEX and
+   AntiFox receive the same question and source facts in sequence. Their
+   observations stay separate.
+3. The controller checks the starting state again and independently replays
+   the exact claim. Cleanup does not reset the target database. Browser
+   claims require a fresh rendered session and a control.
+4. OMP reviews `verification-coverage.json`. A justified new question goes
+   into `continuation.json` before `live-continue`. Each new pair runs in
+   full. Failed engines can leave useful observations. A stopped operator
+   session or failed cleanup prevents more work until reconciled.
+5. OMP reviews authorized alternatives before exclusion, leaves partial proof
+   unresolved and records related effects for fresh source review. It runs
+   `live-finish` once to publish the joint result.
 
 ### Hand off reviewed evidence
-
-Use one of these commands to verify the full set of eligible cases.
-`--from-audit` activates scoped replay for direct verification. It also works
-with each named engine and `both`.
-
-```text
-/verify-live --from-audit
-/verify-live --engine artex --from-audit
-/verify-live --engine antifox --from-audit
-/verify-live --engine strix --from-audit
-```
 
 VulnOps checks publication completeness, repository identity, the baseline
 link and available review evidence. Corrected final records take precedence
@@ -324,10 +341,10 @@ Long runs can consume substantial quota and host resources. A zero
 is the polling interval. A failed run can still leave usable observations.
 Inspect its limitations and cleanup status before interpreting results.
 
-To cancel a known run or recover after an interrupted session, follow the
-[operator guide](deploy/live-engines/README.md#host-preparation). Check
-[individual operation limits](ARCHITECTURE.md#shutdown-and-recovery) when
-an HTTP request, model call or replay fails.
+[Cancel a known run](deploy/live-engines/README.md#cancel-a-run) or
+[recover interrupted work](deploy/live-engines/README.md#recovery-after-interrupted-work).
+Check [individual operation limits](ARCHITECTURE.md#shutdown-and-recovery)
+when an HTTP request, model call or replay fails.
 
 ## Read the live report
 
@@ -349,9 +366,12 @@ when they share the same starting access, path, prerequisites and effect.
 
 ### Comparing independent engine runs
 
+Use this procedure for a controlled comparison. Routine verification needs
+only the selected method and its independent replay.
+
 1. Start with `/verify-live --from-audit` on a fresh instance. Record each effect
    with its own replay. Do not review prior live results or re-use their receipts.
-2. Repeat with each autonomous engine on an equivalent clean target. Compare
+2. Repeat with each engine and `--from-audit` on an equivalent clean target. Compare
    `comparison.inputs_sha256` in the scoped `metrics.json` files. It binds the
    compiled permissions, endpoints and complete prepared cases. It cannot
    establish application version, database state, identities or model parity.
@@ -378,7 +398,7 @@ including cases without an engine finding. A shared proof may cover several
 IDs. Each keeps its own source severity. The report separates reproduced
 and contradicted cases from the following unresolved dispositions.
 
-| Disposition | What the reviewer must record |
+| Disposition | What to look for in the report |
 |---|---|
 | `inconclusive` | The observation or lead and which evidence would decide the claim. |
 | `environment_blocked` | The missing access, service or other prerequisite for a valid test. |
@@ -408,8 +428,9 @@ VulnOps attributes it to the most specific matching route, otherwise the
 observed origin. New runs require independent replay for each decisive
 result. The controller runs a separately written helper with `live-replay`.
 The receipt binds the input, scope, helper bytes, response URLs, exit status
-and outcome. A failed replay proves nothing. Separate effects need separate
-receipts. Unreviewed engine observations stay unresolved.
+and outcome. A failed replay proves nothing. Even a successful helper leaves
+the case unresolved if the independent observation is missing. Separate
+effects need separate receipts. Unreviewed engine observations stay unresolved.
 
 Read the risk table alongside the evidence. Each assessment links to the
 independent replay for the effect. Check the original actor, the authority

@@ -85,10 +85,12 @@ input read-only. Do not build, execute or install dependencies inside it.
 ```bash
 ./run.sh "audit the target application"
 
-# Optional fresh informed-attacker investigation of a completed ordinary audit:
-./advantage.sh <completed-audit-base> --mode deep --depth full
+# Optional investigation. Replace the example with the completed run directory.
+./advantage.sh "scans/<app>/runs/<run>" --mode deep --depth full
 ```
 
+The ordinary report is `scans/<app>/runs/<run>/report/security-report.md`.
+Pass the directory containing `report/` to Advantage.
 These are terminal entrypoints. Inside an existing prepared OMP session, request
 Advantage through its controller instead of launching another OMP. The agents,
 skills and schemas are already present. Ordinary incomplete work can resume.
@@ -112,14 +114,15 @@ of reusable images. Each installation accepts two local files in this directory,
 legacy file absent to derive permissions from the endpoint map. Both
 files can stay in place during setup checks and subsequent launches.
 Use regular files. Unexpected files and symlinks for either file or the
-directory fail verification. This policy changes the manifest's list of mutable
-paths. Keep older images with their original verifier and manifest.
+directory fail verification. Check the mutable paths listed in the manifest.
+Keep older images with their original verifier and manifest.
 [Target example and verification workflow](WORKFLOWS.md#live-verification-after-publication)
 
 Reports live in `scans/`, runtime state in `.harness/` or `work/`, and linked
 remediation bundles in `remediations/`. Transfer completed reports with their
 sanitized canonical evidence, excluding target source, runtime state, credentials
-and recovery archives.
+and recovery archives. Preserve the directory layout and exact bytes, including
+[HTTP line endings](ARCHITECTURE.md#reports-and-consumption).
 
 ## Runtime boundaries and updates
 
@@ -130,11 +133,15 @@ the only network service ordinary and Advantage audits require.
 
 Install working Linux Bubblewrap on the host for enforced egress, safe
 reproduction or live probes. Ordinary audit egress policy is independent of
-live permissions. Direct verification without a scope file or exclusions retains
-the host network. Configured scopes and exclusions select the scoped runner.
-Engines and scoped replay use the filtered live network. Codegraph failures
-allow source-only investigation. Image verification still checks the full
-immutable inventory. See [ARCHITECTURE.md](ARCHITECTURE.md) for evidence
+live permissions. On the prepared Linux host, use
+`/verify-live --engine artex --from-audit` in OMP or
+[select another engine](WORKFLOWS.md#choose-a-live-command). Engines and
+scoped replay use the filtered live network. Direct probes use the scoped
+runner with `--from-audit`, a scope file or exclusions. Other direct probes
+retain host networking. Neither mode mounts the checkout or imported reports.
+
+Codegraph failures allow source-only investigation. Image verification still
+checks the full immutable inventory. See [ARCHITECTURE.md](ARCHITECTURE.md) for evidence
 and containment contracts.
 
 - Leave existing verified images intact. Removing a listed file fails verification.

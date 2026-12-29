@@ -9,10 +9,10 @@ VulnOps audits application source, tests findings against authorized services an
 | Workflow | Use it for | Entry point |
 |---|---|---|
 | [Ordinary audit](#ordinary-red-team-audit) | Assess an application or resume unfinished work | `./run.sh` |
-| [Advantage](#advantage-audit) | Investigate further using a completed audit as intelligence | `./advantage.sh` |
-| [Live verification](#live-verification) | Reproduce audit and Advantage findings on approved services | `/verify-live` in OMP. [Setup and examples](WORKFLOWS.md#live-verification-after-publication) |
+| [Advantage](#advantage-audit) | Investigate further using a completed audit as intelligence | `./advantage.sh <audit-run>` |
+| [Live verification](#live-verification) | Reproduce reviewed audit and Advantage findings on approved services | `/verify-live --engine artex --from-audit` in OMP. [Choose an engine](WORKFLOWS.md#choose-a-live-command) |
 | [Live discovery](#live-discovery) | Discover and independently replay weaknesses in an explicitly scoped lab | `/scan-live` in OMP. [Engine installation](deploy/live-engines/README.md) |
-| [Remediation](#production-remediation) | Generate production patches in a separate execution | `./remediate.sh` |
+| [Remediation](#production-remediation) | Prepare patches for an authorized source revision | `./remediate.sh <source-run>` |
 | [VulnOps @stake](#vulnops-stake) | Explore completed reports, code references and repair instructions | [Viewer guide](stake/README.md) |
 
 [Master Red Team workflow](#master-workflow) · [Engine selection](#engine-selection-and-containment) · [Benchmark evidence](deploy/live-engines/BENCHMARKS.md)
@@ -38,6 +38,14 @@ The fetch verifies the local advisory databases against `config/osv-snapshot.loc
 - **License.** [FSL-1.1-ALv2](LICENSE) © 2026 xfhg. Each version receives an additional Apache 2.0 license two years after release.
 
 ## Ordinary Red Team audit
+
+Place the authorized checkout under `target/<repo>/`. For an application that spans repositories, put each repository under `target/`. From the VulnOps root, start the audit in the shell.
+
+```bash
+./run.sh "audit the target application"
+```
+
+Open `scans/<app>/runs/<run>/report/security-report.md` when the audit completes. Replace `<audit-run>` or `<source-run>` with the **run directory** containing `report/`. For [live verification](#live-verification), enter the slash command in the idle OMP session on the prepared Linux host. Each follow-up requires a separate request.
 
 | Phase | What it does | Evidence handed forward |
 |---|---|---|
@@ -118,7 +126,7 @@ The audit lead accepts each phase’s evidence before the next phase begins. [Ph
 
 ## Advantage audit
 
-Advantage requires a completed ordinary audit as its baseline. Investigation uses all eight phases. Actions-only uses phases 01, 07 and 08.
+Run `./advantage.sh <audit-run>` from the shell with the completed ordinary audit as the baseline. Investigation uses all eight phases. Actions-only uses phases 01, 07 and 08.
 
 | Phase | What it does | Evidence handed forward |
 |---|---|---|
@@ -136,6 +144,8 @@ Advantage requires a completed ordinary audit as its baseline. Investigation use
 config:
   htmlLabels: false
   themeCSS: |
+    .edgeLabel rect { fill: #e4e4e7 !important; opacity: 1 !important; }
+    .edgeLabel text, .edgeLabel tspan { fill: #18181b !important; }
     .node .label tspan[font-weight="normal"] { fill: #dedee4 !important; font-size: 0.94em; }
     .node .label tspan[font-weight="bold"] { font-size: 1.08em; }
   flowchart:
@@ -200,13 +210,15 @@ Only new roots, new chains and expanded impact count as additional outcomes. Bas
 
 ## Live verification
 
-Start with direct verification for an open finding. Select an engine when it needs to investigate a path across the deployed services. For availability alone, use `/verify-live --check`.
+**Use `--from-audit` for live engine verification.** Each engine receives confirmed findings and outstanding cases from the completed audit and any linked Advantage investigation. You can also replay the same cases directly.
 
 ```mermaid
 ---
 config:
   htmlLabels: false
   themeCSS: |
+    .edgeLabel rect { fill: #e4e4e7 !important; opacity: 1 !important; }
+    .edgeLabel text, .edgeLabel tspan { fill: #18181b !important; }
     .node .label tspan[font-weight="normal"] { fill: #dedee4 !important; font-size: 0.94em; }
     .node .label tspan[font-weight="bold"] { font-size: 1.08em; }
   flowchart:
@@ -218,18 +230,18 @@ config:
 ---
 flowchart TB
     accTitle: Post-audit live verification
-    accDescr: An explicit request selects unresolved cases and can include confirmed findings. Eligible cases receive lab outcomes. Zero eligible cases produce an empty linked report.
+    accDescr: Audit-assisted verification includes confirmed and environment-dependent findings. Both direct and engine investigations require independent evidence. An empty selection produces a linked report.
     L0["`**Request live verification**
-Select completed assessments`"]
+Select reviewed cases with --from-audit`"]
     L1["`**Final Verification findings**
 Ordinary or linked Advantage`"]
     L2["`**Ordinary ThreatHunter cases**
 Source-reviewed and still undecided`"]
     Q{"`**Any eligible cases?**`"}
     PROOF["`**Review the evidence**
-Independently replay decisive engine claims`"]
+Check independent replay and controls`"]
     LAB["`**Live red-team verification**
-Direct or selected engine`"]
+Selected engine or direct probes`"]
     OUTCOME["`**Case outcome**
 Reproduced · Contradicted · Unresolved`"]
     EMPTY["`**Empty follow-up**
@@ -249,7 +261,7 @@ report.md and results.json`"]
     class REPORT output
 ```
 
-On the prepared Linux host, add the approved services to **`context/target.json`** once. All three engines use the existing audit model, reasoning effort and OMP sign-in. Service secrets are generated on the host. Keep provider credentials out of the endpoint file.
+On the [prepared Linux host](deploy/live-engines/README.md#host-preparation), list approved services in **`context/target.json`**. The host generates internal service secrets. Engines share the audit model, reasoning effort and OMP sign-in. Keep provider credentials out of the endpoint file.
 
 ```json
 {
@@ -260,26 +272,29 @@ On the prepared Linux host, add the approved services to **`context/target.json`
 }
 ```
 
-| What you need to know | Command in OMP | What runs |
-| --- | --- | --- |
-| Is the service responding? | `/verify-live --check` | One GET per eligible HTTP(S) URL. No redirects, inference or containers. |
-| Can I settle an open source finding directly? | `/verify-live` | Direct probes against the lab. No autonomous engine. |
-| Does one case require investigation? | `/verify-live --engine artex --case audit:F-001` | A single eligible case. Substitute its actual report ID. |
-| Can an engine resolve the remaining cases? | `/verify-live --engine antifox` | All eligible cases that still need the environment. |
-| What can a direct test establish for the complete audit? | `/verify-live --from-audit` | Scoped baseline with the same eligible cases as the engines. Starts no engine. |
-| How can I keep source and earlier reports out of a trial? | `/scan-live --blind --engine strix` | Use only the authorized endpoints and scope. Keep service names neutral and context limited to authorization. |
-| Which reviewed findings can an engine demonstrate on the deployment? | `/verify-live --engine strix --from-audit` | Also includes confirmed findings and their supporting source evidence. |
-| What can an engine discover on its own? | `/scan-live` | AntiFox by default. No completed source audit required. |
+Before testing, arrange [independent recording](deploy/live-engines/README.md#independent-replay-evidence) on the target or in the test environment. A successful helper or engine run alone cannot prove the effect.
 
-Select `artex`, `antifox` or `strix` for any single-engine investigation or discovery. Select `both` for ARTEX followed by AntiFox. Strix runs separately. Each workflow requires an explicit request. An empty verification publishes a linked report without starting an engine.
+| Task | Command in OMP |
+| --- | --- |
+| Verify reviewed cases with ARTEX | `/verify-live --engine artex --from-audit` |
+| Verify reviewed cases with AntiFox | `/verify-live --engine antifox --from-audit` |
+| Verify reviewed cases with Strix | `/verify-live --engine strix --from-audit` |
+| Replay the same eligible cases directly under the compiled scope | `/verify-live --from-audit` |
+| Investigate one reviewed case | `/verify-live --engine artex --from-audit --case audit:F-001` |
+| Probe only cases that need deployment evidence | `/verify-live` |
+| Check HTTP availability only | `/verify-live --check` |
+
+Use `/verify-live --engine both --from-audit` for ARTEX followed by AntiFox. Strix runs separately. The [command guide](WORKFLOWS.md#choose-a-live-command) covers narrower investigations and discovery. The availability check sends one unauthenticated GET per eligible HTTP(S) URL without redirects, inference or containers.
 
 ### How the audit reaches the engines
 
-VulnOps selects the completed ordinary audit and its linked Advantage investigation. Standard verification takes `needs_environment` findings and reviewed ThreatHunter cases marked `environment_required` that still lack a final decision. Add `--from-audit` to include confirmed cases with either direct verification or a selected engine.
+To include confirmed findings, specify `--from-audit` even when you name an engine. Without it, verification selects `needs_environment` findings and reviewed ThreatHunter candidates marked `environment_required` that lack a final decision. With only confirmed findings, omitting the flag can produce an empty linked report. Requesting an ineligible ID with `--case` stops intake.
 
-Every selected case keeps its reviewed evidence. The controller identifies the proof needed for each claim before execution. Follow the [investigation workflow](WORKFLOWS.md#review-a-live-investigation) to trace a decision, continue a justified question or review a blocked case.
+**Example.** A source reviewer confirms that changing an order ID exposes another customer’s order. Select **CWE-639** in [Stake](stake/README.md#reviewed-weaknesses) to find that classification. If the finding ID is `F-001`, use the single-case command above. The label describes the weakness. Independent replay must still demonstrate the cross-account read on the approved deployment.
 
-| Step | Evidence passed forward |
+The controller preserves the reviewed evidence and defines what would prove each claim before testing. [Trace a decision, continue an investigation or review a blocker](WORKFLOWS.md#review-a-live-investigation).
+
+| Controller step | Evidence passed forward |
 | --- | --- |
 | 1 · Select | Check the application, publication identity, baseline link and review records. Retain the source ID, run, status and any linked baseline IDs. |
 | 2 · Prepare | Collect starting access, affected components, source locations, trust decisions, conditions, impact and remaining proof from the selected reports. Preserve verified dependency and reproduction references where available. |
@@ -289,35 +304,9 @@ Every selected case keeps its reviewed evidence. The controller identifies the p
 
 ### Source-assisted verification on NodeGoat
 
-The full audit found 49 source-confirmed cases and one that needed a live environment. Deep Advantage added five chains and two impact expansions. All three native tasks received the same 57 reviewed cases. Each ran against a separate seed of the audited application with the same model and authorization. The [case counts, elapsed time, token use and evidence limits](deploy/live-engines/BENCHMARKS.md#owasp-nodegoat-source-audit-and-live-verification) separate engine claims from independent proof.
+In the [57-case NodeGoat comparison](deploy/live-engines/BENCHMARKS.md#owasp-nodegoat-source-audit-and-live-verification), the engines reported positive effects for **42 of 57** reviewed cases. Independent non-browser replay reproduced **17** distinct cases. A [separate browser follow-up](deploy/live-engines/BENCHMARKS.md#independent-browser-validation-of-nodegoat) reproduced the other **25** without changing the engine scores.
 
-| Source pass | Time | Cases sent | Total tokens including cached input |
-| --- | ---: | ---: | ---: |
-| Ordinary audit | 3h 13m 48s | 50 | 171,253,257 |
-| Deep Advantage | 1h 39m 31s | 7 | 67,058,939 |
-
-The initial non-browser replay reproduced **17 distinct cases**, including seven chains. AntiFox and Strix shared 38 positive source IDs. ARTEX's positive cases overlapped the other engines. All three completed unattended. Each decisive case has its own replay receipt.
-
-| Engine | Elapsed | Native records | Audit cases claimed | Initial non-browser reproductions | Total tokens |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| AntiFox | 4h 37m 34s | 39 | 39 | 14 | 131,869,972 |
-| Strix | 29m 45s | 24 | 41 | 16 | 200,501,129 |
-| ARTEX | 2h 28m 10s | 19 | 16 | 6 | 88,833,626 |
-
-The engines reported positive effects for 42 of 57 cases. A separate browser follow-up reproduced the other 25 leads in fresh sessions. The combined evidence covers **42 distinct cases and 18 chains**. Each new receipt belongs to the follow-up, so it leaves the per-engine scores above intact. See the [evidence and scope limits](deploy/live-engines/BENCHMARKS.md#engine-evidence-from-the-source-assisted-trial) before comparing engines.
-
-The [matched direct run](deploy/live-engines/BENCHMARKS.md#matched-direct-verification-on-nodegoat)
-reproduced **45 of 57** cases in **21m 41s**, including the 42 IDs above and
-three more. No engine added a unique source ID in this trial. The browser
-follow-up also showed execution in an administrator's session for F-029,
-where the direct check used another ordinary reader. These results measure
-one source-assisted comparison. Use separate blind trials to assess discovery.
-
-In a separate [blind API trial](deploy/live-engines/BENCHMARKS.md#vampi-blind-api-discovery),
-AntiFox, Strix and ARTEX each covered the same **five of six** eligible
-effects without the source audit or a checklist. All three missed the
-difference between invalid login responses for registered and absent users.
-Later controls verified the difference and left the blind scores unchanged.
+[Direct verification](deploy/live-engines/BENCHMARKS.md#matched-direct-verification-on-nodegoat) reproduced **45 of 57** in **21m 41s**, including all 42 IDs. The browser follow-up also demonstrated one effect in an administrator’s session where direct verification used an ordinary reader. These results describe one deployment. The [61-claim orchestration study](deploy/live-engines/BENCHMARKS.md#orchestration-qualification-on-27-december-2026) used different audit inputs and scoring.
 
 ### Engine selection and containment
 
@@ -329,7 +318,7 @@ Later controls verified the difference and left the blind scores unchanged.
 
 The supervisor verifies the audit gateway and issues temporary access to the chosen model. It runs one stack at a time and closes target access during cleanup. No default scan timer, token allocation or worker count is imposed by VulnOps. Native engine settings, explicit operator limits, model quotas and available resources still apply. The session can consume substantial quota.
 
-**Network boundary.** Engine runs enforce approved destinations, protocols, ports and exclusions. URL paths are starting routes. Direct probes use the scoped runner with `--from-audit`, a scope file or exclusions. Other direct probes retain host network access. A status check cannot establish a vulnerability. Publishing a report starts no browser. When an effect needs rendering, an independent helper uses a fresh browser session inside the lab. Its receipt must identify the control and the measured effect. Publication never starts an automatic browser pass.
+**Network boundary.** Engine runs enforce approved destinations, protocols, ports and exclusions. URL paths are starting routes. Direct probes use the scoped runner with `--from-audit`, a scope file or exclusions. Other direct probes retain host network access. A status check cannot establish a vulnerability. When an effect needs rendering, an independent helper uses a fresh browser session inside the lab. Its receipt must identify the control and the measured effect. Publication never starts an automatic browser pass.
 
 [Prepare the host](deploy/live-engines/README.md#host-preparation) · [Verification workflow](WORKFLOWS.md#live-verification-after-publication) · [Trust boundaries](ARCHITECTURE.md#live-verification-and-discovery) · [Image pins](deploy/live-engines/images.lock.json)
 
@@ -337,9 +326,7 @@ The supervisor verifies the audit gateway and issues temporary access to the cho
 before starting the next one. Only the combined comparison needs all reports.
 An engine's confirmation is a native verdict. The independent column shows
 a measured outcome, a pending check, an unavailable check or **Not performed**.
-For example, the [NodeGoat benchmark](deploy/live-engines/BENCHMARKS.md#owasp-nodegoat-source-audit-and-live-verification)
-reproduced 17 distinct leads without a browser. The [browser follow-up](deploy/live-engines/BENCHMARKS.md#independent-browser-validation-of-nodegoat)
-independently reproduced the remaining 25 under their tested conditions.
+[Compare runs under equivalent conditions](WORKFLOWS.md#comparing-independent-engine-runs).
 
 **Critical-service risk.** ARTEX, AntiFox and Strix keep their native severity
 and CVSS scores. VulnOps assigns at least **High** priority to reproduced
@@ -352,7 +339,7 @@ explains what prevented a decision and which safe test or prerequisite comes nex
 
 ## Live discovery
 
-Use `/scan-live --engine strix` or another engine to explore approved services without supplying source findings. The operator can start with endpoints alone. A later source audit can use the resulting leads.
+Use `/scan-live` for independent discovery on approved endpoints. AntiFox is the default. Select another engine with `/scan-live --engine strix` or `/scan-live --engine artex`. No source audit is required. For a blind trial, use `/scan-live --blind --engine strix`, neutral service names and authorization-only context. This omits source inventory and prior audit links. A later source audit can use the resulting leads.
 
 ```mermaid
 flowchart TB
@@ -376,33 +363,28 @@ The publication under `scans/<app>/live-assessments/<run>/` contains observation
 
 ### Measured discovery outcomes
 
-Historical BlackArch trials used GPT-6.3 Astra persistent and the existing audit login. Each fraction counts distinct checklist effects that an engine reported and an independent test reproduced. Related effects can share a finding. Combined results count each effect once.
+Across the three engines, independent replay supported **122 of 155** eligible effects on [WebGoat](deploy/live-engines/BENCHMARKS.md#owasp-webgoat-20265) and **20 of 29** on [Juice Shop](deploy/live-engines/BENCHMARKS.md#owasp-juice-shop-2050). Nine Juice Shop effects required guided checks. In a separate [blind API trial](deploy/live-engines/BENCHMARKS.md#vampi-blind-api-discovery), each engine covered the same **five of six** VAmPI effects. These counts exclude later guided checks. They measure distinct effects on training applications and cannot establish production recall.
 
-| Engine | WebGoat 2026.5 | Engine time | Juice Shop 20.5.0 | Engine time |
-| --- | ---: | ---: | ---: | ---: |
-| ARTEX | 96 / 155 | 3h 53m 09s | 12 / 29 | 1h 23m 02s |
-| AntiFox | 60 / 155 | 1h 55m 03s | 18 / 29 | 1h 50m 40s |
-| Strix | 27 / 155 | 51m 10s | 15 / 29 | 31m 51s |
-| **Combined** | **122 / 155** | | **20 / 29** | |
-
-Nine Juice Shop effects required guided checks across all three runs. In a separate availability test, ten HTTP checks took a median of **166 ms** in the handler and started zero containers. Use the availability path for status checks. The discovery trials used different builds and state. They cannot establish production recall or the value of an audit-assisted run.
-
-[Full results, replay matrix, token use and limitations](deploy/live-engines/BENCHMARKS.md) · [Discovery workflow](WORKFLOWS.md#live-discovery) · [Cancellation and recovery](deploy/live-engines/README.md#host-preparation)
+[Full results, replay matrix, token use and limitations](deploy/live-engines/BENCHMARKS.md) · [Discovery workflow](WORKFLOWS.md#live-discovery) · [Cancel a run](deploy/live-engines/README.md#cancel-a-run) · [Recover interrupted work](deploy/live-engines/README.md#recovery-after-interrupted-work)
 
 ## Production remediation
 
+Run `./remediate.sh <source-run>` with the completed ordinary or Advantage run directory. A completed assessment alone does not authorize automated patching. The launcher checks ownership, revision and source fingerprint.
+
 | Step | What it does |
 |---|---|
-| **Admission and planning** | Check each accepted finding against one repository and the exact source revision authorized for patching. Missing authority can stop admission. For multi-repository assessments, assign each fix to its owning repository. |
+| **Admission and planning** | Stop if the source lacks exact authorization or the audit spans multiple repositories. Assign multi-repository fixes to their owners for manual work. Plan each finding separately after admission. |
 | **Production patch work** | Prepare the proposed production change in a disposable copy of the authorized source. |
 | **Safety and applicability checks** | Check paths, secrets, whitespace and patch applicability against the authorized base with `git apply --check`. |
-| **Remediation outcome** | A `patch_ready` item contains a patch that passed the publication checks. A `manual_required` item identifies the missing prerequisite or engineering work. Applying a patch and running functional or regression tests are separate engineering actions. |
+| **Remediation outcome** | A `patch_ready` item contains a patch that passed the publication checks. A `manual_required` item explains why an admitted finding needs engineering work. Applying a patch and running functional or regression tests are separate engineering actions. |
 
 ```mermaid
 ---
 config:
   htmlLabels: false
   themeCSS: |
+    .edgeLabel rect { fill: #e4e4e7 !important; opacity: 1 !important; }
+    .edgeLabel text, .edgeLabel tspan { fill: #18181b !important; }
     .node .label tspan[font-weight="normal"] { fill: #dedee4 !important; font-size: 0.94em; }
     .node .label tspan[font-weight="bold"] { font-size: 1.08em; }
   flowchart:
@@ -414,32 +396,35 @@ config:
 ---
 flowchart TB
     accTitle: Separate production remediation
-    accDescr: Eligible findings with exact-source authority can produce checked patches. Manual items record the missing prerequisites.
+    accDescr: Admission requires one repository and exact-source authority. A rejected request stops. An admitted item can produce a checked patch or require manual work.
     R0["`**Request remediation**
 Completed ordinary or Advantage audit`"]
     R1["`**Admission and planning**
-Eligible findings and exact-source authority`"]
+One repository and exact-source authority`"]
     R2["`**Production patch work**
 Changes in disposable source copies`"]
     R3["`**Safety and applicability checks**
 Patch hygiene and git apply --check`"]
     READY["`**Patch ready**
 Patch and applicability receipt`"]
-    MANUAL["`**Manual prerequisite**
-Missing authority or engineering work`"]
+    STOP["`**Stop before patching**
+Resolve source or ownership mismatch`"]
+    MANUAL["`**Manual work required**
+Record why no patch is available`"]
     R4["`**Remediation outcome**
-Patch bundle or explicit manual prerequisites`"]
+Checked patches and manual items`"]
 
     R0 --> R1
-    R1 -->|Eligible| R2 --> R3
-    R1 -->|Manual prerequisite| MANUAL
+    R1 -->|Admission failed| STOP
+    R1 -->|Eligible item| R2 --> R3
+    R1 -->|Admitted, manual only| MANUAL
     R3 -->|Checks pass| READY --> R4
-    R3 -->|Retry exhausted| MANUAL --> R4
+    R3 -->|Retries exhausted| MANUAL --> R4
 
     classDef stage fill:#18181b,stroke:#71717a,color:#fff
     classDef output fill:#18181b,stroke:#ff1d58,color:#fff
     class R0,R1,R2,R3,READY,MANUAL stage
-    class R4 output
+    class R4,STOP output
 ```
 
 [Remediation rules](ARCHITECTURE.md#remediation)
@@ -508,6 +493,8 @@ Open completed run folders locally. Browser import requires a ZIP with one ordin
 config:
   htmlLabels: false
   themeCSS: |
+    .edgeLabel rect { fill: #e4e4e7 !important; opacity: 1 !important; }
+    .edgeLabel text, .edgeLabel tspan { fill: #18181b !important; }
     .node .label tspan[font-weight="normal"] { fill: #dedee4 !important; font-size: 0.94em; }
     .node .label tspan[font-weight="bold"] { font-size: 1.08em; }
   flowchart:
@@ -529,7 +516,7 @@ Reports, final findings and evidence`"]
     L["`**Live red-team verification**
 Linked lab outcomes`"]
     M["`**Production remediation**
-Patch bundle or manual prerequisites`"]
+Checked patches and manual items`"]
     W["`**VulnOps @stake**
 Attack, code and repair maps`"]
 
@@ -539,7 +526,7 @@ Approved services and independent replay`"]
     O -. "Request + current source" .-> A
     O --> PUB
     A --> PUB
-    PUB -. "Verify eligible cases" .-> L
+    PUB -. "Verify with --from-audit" .-> L
     PUB -. "Request patches" .-> M
     PUB -->|"Open admitted reports"| W
 

@@ -2,16 +2,19 @@
 
 [Choose a workflow](../../WORKFLOWS.md#live-verification-after-publication) · [Host preparation](#host-preparation) · [Isolation and data flow](../../ARCHITECTURE.md#live-verification-and-discovery) · [Measured results](BENCHMARKS.md)
 
-Use this guide on a Linux AMD64 auditor. Provision the host once. Each operator uses the regular OMP sign-in and supplies the authorized target file. The source audit and any linked investigation finish before verification starts.
+Provision the Linux AMD64 host once. Each operator uses the regular OMP sign-in and supplies the authorized target file. Finish the source audit and any linked investigation before verification.
 
-| Task | Entry point |
+**Use `--from-audit` for live engine verification.** Choose one command in the idle OMP session.
+
+| Task | OMP command |
 | --- | --- |
-| Test HTTP reachability only | `/verify-live --check` |
+| Verify reviewed cases with ARTEX | `/verify-live --engine artex --from-audit` |
+| Verify reviewed cases with AntiFox | `/verify-live --engine antifox --from-audit` |
+| Verify reviewed cases with Strix | `/verify-live --engine strix --from-audit` |
+| Replay the same cases without a native engine | `/verify-live --from-audit` |
 | Verify outstanding evidence directly | `/verify-live` |
-| Investigate one eligible case | `/verify-live --engine artex --case audit:F-001` |
-| Baseline the full audit without an external engine | `/verify-live --from-audit` |
+| Test HTTP reachability only | `/verify-live --check` |
 | Discover with no source or prior audit links | `/scan-live --blind --engine strix` |
-| Include confirmed cases from the ordinary audit and Advantage | `/verify-live --engine strix --from-audit` |
 | Start without a source finding list | `/scan-live --engine antifox` |
 
 ## After an audit
@@ -31,8 +34,11 @@ requests count against the same account's usage limits.
 }
 ```
 
-**2.** After the audit, run `/verify-live` in OMP. It verifies findings directly.
-If you only need HTTP reachability, use `/verify-live --check` instead. This
+**2.** Arrange [independent recording](#independent-replay-evidence) for
+the deployment. Before a decisive replay, the recorder must be able to
+observe the identity, control and effect independently of the helper.
+
+For an optional reachability check, use `/verify-live --check`. This
 standalone command needs no completed audit. It makes one unauthenticated GET
 per eligible URL in file order, with a three-second socket timeout and an
 eight-second overall budget. It uses pinned addresses, verifies HTTPS identity,
@@ -41,20 +47,20 @@ skips non-HTTP routes and never publishes response content or finding verdicts.
 It starts no model turn, gateway or container. Use `--check --scope file` to
 select a legacy scope. Do not combine `--check` with engine or case selection.
 
-**3.** If direct probes leave a question open, select an engine and the case
-ID shown in the report.
+**3.** Choose an engine. To investigate one finding, add the case ID
+shown in the report. This example selects one ordinary audit finding.
 
 ```text
-/verify-live --engine strix --case audit:F-001
+/verify-live --engine strix --from-audit --case audit:F-001
 ```
 
-Use `artex` or `antifox` to select another engine. Case IDs begin with
-`audit:`, `advantage:` or `sast:`. The selection must match an eligible case.
-Without `--case`, an explicit engine receives all eligible cases. The session finds
-the completed audit and linked Advantage report. It checks the gateway,
-starts the selected stack, collects results, stops the stack, independently
-replays decisive observations and publishes the linked report. With zero
-eligible cases it publishes immediately without starting an engine.
+Use `artex` or `antifox` to select another engine. Substitute the actual ID,
+including its `audit:`, `advantage:` or `sast:` prefix. Without `--case`, the
+engine receives all eligible cases. The session finds the completed audit
+and linked investigation, checks the gateway, starts the selected stack,
+collects results, stops the stack, independently replays decisive observations
+and publishes the linked report. With zero eligible cases and no explicit ID,
+it publishes immediately without starting an engine.
 
 Engine permissions cover the listed hosts and TCP/UDP ports. Paths are starting
 routes. HTTPS and WSS default to 443, HTTP and WS to 80. Supply a port for
@@ -63,9 +69,13 @@ at intake. Optional `exclusions` use the existing `live-scope.schema.json`
 rules. An explicit `--scope` takes precedence over a configured legacy path
 or existing `context/live-scope.json`. Legacy permissions replace the derived
 allowlist. Exclusions from the target file still apply. A missing explicit
-scope fails closed. Direct verification also enforces exclusions and configured
-scopes. Unscoped direct verification retains the host network. Its shell and replay use an isolated filesystem and a fresh environment. Only system tools, network configuration, the read-only prepared input and this run’s writable probe workspace are available. If the file identifies
-an application, it must match the audit.
+scope stops the request. An application ID in `target.json` must match the audit.
+
+Direct probes use the scoped runner with `--from-audit`, a scope file or
+exclusions. Other direct probes retain host networking. The isolated shell
+and replay environment expose system tools, network configuration, read-only
+prepared input and the run’s writable probe workspace. The checkout and
+imported reports remain outside the sandbox.
 
 ARTEX also asks to pin each destination for its task. VulnOps can confirm
 a standalone network request for an exact declared TCP endpoint only when
@@ -79,19 +89,14 @@ Use `/scan-live --engine strix` for discovery. Without source, specify
 
 ## Source audit handoff
 
-To include confirmed findings from the completed audit and its linked
-Advantage investigation, run one of these commands.
+Include `--from-audit` explicitly to select confirmed findings. For example,
+`/verify-live --engine strix --case audit:F-001` works only if the case
+still needs deployment evidence. If the audit confirmed that finding,
+the command fails [case selection](../../WORKFLOWS.md#which-cases-qualify)
+without the flag.
 
-```text
-/verify-live --from-audit
-/verify-live --engine artex --from-audit
-/verify-live --engine antifox --from-audit
-/verify-live --engine strix --from-audit
-```
-
-Use `--case` to select one eligible finding. For every selection, VulnOps
-checks the repository, publication, review identity, baseline link and
-available hashes. It uses corrected final records. The first URL in each
+VulnOps checks the repository, publication, review identity, baseline link
+and available hashes. It uses corrected final records. The first URL in each
 assignment is an admitted endpoint, even if a report quotes a different host.
 
 Each engine gets the same case IDs, conditions, impact and available
@@ -107,21 +112,20 @@ with a fresh browser session and a control. No browser check runs on publish.
 
 ## Investigate a gap
 
-The [main-session procedure](../../.omp/main/vulnops-live-verification.md)
-defines the input fields for the [investigation schema](../../schemas/v2/live-investigation.schema.json).
-Finish the generated plan before `live-engines` or `live-replay`. Open the
-coverage ledger after each attempt. Look for actual missing facts such as
-the affected identity, a state transition or the final consequence.
+The [OMP controller](../../.omp/main/vulnops-live-verification.md) completes
+the [generated investigation plan](../../schemas/v2/live-investigation.schema.json)
+before `live-engines` or `live-replay`. It reviews coverage after each attempt
+for missing facts such as identity, a state transition or the final effect.
 
-| Situation | Operator action |
+| Situation | Responsibility and response |
 | --- | --- |
-| A different test could resolve a gap | Record the changed evidence, question and state in `continuation.json`. Run `live-continue`. |
-| Only one engine found a lead in `both` | Continue the whole pair. Review each task separately and publish one result. |
-| A method is restricted | Record the restriction and alternatives in `exclusions.json`. A smaller effect remains partial. |
-| A task is quiet | Check progress. A status question does not cancel the assignment. Resume with `continue live`. |
+| A different test could resolve a gap | OMP records the changed evidence, question and state in `continuation.json` and runs `live-continue`. |
+| Only one engine found a lead in `both` | If follow-up is justified, OMP continues the whole pair, reviews each task separately and publishes one result. |
+| A method is restricted | OMP records the restriction and alternatives in `exclusions.json`. A smaller effect remains partial. |
+| A task is quiet | Ask for progress. A status question does not cancel the assignment. Resume with `continue live`. |
 | A request lost its response | Inspect the recorded task ID. Never submit another creation request to resolve uncertainty. |
-| The operator stops work | Use `stop` or the cancellation command below. Later assignments remain disabled for this run. |
-| The controller exits | Run recovery. Inspect terminal and `not_started` receipts. Recovery does not start engines. |
+| The operator stops work | Use `stop` or [cancel the run](#cancel-a-run). Later assignments remain disabled for this run. |
+| The controller exits | [Recover the interrupted run](#recovery-after-interrupted-work). Inspect terminal and `not_started` receipts. Recovery does not start engines. |
 | Cleanup failed | Verify containment and recover. Start follow-up work only after cleanup succeeds. |
 
 Engine cleanup leaves the target data intact. Check fixture state and
@@ -279,7 +283,7 @@ sudo python3 /opt/vulnops/scripts/live-engines.py bootstrap --engine strix
 sudo python3 /opt/vulnops/scripts/live-engines.py doctor
 ```
 
-`/verify-live` keeps `direct` as its default. `/scan-live` defaults to AntiFox and
+Without `--engine`, `/verify-live` uses direct probes. `/scan-live` defaults to AntiFox and
 can start without a completed source audit. Native storage lives below
 `/var/lib/vulnops-live`. ARTEX listens only on `127.0.0.1:8787`; AntiFox listens
 only on `127.0.0.1:8797`. The databases, recording proxies and ARTEX runner have
@@ -290,21 +294,18 @@ then creates or resumes its recorded task. A cleanup failure stops the sequence.
 The installed firewall unit runs before Docker. The recovery timer checks for
 a dead supervisor every 30 seconds. Recovery touches only this
 integration's Compose services, ARTEX workers, Strix sandboxes, replay containers and
-firewall table. Existing host firewall tables stay in place. To cancel a known
-run or recover after an interrupted host session:
+firewall table. Existing host firewall tables stay in place.
+
+### Cancel a run
+
+Use `stop` in the active OMP session. To cancel a known run from the host,
+replace `RUN_ID` with that run's identifier.
 
 ```sh
 sudo python3 /opt/vulnops/scripts/live-engines.py cancel --run RUN_ID
-sudo python3 /opt/vulnops/scripts/live-engines.py recover
 ```
 
-Discovery publications live in
-`scans/<application>/live-assessments/<run>/`. They contain normalized findings,
-Markdown, execution receipts, replay evidence, metrics and source-review leads.
-The audit operator owns the published files. Only the supervisor can read
-AntiFox's original DOCX in private engine storage. A subsequent source audit snapshots these
-leads before ThreatModel. It must review current source and bind a lead to a
-source-backed hunt question before giving it source-finding authority.
+If the controller has exited, follow [recovery after interrupted work](#recovery-after-interrupted-work).
 
 ## Containment and recovery
 
@@ -402,6 +403,13 @@ disputed results.
 
 ### Recovery after interrupted work
 
+Run recovery on the host after an interrupted session. Check the cleanup
+receipt before starting another run. Recovery does not restart the investigation.
+
+```sh
+sudo python3 /opt/vulnops/scripts/live-engines.py recover
+```
+
 The watchdog checks the kernel lock before it changes the firewall. With a
 free lock it denies access before reading configuration, credentials or a lease.
 A damaged lease with a valid independent cleanup record is preserved under
@@ -413,7 +421,16 @@ Never adopt a task by numeric ID alone.
 
 ## Reading the evidence
 
-Read the operator's `report.md` and `results.json` first. Verification publications live under `scans/<application>/live-verifications/<run>/`. The table lists files in a scoped publication.
+Start with `report.md` and `results.json` in the returned directory.
+
+- Verification links each case to its source under `scans/<application>/live-verifications/<run>/`.
+- Discovery publishes normalized findings, receipts, replay evidence, metrics
+  and source-review leads under `scans/<application>/live-assessments/<run>/`.
+  The next audit snapshots the leads before ThreatModel. Each applicable
+  lead needs a hunt question supported by current source.
+
+The operator owns the published files. Only the supervisor can read AntiFox's
+original DOCX in private storage. Use the following files to inspect a scoped publication.
 
 | File | Question |
 | --- | --- |
@@ -478,11 +495,16 @@ configuration or new engine prompt is required.
 
 The [historical comparisons](BENCHMARKS.md) record engine time, model usage, host memory, disk changes, independent effects and missed scenarios. Those training runs cannot establish the value of the workflow on a new deployment.
 
-The four representative remote lab cases require separate qualification.
-Record authenticated access control, a service-to-service path, a deployment
-configuration issue, and a correctly enforced control. Compare accepted results
-and actual operator minutes with direct testing. Before publishing a run, write
-the measured inputs to `operator-metrics.json` in its returned replay workspace:
+For a controlled lab comparison, include authenticated access control, a
+service-to-service path, a deployment configuration issue and a correctly
+enforced control. Compare accepted results and measured operator minutes
+against direct testing.
+
+**Optional measurements.** Routine verification does not require either
+metrics input file. VulnOps publishes the available measurements in
+`metrics.json`. For a timed trial, supply `operator-metrics.json` in the
+returned replay workspace before publication. Replace `null` with measured
+minutes if available.
 
 ```json
 {
@@ -490,7 +512,7 @@ the measured inputs to `operator-metrics.json` in its returned replay workspace:
 }
 ```
 
-Record actual minutes or leave the measurement unknown. Use
+Missing values remain unknown. For external counters, supply
 `resource-metrics.json` with `run`, `source` (operator, instrumentation or billing)
 and the available counters listed in [live_metrics.py](../../scripts/live_metrics.py).
 Only a billing measurement can supply `verified_charge_usd`. The supervisor's
@@ -499,7 +521,7 @@ Use host instrumentation for the full cost. Keep target requests, errors and
 service degradation separate from engine traffic references.
 
 An independent [evaluator](../../tests/live_benchmark.py) compares equivalent
-direct and engine trials. Report a 25% operator-time saving or one additional
-independently proven material consequence, including under the same finding
-ID. Neither threshold blocks release. Report unmeasured or unmatched trials
-as inconclusive. The investigator cannot declare a direct miss.
+direct and engine trials. Report whether the method saved at least 25% of
+operator time or independently proved an additional material consequence,
+including under the same finding ID. Neither threshold blocks release.
+Report unmeasured or unmatched trials as inconclusive. The investigator cannot declare a direct miss.

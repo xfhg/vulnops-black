@@ -43,7 +43,7 @@ remain distinct outcomes; none implies clean coverage.
 |---|---|---|
 | Ordinary audit | Discover and assess attack paths in the current application source namespace. | Reviewed assessment under `scans/`; accepted unfinished work can resume. |
 | Advantage | Investigate from a completed ordinary audit plus authorized current source or patch views. | A separate linked assessment; every explicit investigation invocation starts fresh. |
-| Live verification | Test environment-dependent cases from a completed ordinary audit and a linked Advantage investigation when available. An explicit `--from-audit` engine request also includes confirmed findings. | A separate report records observations on the tested lab deployment and links them to the original verdicts. |
+| Live verification | Use `--from-audit` to test confirmed and environment-dependent findings from the completed audit and any linked Advantage investigation. | A separate report records observations on the tested deployment and links them to the original verdicts. |
 | Live discovery | Discover runtime weaknesses within a compiled network scope, with an optional link to a source report. | Independent VulnOps replay controls runtime acceptance. A later audit must review each lead against current source. |
 | Remediation | Produce production patches from eligible accepted findings and supported exact-source authority. | A separate `remediations/` bundle; it does not alter the assessment or apply patches. |
 
@@ -97,19 +97,26 @@ to its main session. Each path uses a different level of host access.
 
 | Request | Execution boundary |
 |---|---|
+| Engine verification with `--from-audit` | The supervisor enforces the compiled network scope for the selected engine and independent replay. `both` runs ARTEX followed by AntiFox. Strix runs separately. Omitting `--from-audit` narrows case selection but retains this boundary. |
+| Direct verification with `--from-audit`, exclusions or a scope file | The scoped runner gives probes a filtered network namespace. |
+| Direct verification without any of those three conditions | Probes retain host networking. |
 | `/verify-live --check` | The HTTP client connects to an approved address, preserves the host name and TLS identity and follows no redirects. It returns status and timing without a model turn, gateway, engine or finding verdict. |
-| `/verify-live` | Without `--from-audit`, exclusions or a scope file, direct probes retain host networking. Bubblewrap exposes system tools, read-only prepared input, a writable probe workspace and a private temporary home. The host environment, device tree, checkout and imported reports stay outside the sandbox. |
-| Direct verification with exclusions or a scope file | The scoped runner gives probes a filtered network namespace, system tools, read-only prepared input and a writable workspace. It does not mount the operator's home, audit login or source tree. |
-| Explicit engine verification or `/scan-live` | The supervisor enforces the compiled network scope. Discovery defaults to AntiFox and needs no source checkout. `both` runs ARTEX followed by AntiFox. Strix runs separately. |
+| `/scan-live` | Discovery uses the compiled network scope, defaults to AntiFox and needs no source checkout. |
 
-The default verification set contains environment-dependent ordinary and
-linked Advantage cases plus supported SAST candidates still awaiting a final
-disposition. `--case` selects one eligible ID. With zero eligible cases VulnOps
-publishes immediately without DNS resolution or engine startup. With
-`--from-audit`, both direct verification and explicit engine assignments
-include confirmed findings and enforce scoped replay. Intake checks the repository, completed publications,
-baseline link and available review bindings. It uses corrected final findings
-and verifies unresolved Advantage reviews against their recorded dossiers.
+Without a named engine, verification uses direct probes. In both direct
+modes, Bubblewrap exposes system tools, read-only prepared input, a writable
+probe workspace and a private temporary home. The host environment, device
+tree, operator home, audit login, checkout and imported reports stay outside.
+
+The `--from-audit` flag adds confirmed and verified findings to the
+environment-dependent cases and eligible SAST candidates awaiting a final
+decision. `--case` narrows that selection. An ineligible ID fails intake.
+With no explicit ID and no eligible cases, VulnOps publishes an empty linked
+report without resolving hosts or starting an engine.
+
+Intake checks the repository, completed publications, baseline link and
+available review bindings. It uses corrected final findings and verifies
+unresolved Advantage reviews against their recorded dossiers.
 
 Blind discovery with `--blind` skips source inventory and report lookup.
 It excludes local repository paths while retaining the approved service
@@ -462,6 +469,16 @@ approval from confirming changed content. It proves which dossier was reviewed,
 not that the reviewer's reasoning is correct. Unresolved/rejected claims cannot
 mark objectives achieved.
 
+**Weakness classification.** [CWE mapping](.omp/skills/vulnops-cwe-mapping/SKILL.md)
+is optional within Synthesis and independent source review. Reviewers
+check the primary weakness for code findings and each step in order for
+chains. A correction preserves the previous ID. Secret rules and package
+advisories supply their own mappings. A finding can stand without a label
+when the catalog, evidence or review is unavailable. An explicit
+`no_precise_cwe` decision means the reviewer found no precise match.
+Classification alone cannot change a verdict, select a live case or establish
+replay evidence. [Read CWE labels in Stake](stake/README.md#reviewed-weaknesses)
+
 All shipped routes use GPT-6.2 Astra at High effort through OMP sign-in.
 OMP requests Daybreak Blue when the signed-in account has access on that model
 and `llm.codex_daybreak` is enabled.
@@ -647,25 +664,30 @@ discarded; only permitted sanitized observations/support remain.
 
 ## Remediation
 
-The planner consumes accepted effective dossiers. Rejected findings, secrets,
-environment-required cases and missing exact-source authority do not become
-speculative patches. Automated publication requires a single repository; a
-multi-repository finding needs explicit per-repository patch ownership elsewhere.
+[Admission](scripts/init-remediation.py) requires a single repository with
+matching ownership, revision and source fingerprint. The
+[authority check](scripts/remediation_common.py) accepts supported legacy
+exact-source records. It rejects attempt or assessment provenance, historical
+findings and unresolved applicability before checking the fingerprint.
+A completed audit alone cannot authorize patching.
 
-The current [`require_exact_source_authority`](scripts/remediation_common.py)
-implementation supports legacy exact-source records and rejects attempt/assessment
-provenance, historical findings and unresolved applicability before checking the
-fingerprint. Completing a current assessment therefore does not automatically make
-it eligible. The prerequisite is independent establishment on the intended patch
-base and explicit manual remediation authorization; manufacturing a fingerprint
-or altering a completed report cannot supply that authority.
+A failed admission stops the request before planning. Establish the findings
+independently on the intended patch base and obtain explicit authorization
+for manual remediation. Assign multi-repository fixes to their respective
+owners. Never fabricate a fingerprint or alter a completed report.
 
-New bundles bind report and final-findings digests. Eligible workers edit only
-production source/configuration in disposable copies, without target execution,
-builds, package managers or tests. The publisher checks permitted text paths,
-secret hygiene and `git apply --check --whitespace=error-all` against authorized
-source. `patch_ready` means those checks passed; semantic repair, regression
-safety, applying, committing and pushing remain separate work.
+For an admitted run, the planner reads accepted effective dossiers. Rejected
+claims cannot produce patches. Secrets, environment-dependent items and
+other manual-only findings receive no automated patch. Workers edit
+production source or configuration in disposable copies without executing
+the target, building, using package managers or running tests.
+
+The bundle binds the report and final-findings digests. A `manual_required`
+item explains why the planner or worker left it for engineering review.
+A `patch_ready` item passed permitted-path checks, secret hygiene and
+`git apply --check --whitespace=error-all` against the authorized source.
+Applying the patch, verifying the repair and running regression tests remain
+separate engineering tasks. Committing and pushing require their own decisions.
 
 ## Reports and consumption
 
@@ -685,7 +707,11 @@ Consumers such as @stake apply their own documented import resource limits.
 Typed example content and substitution `original`/`replacement` values are literal
 data, including accepted whitespace-only values. Descriptions still require
 substantive prose. Size, secret-hygiene, source-match and review bindings remain
-applicable; publication does not trim literals to satisfy a prose check.
+applicable. Publication does not trim literals to satisfy a prose check.
+Copy completed reports byte for byte. A reviewed HTTP example can contain
+CRLF line endings within Markdown. Normalizing them to LF changes the
+[validated report bytes](tests/test_report_dossiers.py) even when the
+rendered text looks identical.
 
 Execution ownership is shared by producer-route collection and completed-bundle
 reading. Local string references identify local producers; typed
