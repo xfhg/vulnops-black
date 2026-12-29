@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PentAGI as a dedicated VulnOps investigator</title>
+<style>
+:root {color-scheme:light dark; --surface:var(--background,Canvas); --ink:var(--foreground,CanvasText); --soft:color-mix(in srgb,var(--ink) 82%,var(--surface)); --shade:color-mix(in srgb,var(--ink) 6%,var(--surface)); --edge:color-mix(in srgb,var(--ink) 49%,var(--surface));}
+body {margin:0; color:var(--ink); background:var(--surface)}
+figure {margin:0 auto; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:clamp(16px,4vw,36px); max-width:790px; padding:6px 3px 0}
+.lane {width:100%;height:auto;align-self:start;display:block;--tint:color-mix(in srgb,var(--series) 11%,var(--surface));--accent:color-mix(in srgb,var(--series) 80%,var(--ink));}
+.lane0 {--series:var(--viz-series-1,light-dark(#2269ae,#91cdf3))}
+.lane1 {--series:var(--viz-series-2,light-dark(#008168,#8fdfbd))}
+@media (max-width:640px) {figure {grid-template-columns:1fr; max-width:374px; gap:4px}}
+
+.lane text { font-family: -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif; fill: var(--ink); }
+.lane .leader { font-size: 15.5px; font-weight: 600; fill: var(--accent); }
+.lane .label { font-size: 14px; font-weight: 600; }
+.lane .note { font-size: 13px; font-weight: 400; fill: var(--soft); }
+.lane .rule { stroke: var(--edge); stroke-width: .8; }
+.lane .paper, .lane .side, .lane .tint { stroke: var(--edge); stroke-width: 1.05; }
+.lane .paper { fill: var(--surface); }
+.lane .side { fill: var(--shade); }
+.lane .tint { fill: var(--tint); stroke: var(--accent); }
+.lane .pip { fill: var(--accent); }
+.lane .wire { fill: none; stroke: var(--edge); stroke-width: 1.15; }
+.lane .ink, .lane .arr { fill: none; stroke: var(--accent); stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.lane .arr { stroke-width: 1.3; }
+
+:root {
+  color-scheme: light dark;
+  --background: #fff;
+  --foreground: #23272e;
+  --heading: #111820;
+  --subtle: #53606d;
+  --link: #175f9f;
+  --line: #d7dfe6;
+  --panel: #f3f6f9;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #16191d;
+    --foreground: #e2e7ec;
+    --heading: #f6f8fa;
+    --subtle: #b6c1cb;
+    --link: #8fcaff;
+    --line: #3c4651;
+    --panel: #222930;
+  }
+}
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--foreground);
+  font: 1.0625rem/1.65 system-ui, -apple-system, sans-serif;
+  overflow-wrap: anywhere;
+}
+nav, main { width: min(50rem, 90%); margin-inline: auto; }
+nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem 1.5rem;
+  padding: 1.25rem 0;
+  border-bottom: 1px solid var(--line);
+  font-size: .9rem;
+  font-weight: 550;
+}
+nav a { color: var(--subtle); text-decoration: none; }
+nav a[aria-current] { color: var(--heading); font-weight: 700; }
+main { padding-block: clamp(2rem, 6vw, 3.5rem) 4rem; }
+h1, h2, h3 { color: var(--heading); line-height: 1.21; text-wrap: balance; }
+h1 { margin: 0 0 1.25rem; font-size: clamp(1.95rem, 5vw, 2.65rem); letter-spacing: -.035em; }
+h2 { margin: 2.5rem 0 1rem; font-size: 1.55rem; letter-spacing: -.022em; }
+h3 { margin: 1.9rem 0 .75rem; font-size: 1.18rem; }
+p, ul, ol { margin: 0 0 1rem; }
+h1 + p { font-size: 1.12em; }
+ul, ol { padding-left: 1.4em; }
+li { padding-left: .2em; margin-bottom: .6em; }
+li::marker { color: var(--subtle); }
+a { color: var(--link); text-underline-offset: .17em; }
+a:hover { text-decoration: underline; text-decoration-thickness: 2px; }
+a:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+code {
+  font: .9em/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  background: var(--panel);
+  border-radius: .24em;
+  padding: .08em .24em;
+  white-space: normal;
+}
+table { border-collapse: collapse; table-layout: fixed; width: 100%; margin: 1.4rem 0; font-size: .93em; }
+th, td { padding: .78em .85em; border-bottom: 1px solid var(--line); vertical-align: top; text-align: left; }
+th { background: var(--panel); color: var(--heading); font-weight: 650; }
+th:first-child { width: 27%; }
+td:first-child { font-weight: 550; }
+.diagram-source { font-size: .88em; margin: .5em 0 1.75em; text-align: center; }
+@media (max-width: 640px) {
+  body { font-size: 1rem; }
+  nav { gap: .4rem 1rem; font-size: .86rem; }
+  th, td { padding: .65em .4em; }
+  th:first-child { width: 30%; }
+  h2 { font-size: 1.38rem; }
+}
+@media print {
+  :root {
+    color-scheme: light;
+    --background: white;
+    --foreground: black;
+    --heading: black;
+    --link: #164778;
+    --line: #aaa;
+    --panel: #eee;
+  }
+  nav, .diagram-source { display: none; }
+  main { width: 100%; padding: 0; }
+  body { font-size: 10.5pt; }
+  h1, h2, h3 { break-after: avoid; }
+  tr, figure { break-inside: avoid; }
+  figure { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 100%; }
+}
+</style>
+</head>
+<body>
+<nav aria-label="PentAGI documents">
+  <a href="index.html" aria-current="page">Plan</a>
+  <a href="runtime-and-evidence.html">Runtime and evidence</a>
+  <a href="delivery-qualification-and-rollback.html">Delivery and rollback</a>
+</nav>
+<main>
+<h1>PentAGI as a dedicated VulnOps investigator</h1>
+<p>Give VulnOps Black operators a dedicated <a href="https://github.com/vxcontrol/pentagi/releases/tag/v2.3.0">PentAGI v2.3.0</a> investigation across the entire authorized application. PentAGI reads the source and both completed audits, selects its own leads and tests the live deployment. It can pursue weaknesses that neither report identified.</p>
+<p><strong>Recommendation for implementation.</strong> Start with a controlled trial of the <a href="https://github.com/vxcontrol/pentagi/blob/bfe9bf15a5748c71d265cad6c1ef8eab293ce98b/backend/pkg/server/models/flows.go#L83-L105">native flow API</a> on an isolated branch. The largest new dependency is a disposable Linux guest with network access controlled from outside it. Prove that the unmodified release can operate there before building the full integration. Keep new launches disabled by default.</p>
+<h2 id="agreed-scope">Agreed scope</h2>
+<ul>
+<li>Use <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/README.md#L279-L317">main at e02a6bf</a> as the baseline. <a href="https://github.com/xfhg/vulnops-black/pull/1">PR #1</a> merged ARTEX, AntiFox and Strix.</li>
+<li><strong>Dedicated investigator.</strong> PentAGI has its own workflow. Keep the existing engines available and exclude RedClaw.</li>
+<li><strong>Whole application.</strong> Investigate user interfaces, APIs, authentication, business logic, service accounts, data stores, background workers, configuration, supporting infrastructure and AI components wherever they are authorized. Follow chains across components. Applications without AI features are fully in scope.</li>
+<li><strong>Autonomous decisions.</strong> PentAGI chooses which leads to follow, the order of work and the tests. VulnOps enforces scope and controls publication. The investigation must show what it examined and what it could not verify.</li>
+</ul>
+<h2 id="proposed-operator-workflow">Proposed operator workflow</h2>
+<p><strong>Start once.</strong> Run <code>/investigate-live</code> in an idle Linux OMP session. VulnOps selects the current application, the <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/scripts/live-verification.py#L190-L212">completed original and linked Advantage investigation</a> and the target. An operator can name a different valid pair and supply an explicit scope. Status and cancellation use the run ID.</p>
+<p><strong>Example.</strong> An original audit flags a weak permission check on an order API. Advantage identifies a background worker with broader access. PentAGI traces the code, tests whether an ordinary user can initiate an export and checks if the worker releases another customer’s order. The proof must connect the user, the job, the service identity and the final disclosure.</p>
+<table>
+<thead>
+<tr>
+<th scope="col">Situation</th>
+<th scope="col">Recommended behavior</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The reports contain mixed findings.</td>
+<td>PentAGI records what it can test, what it has ruled out and what remains blocked. It can revise its assessment as it learns.</td>
+</tr>
+<tr>
+<td>Neither audit has an eligible live case.</td>
+<td>Run the explicit investigation anyway. <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/scripts/live_supervisor.py#L345-L356">Ordinary verification</a> still stops on an empty selection.</td>
+</tr>
+<tr>
+<td>A test reveals an independent weakness.</td>
+<td>Pursue it within the authorized target. Give it its own evidence, replay and result. Keep the two completed reports intact.</td>
+</tr>
+<tr>
+<td>An input is missing, mismatched or unreadable.</td>
+<td>Identify the gap before admitting target traffic. Do not equate missing evidence with an empty audit.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="coverage-and-independent-proof">Coverage and independent proof</h3>
+<p>PentAGI tags each finding and records which components it explored, what it learned and where it was blocked. VulnOps checks for omissions across the source inventory, both reports, services and new leads. A CWE label describes a weakness. It cannot select a case, expand <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/deploy/live-engines/README.md#L65-L78">network permission</a> or prove a result.</p>
+<table>
+<thead>
+<tr>
+<th scope="col">Investigation</th>
+<th scope="col">What VulnOps must verify</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Browser or API request</td>
+<td>Recreate the starting identity, repeat the action in a fresh session and compare it with a control. Require rendered evidence when a browser determines the result.</td>
+</tr>
+<tr>
+<td>API starts a background job</td>
+<td>Correlate the request, job ID, worker identity, ordered state changes and final effect. A successful response only establishes that the request was accepted.</td>
+</tr>
+<tr>
+<td>Direct queue, database or other network operation</td>
+<td>Record the actual protocol, service, actor and operation. Use an independent observation and a comparable control. Retain the lead as unresolved if proof is incomplete.</td>
+</tr>
+<tr>
+<td>Newly discovered host or callback</td>
+<td>Check the destination, protocol, port, exclusions and pinned addresses before contact. Keep an unapproved destination as a lead.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Evidence gap on main.</strong> The <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/schemas/v2/live-scope.schema.json#L13-L20">network scope</a> supports TCP and UDP. Linked audit claims can name their <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/schemas/v2/live-investigation.schema.json#L113-L126">actual evidence method</a>. For a new discovery, <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/schemas/v2/live-engine.schema.json#L335-L365">the schema</a> allows an explicit browser method and <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/scripts/live_bundle.py#L200-L233">the validator</a> otherwise assumes HTTP. Extend discovery validation and <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/scripts/live_replay.py#L218-L241">recorder checks</a> to bind other protocols to the correct endpoint, actor, event and control. Never relabel a direct non-HTTP operation as HTTP.</p>
+<h2 id="proposed-architecture">Proposed architecture</h2>
+<p><strong>Keep investigation and proof separate.</strong> A supervisor grants a single PentAGI flow access to the authorized deployment. After collection, it removes that access and destroys the guest. VulnOps then tests each candidate in a fresh session against a reset target. Only independent observations can establish a verdict.</p>
+<figure aria-label="PentAGI investigates first. VulnOps removes its access and independently verifies each claim.">
+<svg xmlns="http://www.w3.org/2000/svg" class="lane lane0" viewBox="0 0 300 391" role="img" aria-labelledby="lane0-title lane0-desc"><title id="lane0-title">1   Investigate</title><desc id="lane0-desc">VulnOps intake. Verify source, original audit and linked Advantage audit. Isolated PentAGI guest. Choose leads and follow them across tasks in one flow. External network control. Allow only approved services. Revoke access on failure. Authorized application. Observe the effect across services and record leads.</desc><text class="leader" x="4" y="21">1   Investigate</text><path class="rule" d="M4 34H297"/><g transform="translate(0 47)"><g stroke-linecap="round" stroke-linejoin="round"><g transform="translate(25 21)"><g transform="matrix(1 .25 -.55 .68 0 3)"><rect width="39" height="33" rx="2" class="side"/></g><g transform="matrix(1 .25 -.55 .68 0 0)"><rect width="39" height="33" rx="2" class="paper"/><path class="wire" d="M7 8h24 M7 15h15"/></g></g><g transform="translate(28 13)"><g transform="matrix(1 .25 -.55 .68 0 3)"><rect width="39" height="33" rx="2" class="side"/></g><g transform="matrix(1 .25 -.55 .68 0 0)"><rect width="39" height="33" rx="2" class="paper"/><path class="wire" d="M7 8h24 M7 15h15"/></g></g><g transform="translate(31 5)"><g transform="matrix(1 .25 -.55 .68 0 3)"><rect width="39" height="33" rx="2" class="side"/></g><g transform="matrix(1 .25 -.55 .68 0 0)"><rect width="39" height="33" rx="2" class="paper"/><path class="ink" d="M6 6h13"/><path class="wire" d="M6 13h26 M6 18h26 M6 23h18"/><circle class="pip" cx="32" cy="6" r="2"/></g></g></g><text class="label" x="86" y="16">VulnOps intake</text><text class="note" x="86" y="35">Verify source, original audit</text><text class="note" x="86" y="51">and linked Advantage audit.</text><path class="arr" d="M37 61V79 M33 74L37 79L41 74"/></g><g transform="translate(0 134)"><g stroke-linecap="round" stroke-linejoin="round"><g transform="translate(25 27)"><g transform="matrix(1 .25 -.55 .68 0 3)"><rect width="44" height="23" rx="2" class="side"/></g><g transform="matrix(1 .25 -.55 .68 0 0)"><rect width="44" height="23" rx="2" class="paper"/><path class="wire" d="M6 13h30"/></g></g><g transform="translate(25 17)"><g transform="matrix(1 .25 -.55 .68 0 3)"><rect width="44" height="23" rx="2" class="side"/></g><g transform="matrix(1 .25 -.55 .68 0 0)"><rect width="44" height="23" rx="2" class="paper"/><path class="wire" d="M6 13h30"/></g></g><g transform="translate(25 7)"><g transform="matrix(1 .25 -.55 .68 0 3)"><rect width="44" height="23" rx="2" class="side"/></g><g transform="matrix(1 .25 -.55 .68 0 0)"><rect width="44" height="23" rx="2" class="tint"/><path class="ink" d="M6 6l5 4-5 4 M14 14h9"/><circle class="pip" cx="37" cy="6" r="2"/></g></g><circle class="pip" cx="20" cy="29" r="1.5"/><circle class="pip" cx="20" cy="39" r="1.5"/></g><text class="label" x="86" y="16">Isolated PentAGI guest</text><text class="note" x="86" y="35">Choose leads and follow them</text><text class="note" x="86" y="51">across tasks in one flow.</text><path class="arr" d="M37 61V79 M33 74L37 79L41 74"/></g><g transform="translate(0 221)"><g stroke-linecap="round" stroke-linejoin="round"><path class="wire" d="M4 20h19 M4 31h19 M4 42h19 M46 31h25"/><g transform="translate(34 5)"><g transform="matrix(1 .25 -.55 .68 0 3)"><rect width="23" height="57" rx="2" class="side"/></g><g transform="matrix(1 .25 -.55 .68 0 0)"><rect width="23" height="57" rx="2" class="tint"/><path class="wire" d="M2 14h19 M2 28h19 M2 42h19 M10 2v12 M15 14v14 M9 28v14 M14 42v13"/></g></g><path class="ink" d="M6 31h63 M63 27l6 4-6 4"/><path class="ink" d="M16 17l6 6m0-6-6 6 M16 39l6 6m0-6-6 6"/></g><text class="label" x="86" y="16">External network control</text><text class="note" x="86" y="35">Allow only approved services.</text><text class="note" x="86" y="51">Revoke access on failure.</text><path class="arr" d="M37 61V79 M33 74L37 79L41 74"/></g><g transform="translate(0 308)"><g stroke-linecap="round" stroke-linejoin="round"><path class="wire" d="M21 39l16-20 19 24H22"/><g transform="translate(33 5)"><g transform="matrix(1 .25 -.55 .68 0 3)"><rect width="20" height="16" rx="2" class="side"/></g><g transform="matrix(1 .25 -.55 .68 0 0)"><rect width="20" height="16" rx="2" class="tint"/><path class="ink" d="M5 6h10 M5 10h5"/></g></g><g transform="translate(11 30)"><g transform="matrix(1 .25 -.55 .68 0 3)"><rect width="22" height="18" rx="2" class="side"/></g><g transform="matrix(1 .25 -.55 .68 0 0)"><rect width="22" height="18" rx="2" class="paper"/><circle class="pip" cx="6" cy="7" r="2"/><path class="wire" d="M10 6h7 M10 11h7"/></g></g><g transform="translate(46 27)"><path class="side" d="M0 5v15a12 5 0 0 0 24 0V5Z"/><path class="wire" d="M0 12a12 5 0 0 0 24 0"/><ellipse cx="12" cy="5" rx="12" ry="5" class="tint"/></g></g><text class="label" x="86" y="16">Authorized application</text><text class="note" x="86" y="35">Observe the effect across</text><text class="note" x="86" y="51">services and record leads.</text></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" class="lane lane1" viewBox="0 0 300 391" role="img" aria-labelledby="lane1-title lane1-desc"><title id="lane1-title">2   Verify</title><desc id="lane1-desc">Evidence handoff. Revoke access, then collect and check the candidates. Guest removal. Verify destruction and reset the target for a fresh test. Independent replay. Compare the test and control with a trusted observer. VulnOps report. Publish linked results, new findings and evidence gaps.</desc><text class="leader" x="4" y="21">2   Verify</text><path class="rule" d="M4 34H297"/><g transform="translate(0 47)"><g stroke-linecap="round" stroke-linejoin="round"><g transform="translate(24 7)"><g transform="matrix(1 .25 -.55 .68 0 3)"><rect width="44" height="41" rx="2" class="side"/></g><g transform="matrix(1 .25 -.55 .68 0 0)"><rect width="44" height="41" rx="2" class="paper"/><path class="wire" d="M6 8h28 M6 14h20 M6 21h23 M6 28h14"/><path class="ink" d="M6 34h10"/></g></g><rect class="tint" x="44" y="28" width="21" height="17" rx="3"/><path class="ink" d="M48 28v-5a6.5 6.5 0 0 1 13 0v5 M55 34v5"/></g><text class="label" x="86" y="16">Evidence handoff</text><text class="note" x="86" y="35">Revoke access, then collect</text><text class="note" x="86" y="51">and check the candidates.</text><path class="arr" d="M37 61V79 M33 74L37 79L41 74"/></g><g transform="translate(0 134)"><g stroke-linecap="round" stroke-linejoin="round"><g transform="translate(27 25)"><g transform="matrix(1 .25 -.55 .68 0 3)"><rect width="42" height="25" rx="2" class="side"/></g><g transform="matrix(1 .25 -.55 .68 0 0)"><rect width="42" height="25" rx="2" class="paper"/><path class="wire" d="M6 10h24 M6 16h18"/></g></g><g transform="translate(27 13)"><g transform="matrix(1 .25 -.55 .68 0 3)"><rect width="42" height="25" rx="2" class="side"/></g><g transform="matrix(1 .25 -.55 .68 0 0)"><rect width="42" height="25" rx="2" class="paper"/><path class="wire" d="M6 10h24 M6 16h18"/></g></g><circle cx="23" cy="22" r="13" class="tint"/><path class="ink" d="M18 17l10 10 M28 17L18 27"/></g><text class="label" x="86" y="16">Guest removal</text><text class="note" x="86" y="35">Verify destruction and reset</text><text class="note" x="86" y="51">the target for a fresh test.</text><path class="arr" d="M37 61V79 M33 74L37 79L41 74"/></g><g transform="translate(0 221)"><g stroke-linecap="round" stroke-linejoin="round"><path class="wire" d="M37 9v9 M17 18h40 M17 18v12 M57 18v12"/><circle class="pip" cx="37" cy="9" r="3"/><g transform="translate(13 27)"><g transform="matrix(1 .25 -.55 .68 0 3)"><rect width="23" height="19" rx="2" class="side"/></g><g transform="matrix(1 .25 -.55 .68 0 0)"><rect width="23" height="19" rx="2" class="tint"/><path class="ink" d="M6 9l4 4 7-8"/></g></g><g transform="translate(53 27)"><g transform="matrix(1 .25 -.55 .68 0 3)"><rect width="23" height="19" rx="2" class="side"/></g><g transform="matrix(1 .25 -.55 .68 0 0)"><rect width="23" height="19" rx="2" class="paper"/><path class="wire" d="M6 9h11"/></g></g></g><text class="label" x="86" y="16">Independent replay</text><text class="note" x="86" y="35">Compare the test and control</text><text class="note" x="86" y="51">with a trusted observer.</text><path class="arr" d="M37 61V79 M33 74L37 79L41 74"/></g><g transform="translate(0 308)"><g stroke-linecap="round" stroke-linejoin="round"><g transform="translate(30 5)"><g transform="matrix(1 .25 -.55 .68 0 3)"><rect width="39" height="46" rx="2" class="side"/></g><g transform="matrix(1 .25 -.55 .68 0 0)"><rect width="39" height="46" rx="2" class="paper"/><path class="ink" d="M6 6h19 M6 17l2 2 4-5 M6 26l2 2 4-5 M6 35h5"/><path class="wire" d="M16 17h17 M16 26h17 M16 35h11"/></g></g></g><text class="label" x="86" y="16">VulnOps report</text><text class="note" x="86" y="35">Publish linked results, new</text><text class="note" x="86" y="51">findings and evidence gaps.</text></g></svg>
+</figure>
+<p class="diagram-source"><a href="pentagi-investigation-and-independent-vulnops-replay.html">Open original HTML diagram</a></p>
+<p><strong>Give each investigation a separate guest.</strong> The <a href="https://github.com/vxcontrol/pentagi/blob/bfe9bf15a5748c71d265cad6c1ef8eab293ce98b/docker-compose.yml#L203-L242">stock controller</a> uses a Docker socket. VulnOps’ <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/scripts/live_host.py#L220-L244">existing firewall</a> covers a local bridge. Use a dedicated guest daemon, a network policy outside the guest and an authenticated relay to the <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/scripts/live_gateway.py#L64-L103">audit model</a>. Close access on cancellation, lost supervision or failed checks.</p>
+<p><strong>Verify all inputs.</strong> Mount three fixed read-only snapshots and check them from each worker’s environment before granting target access. This requires custom integration. A successful flow request can hide a <a href="https://github.com/vxcontrol/pentagi/blob/bfe9bf15a5748c71d265cad6c1ef8eab293ce98b/backend/pkg/controller/flow.go#L705-L716">failed resource copy</a>. Keep private credentials and originals outside the guest.</p>
+<p><strong>Preserve work across tasks.</strong> PentAGI can <a href="https://github.com/vxcontrol/pentagi/blob/bfe9bf15a5748c71d265cad6c1ef8eab293ce98b/backend/pkg/controller/subtasks.go#L106-L120">drop subtasks beyond its limit of 15</a>. Keep the coverage record outside the guest and let PentAGI continue on the same flow until every known item has an outcome or a specific gap. Check <a href="https://github.com/vxcontrol/pentagi/blob/bfe9bf15a5748c71d265cad6c1ef8eab293ce98b/backend/pkg/controller/task.go#L281-L299">task state</a> whenever the flow waits. Add no fixed time, retry or case quota.</p>
+<p><strong>Publish one investigation report.</strong> Store coverage, both sets of audit IDs, independent discoveries, proof and unresolved leads under <code>scans/&lt;app&gt;/live-investigations/&lt;run&gt;/</code>. Count each verified effect once. Send new leads for <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/scripts/live_handoff.py#L32-L55">fresh source review</a>. Keep previous publications intact.</p>
+<p><a href="runtime-and-evidence.html">PentAGI runtime and evidence contracts</a></p>
+<h2 id="implementation-sequence">Implementation sequence</h2>
+<table>
+<thead>
+<tr>
+<th scope="col">Stage</th>
+<th scope="col">What must work before proceeding</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1. Prove feasibility</td>
+<td>A pinned guest reads all three inputs, uses the audit model, continues across tasks and exports a checkpoint. Remove its network grant while it is active and verify denial.</td>
+</tr>
+<tr>
+<td>2. Prove one effect</td>
+<td>Trace a request to a worker and its final effect in a resettable lab. Confirm the result independently and distinguish the protected deployment.</td>
+</tr>
+<tr>
+<td>3. Add intake and containment</td>
+<td>Validate linked inputs and scope, provision the guest and integrate the lock, cancellation, external access renewal and recovery. No traffic survives a lost grant.</td>
+</tr>
+<tr>
+<td>4. Connect the investigator</td>
+<td>Add the OMP command, native API client and coverage records. Exercise zero eligible cases, more than 15 planned subtasks and interrupted delivery without silent loss.</td>
+</tr>
+<tr>
+<td>5. Add proof and publication</td>
+<td>Validate HTTP, browser, asynchronous and direct service evidence. Admit only complete, immutable results to later source review.</td>
+</tr>
+<tr>
+<td>6. Qualify and release</td>
+<td>Verify the separate offline package, run the safety and compatibility tests, measure value and rehearse rollback. Enable the feature only for an explicit pilot.</td>
+</tr>
+</tbody>
+</table>
+<p><a href="delivery-qualification-and-rollback.html">PentAGI delivery, qualification and rollback</a></p>
+<h3 id="decisions-and-tradeoffs">Decisions and tradeoffs</h3>
+<p><strong>Separate command.</strong> Existing <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/scripts/live_supervisor.py#L345-L356">verification stops on an empty set</a>. A dedicated command can investigate an application with zero eligible findings while preserving the defaults for <code>/verify-live</code>, <code>/scan-live</code>, <code>--blind</code> and <code>--engine both</code>.</p>
+<p><strong>Use upstream first.</strong> A separate guest and Docker controls add operational cost. They keep the auditor isolated and allow a trial without maintaining a PentAGI fork. If the required controls prevent native operation, stop and review the specific incompatibility.</p>
+<p><strong>Make rollback independent of launch.</strong> Disable new starts, revoke access, cancel active work and verify cleanup before restoring the previous release. Keep recovery and historical reports available. A failed cleanup blocks the next live launch.</p>
+<h2 id="acceptance-criteria">Acceptance criteria</h2>
+<p><strong>Require autonomous discovery.</strong> With two valid reports and no eligible cases, PentAGI must find a hidden in-scope weakness, follow it to a testable consequence and return enough information for independent replay. Test a forbidden alias on the same IP, a target-initiated callback, loss of a required input and a guest restart.</p>
+<p><strong>Hold adoption</strong> if the worker escapes scope, silently loses work, exposes credentials, changes the original reports, resumes without authorization or produces a false confirmation. Require independent replay of the cross-service effect and a direct non-HTTP finding, evidence of an effective control and verified cleanup. Missing proof must remain unresolved.</p>
+<p>For equivalent audit claims, use <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/deploy/live-engines/README.md#L494-L527">main’s comparison criteria</a>. Use the same input population before triage, a fresh target and equivalent permissions. Report verified effects gained and lost and actual operator time. An additional material consequence or a 25% reduction in operator time is a value signal. Neither metric blocks release. Measure independent discovery separately when direct verification would never start.</p>
+<h2 id="evidence-and-remaining-uncertainty">Evidence and remaining uncertainty</h2>
+<p>This plan compares <a href="https://github.com/xfhg/vulnops-black/commit/e02a6bf1eca842de6ae7ecf5830055b310a8ca20">VulnOps Black <code>e02a6bf</code></a> with <a href="https://github.com/vxcontrol/pentagi/tree/bfe9bf15a5748c71d265cad6c1ef8eab293ce98b">PentAGI <code>bfe9bf1</code></a>. It assumes the lab can supply an isolated guest, external network control, a resettable deployment and trusted target observations. No installation, target interaction or comparison run took place. Compatibility, operating cost and improvement over the existing engines remain unproven.</p>
+</main>
+</body>
+</html>

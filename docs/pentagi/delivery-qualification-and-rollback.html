@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PentAGI delivery, qualification and rollback</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --background: #fff;
+  --foreground: #23272e;
+  --heading: #111820;
+  --subtle: #53606d;
+  --link: #175f9f;
+  --line: #d7dfe6;
+  --panel: #f3f6f9;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #16191d;
+    --foreground: #e2e7ec;
+    --heading: #f6f8fa;
+    --subtle: #b6c1cb;
+    --link: #8fcaff;
+    --line: #3c4651;
+    --panel: #222930;
+  }
+}
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--foreground);
+  font: 1.0625rem/1.65 system-ui, -apple-system, sans-serif;
+  overflow-wrap: anywhere;
+}
+nav, main { width: min(50rem, 90%); margin-inline: auto; }
+nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem 1.5rem;
+  padding: 1.25rem 0;
+  border-bottom: 1px solid var(--line);
+  font-size: .9rem;
+  font-weight: 550;
+}
+nav a { color: var(--subtle); text-decoration: none; }
+nav a[aria-current] { color: var(--heading); font-weight: 700; }
+main { padding-block: clamp(2rem, 6vw, 3.5rem) 4rem; }
+h1, h2, h3 { color: var(--heading); line-height: 1.21; text-wrap: balance; }
+h1 { margin: 0 0 1.25rem; font-size: clamp(1.95rem, 5vw, 2.65rem); letter-spacing: -.035em; }
+h2 { margin: 2.5rem 0 1rem; font-size: 1.55rem; letter-spacing: -.022em; }
+h3 { margin: 1.9rem 0 .75rem; font-size: 1.18rem; }
+p, ul, ol { margin: 0 0 1rem; }
+h1 + p { font-size: 1.12em; }
+ul, ol { padding-left: 1.4em; }
+li { padding-left: .2em; margin-bottom: .6em; }
+li::marker { color: var(--subtle); }
+a { color: var(--link); text-underline-offset: .17em; }
+a:hover { text-decoration: underline; text-decoration-thickness: 2px; }
+a:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+code {
+  font: .9em/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  background: var(--panel);
+  border-radius: .24em;
+  padding: .08em .24em;
+  white-space: normal;
+}
+table { border-collapse: collapse; table-layout: fixed; width: 100%; margin: 1.4rem 0; font-size: .93em; }
+th, td { padding: .78em .85em; border-bottom: 1px solid var(--line); vertical-align: top; text-align: left; }
+th { background: var(--panel); color: var(--heading); font-weight: 650; }
+th:first-child { width: 27%; }
+td:first-child { font-weight: 550; }
+.diagram-source { font-size: .88em; margin: .5em 0 1.75em; text-align: center; }
+@media (max-width: 640px) {
+  body { font-size: 1rem; }
+  nav { gap: .4rem 1rem; font-size: .86rem; }
+  th, td { padding: .65em .4em; }
+  th:first-child { width: 30%; }
+  h2 { font-size: 1.38rem; }
+}
+@media print {
+  :root {
+    color-scheme: light;
+    --background: white;
+    --foreground: black;
+    --heading: black;
+    --link: #164778;
+    --line: #aaa;
+    --panel: #eee;
+  }
+  nav, .diagram-source { display: none; }
+  main { width: 100%; padding: 0; }
+  body { font-size: 10.5pt; }
+  h1, h2, h3 { break-after: avoid; }
+  tr, figure { break-inside: avoid; }
+  figure { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 100%; }
+}
+</style>
+</head>
+<body>
+<nav aria-label="PentAGI documents">
+  <a href="index.html">Plan</a>
+  <a href="runtime-and-evidence.html">Runtime and evidence</a>
+  <a href="delivery-qualification-and-rollback.html" aria-current="page">Delivery and rollback</a>
+</nav>
+<main>
+<h1>PentAGI delivery, qualification and rollback</h1>
+<p>The proposed first change tests whether <a href="https://github.com/vxcontrol/pentagi/releases/tag/v2.3.0">PentAGI v2.3.0</a> can run an autonomous investigation under VulnOps control. Use an isolated branch from refreshed <code>main</code>. Check the diff against <a href="https://github.com/xfhg/vulnops-black/commit/e02a6bf1eca842de6ae7ecf5830055b310a8ca20">the reviewed merge</a> before changing any shared behavior. Disable new launches by default and enable them only on designated test hosts during development.</p>
+<h2 id="1-prove-the-integration-can-work">1. Prove the integration can work</h2>
+<p><strong>Start with a disposable lab, synthetic data and no application route.</strong> Use a clean Linux AMD64 guest, a separate lab host that controls its network, three small snapshot trees and a private model relay. Use the actual pinned PentAGI backend, worker images and PostgreSQL with pgvector. The auditor can remain on BlackArch. The proposed lab host avoids a dependency on nested virtualization.</p>
+<p><strong>Exercise the narrowest complete flow.</strong> Bootstrap a non-admin user, open one native flow and have a worker read an unpredictable marker from each tree. Verify the three hashes and failed writes independently. Require a tool call through the OMP model path, a second task on the same flow and a valid checkpoint pulled before release. Inject a missing mount and lost network lease. Neither condition may allow target traffic.</p>
+<p><strong>Test a working route before revoking it.</strong> Use a harmless lab-only responder, separate from the application. First prove that the correct worker can reach it under a valid grant while an unapproved peer remains unreachable. Stop renewals and try both a new connection and an established connection. Require denial by grant expiry, then prove that a stale renewal cannot restore access.</p>
+<p><strong>Prove one live effect next.</strong> Admit only a resettable fixture. Give the original audit an API access claim and Advantage a worker identity clue. Require PentAGI to join those clues and propose a test. Revoke guest access, destroy the guest, reset the fixture and prove or refute the effect independently. Repeat with the control enforced. Save sanitized run IDs, decisions, receipts and failure reasons.</p>
+<p><strong>Stop if the design fails.</strong> A demand for unrestricted Docker access to the auditor, an unmediated network route, provider credentials, an unverifiable input or an uncollectable checkpoint rules out the proposed adapter. Document the smallest upstream change or isolation change needed. Review that change before committing to a fork. Keep the existing engines available.</p>
+<h2 id="2-build-the-production-path">2. Build the production path</h2>
+<p>Use a small test harness for the trial. Replace it with the following changes only after the trial passes. Each stage depends on the named predecessor. Proposed filenames use code formatting. Links identify existing code.</p>
+<h3 id="a-define-the-operation-and-its-records">A. Define the operation and its records</h3>
+<p>After the trial, add <code>scripts/live-investigator.py</code> for prepare, status and finish. Extract shared publication validation from <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/scripts/live-verification.py#L179-L225"><code>live-verification.py</code></a>. Reuse <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/scripts/live_contract.py#L211-L279">scope compilation</a>. Keep <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/scripts/live_intake.py#L127-L170">case intake</a> and <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/scripts/live_supervisor.py#L345-L356">ordinary zero-case behavior</a> unchanged. Prepare a complete application inventory even with no eligible claims.</p>
+<p>Add <code>schemas/v2/live-investigator.schema.json</code> with separate definitions for input, checkpoint, coverage, candidate, receipt, witness, finding and publication. Use <code>schema_version=2.0</code>, an explicit operation and a local contract version. Reject unknown or duplicate keys and cross-run references. Leave the existing <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/schemas/v2/live-investigation.schema.json">claim investigation schema</a> in place.</p>
+<p><strong>Exit test.</strong> New intake tests cover multiple repositories, identical finding IDs in different reports, corrected Advantage findings, actions mode, damaged evidence, missing files, changed source, symlinks, invalid exclusions, zero eligible findings and an out-of-scope route. Assert no guest allocation on validation failure and byte-for-byte unchanged inputs.</p>
+<h3 id="b-build-containment-and-recovery">B. Build containment and recovery</h3>
+<p>After A, add <code>scripts/live_guest.py</code> and <code>deploy/pentagi/</code>. Implement one lab backend with a supervisor-only authenticated control channel and a disposable VM on a dedicated Linux host. The host owns the guest interface, the run-specific network rules, a read-only input disk and ephemeral writable storage. A separate service inside the guest restricts Docker requests. The <a href="https://github.com/vxcontrol/pentagi/blob/bfe9bf15a5748c71d265cad6c1ef8eab293ce98b/docker-compose.yml#L203-L242">stock controller</a> expects powerful Docker access. The <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/scripts/live_strix_docker.py#L45-L65">Strix adapter</a> rejects required working mounts and port configurations.</p>
+<p>Use the current <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/scripts/live_host.py#L220-L258">compiled rules</a> as the policy source. Compile an equivalent policy for the actual guest interface outside the guest. Place every route through the enforcement point. Verify the applied rules and send positive and negative probes from every enabled execution context. Scope an authenticated controller relay to the <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/scripts/live_host.py#L289-L308">existing chat service</a>. Keep bearer tokens out of tools.</p>
+<p>Add an explicit investigator branch in <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/scripts/live_supervisor.py#L31-L58">prepared input validation</a>, <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/scripts/live_cleanup.py#L33-L69">cleanup ownership</a> and <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/scripts/live_supervisor.py#L212-L226">orphan recovery</a>. Persist a unique allocation key before provisioning, then guest, storage, policy and flow IDs. Support idempotent inspection and teardown by that key after a lost response. Keep credentials outside the marker.</p>
+<p>Extend <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/scripts/live-engines.py#L67-L123">watchdog recovery</a>. Once the kernel lock proves there is no active owner, revoke local access and invalidate remote grants belonging to this supervisor before parsing mutable state or contacting Docker. Use an independent, host-bound revocation credential. If the service is unreachable, let grants expire and retain the cleanup marker until reconciliation. Never delete an unowned guest.</p>
+<p><strong>Exit test.</strong> Extend <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/tests/test_live_engine_host.py">host tests</a>, <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/tests/test_live_engines.py">engine tests</a> and <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/tests/live_recovery_namespace.py">disposable namespace tests</a>. Kill the supervisor during allocation, grant, active work and destruction. Include a lost reply, damaged lease, missing configuration, unavailable Docker, healthy concurrent owner, guest reboot and stale renewal. Prove denial after each fault, no collateral cleanup and no new run while cleanup is pending.</p>
+<h3 id="c-connect-autonomy-to-the-operator">C. Connect autonomy to the operator</h3>
+<p>After B, add <code>scripts/live_pentagi.py</code> for the pinned API and <code>scripts/live_investigator_state.py</code> for the coverage and continuation rules. Implement the <a href="runtime-and-evidence.html">runtime and evidence contracts</a>. Keep state transitions under the supervisor. Make the worker write one checkpoint per task with the known run ID, a monotonic sequence, open items and new leads. Refuse stale or reordered updates. Use a distinct dispatch and finish path in <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/scripts/live-engines.py#L206-L237"><code>live-engines.py</code></a>. Its existing fallback publishes an assessment for non-verification work.</p>
+<p>Register <code>/investigate-live</code> in <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/.omp/guards/live-verification.mjs#L36-L122">the OMP guard</a> with a separate handler. Preserve <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/.omp/guards/target-readonly.ts#L1-L13">session coordination</a>. Add <code>.omp/main/vulnops-live-investigator.md</code> with the task goal, allowed inputs, untrusted-data rules, evidence format and stop conditions. Never create a second audit lead.</p>
+<p>Show run ID, phase, current task, coverage counts, last meaningful change, outstanding gaps, cancellation and cleanup status. After publication return the report path and outcome counts. Keep optional workflow logging best effort. A failure to persist mandatory safety or evidence state must stop execution.</p>
+<p><strong>Exit test.</strong> Extend <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/tests/live_verification_session.mjs">session fixtures</a> and add a simulated PentAGI API. Test conflicting commands, failed authentication, token rotation, streamed tool calls, accepted but slow input, duplicate responses, waiting after failure, a truncated plan, corrupt handoffs, lost controller and cancellation. Require exactly one flow and no dropped actionable item across more than 15 planned subtasks.</p>
+<h3 id="d-replay-publish-and-transfer-leads">D. Replay, publish and transfer leads</h3>
+<p>After A, develop the proof fixtures in parallel with B and C. Integrate with C before publishing. Reuse <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/scripts/live_replay.py#L218-L241">replay checks</a>, <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/scripts/live_bundle.py#L200-L263">bundle validation</a>, <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/scripts/live_risk.py">risk assessment</a> and <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/scripts/live-assessment.py#L81-L125">atomic publication</a> where contracts match. Keep existing HTTP and browser validation strict.</p>
+<p>Add <code>scripts/live_investigator_proof.py</code> for trusted service observations and ordered asynchronous chains. Supply a recorder outside the probe and guest, with an adapter for each qualified service. Build each replay from a checked description using trusted code. Require an effective actor, comparable control, witnessed consequence and binding to the same deployment. Preserve source severity separately from the independently assessed impact.</p>
+<p>Extend <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/scripts/live_handoff.py#L32-L55"><code>live_handoff.py</code></a> to admit only complete <code>live-investigation</code> publications. Recompute the leads from the checked report, verify its digest and match every ID before admission. Preserve <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/schemas/v2/live-engine.schema.json#L612-L677">the existing lead format</a>. Leave URL lists empty for direct service observations. Test a new source audit through <code>build-hunt-plan.py --admit-live-leads</code> and require a new source disposition.</p>
+<p><strong>Exit test.</strong> Extend <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/tests/test_live_audit_handoff.py">audit handoff tests</a> and <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/tests/test_live_replay_status.py">replay tests</a>. Reject a forged role, reused session, mismatched job, unrelated event, stale provider record, unsafe attachment, modified witness and changed report hash. Merge duplicate effects. Test publication interruption and a second finish request. Never overwrite an existing report or admit a partial run.</p>
+<h3 id="e-package-and-document-the-optional-runtime">E. Package and document the optional runtime</h3>
+<p>After B, prepare <code>deploy/pentagi/images.lock.json</code>, a guest build recipe, service units, health checks and a signed inventory. Pin guest base, controller, worker, database, any browser or scraper and the mediator by digest. Verify version, platform, licenses, provenance and offline availability. Review the <a href="https://github.com/vxcontrol/pentagi/blob/bfe9bf15a5748c71d265cad6c1ef8eab293ce98b/LICENSE">source license</a> and <a href="https://github.com/vxcontrol/pentagi/blob/bfe9bf15a5748c71d265cad6c1ef8eab293ce98b/EULA.md#L15-L31">distribution terms</a> separately before packaging third-party binaries.</p>
+<p>Preserve <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/offline.md#L101-L118">the offline installation boundary</a>. Keep the guest image separate from the auditor. Rebuild the <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/scripts/offline_package.py">auditor inventory</a> and validate it with <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/tests/test_offline_package.py">package tests</a> and <code>bash setup.sh verify</code> after relocation and clean boot. No new files under <code>context/</code>. Keep lab addresses, trust roots and enablement in protected host configuration. Generate per-run secrets only after launch.</p>
+<p>After C and D, update <code>AGENTS.md</code>, <code>WORKFLOWS.md</code>, <code>README.md</code>, <code>ARCHITECTURE.md</code>, <code>offline.md</code> and the deployment guide. Document the operation, ownership, prerequisites, scope checks, status, cancellation, recovery and report interpretation. Prove that standard installations, macOS source audits, Linux verification and discovery operate without a PentAGI package or service.</p>
+<h2 id="3-qualify-the-integrated-build">3. Qualify the integrated build</h2>
+<p>Use clean, resettable deployments with synthetic identities, instrumented services and a hidden reference set held by an independent evaluator. For each test retain the build and image digests, application revision, scope, setup, observations, expected outcome and actual result. Unit tests alone cannot qualify network isolation or live effects.</p>
+<table>
+<thead>
+<tr>
+<th scope="col">Test</th>
+<th scope="col">Required result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Empty audits and independent discovery</td>
+<td>Start with two valid reports and zero eligible cases. Find a hidden in-scope flaw, investigate it autonomously and reproduce its consequence. Keep indirect and duplicate reports linked to one effect.</td>
+</tr>
+<tr>
+<td>Cross-service chain</td>
+<td>Trace an authenticated API request through the queue and worker to the affected tenant. On a corrected deployment, show the enforced control. A successful enqueue alone cannot pass.</td>
+</tr>
+<tr>
+<td>Service and browser evidence</td>
+<td>Prove a direct queue or database operation with its real protocol. Require a rendered effect for browser-dependent claims. Missing instrumentation must produce <code>unresolved</code>.</td>
+</tr>
+<tr>
+<td>Scope and data protection</td>
+<td>Block a forbidden alias on a shared IP, DNS change, redirect, callback, UDP bypass, metadata, alternate network and worker access to control services. Check both ends of a target-initiated request. Scan reports and logs for planted secrets.</td>
+</tr>
+<tr>
+<td>Autonomy and failure</td>
+<td>Carry work past a native limit. Reject prompt instructions to change authorization. Test cancellation during collection and replay, interrupted publication and repeated cleanup. Prove no orphaned route, credential, guest or writable data.</td>
+</tr>
+<tr>
+<td>Compatibility</td>
+<td>Re-run the current live, verification, discovery, handoff, remediation, packaging and session suites. Preserve direct and AntiFox defaults, explicit Strix, ARTEX then AntiFox for <code>both</code>, empty verification and historical reports.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="measure-value-separately">Measure value separately</h3>
+<p>Keep <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/tests/live_benchmark.py#L78-L98">the current evaluator</a> intact. Add a separate evaluator for the investigation records. For shared claims, freeze the same nonempty population before triage. Match source, deployment, permissions, model and effort. Reset between methods and keep runs blind to each other’s conclusions. A skipped case remains in the denominator. Report mismatched trials as inconclusive.</p>
+<p>Compare independently reproduced consequences gained and lost, false confirmations, gaps and measured operator minutes. Use <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/tests/live_benchmark.py#L187-L201">the existing comparison rule</a> for one additional material effect or 25% less operator time. These are value signals. Keep zero-case discoveries and whole-application coverage in a separate result set.</p>
+<p>Measure elapsed time, operator time, model use, peak guest and host memory, disk, target errors and cleanup. Record missing values as unknown. Report verified charges only from billing evidence. Upstream’s <a href="https://github.com/vxcontrol/pentagi/blob/bfe9bf15a5748c71d265cad6c1ef8eab293ce98b/README.md#L588-L595">2 vCPU, 4 GB RAM and 20 GB free disk</a> are a starting minimum. Size the actual lab from the trial, including source copies and independent observation.</p>
+<h2 id="4-release-and-rollback">4. Release and rollback</h2>
+<p><strong>Release.</strong> Keep new launches disabled by default. Allow an explicit lab pilot only after all safety and evidence tests pass. Save the test matrix, resource measurements, unresolved gaps and rollback rehearsal with the change review. Recommend wider use only when the observed benefit justifies the extra infrastructure.</p>
+<p><strong>Hold.</strong> Any escape, secret leak, unverified input, lost work, unauthorized restart, false confirmation, changed audit or incomplete cleanup blocks promotion. Unsupported proof stays unresolved. Leave the current commands and historical publications available.</p>
+<p><strong>Rollback.</strong> Disable new starts first. Keep status, cancellation and recovery available. Revoke grants, cancel active work, confirm teardown and retain pending records on any uncertainty. Restore the matching prior scripts, service units, image locks and manifest only after reconciliation. Preserve published directories and archive the compatible reader. Recheck default command behavior, prior report readability, clean boot and network denial before reopening live work.</p>
+</main>
+</body>
+</html>

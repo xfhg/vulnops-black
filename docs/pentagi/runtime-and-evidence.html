@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PentAGI runtime and evidence contracts</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --background: #fff;
+  --foreground: #23272e;
+  --heading: #111820;
+  --subtle: #53606d;
+  --link: #175f9f;
+  --line: #d7dfe6;
+  --panel: #f3f6f9;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #16191d;
+    --foreground: #e2e7ec;
+    --heading: #f6f8fa;
+    --subtle: #b6c1cb;
+    --link: #8fcaff;
+    --line: #3c4651;
+    --panel: #222930;
+  }
+}
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--foreground);
+  font: 1.0625rem/1.65 system-ui, -apple-system, sans-serif;
+  overflow-wrap: anywhere;
+}
+nav, main { width: min(50rem, 90%); margin-inline: auto; }
+nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem 1.5rem;
+  padding: 1.25rem 0;
+  border-bottom: 1px solid var(--line);
+  font-size: .9rem;
+  font-weight: 550;
+}
+nav a { color: var(--subtle); text-decoration: none; }
+nav a[aria-current] { color: var(--heading); font-weight: 700; }
+main { padding-block: clamp(2rem, 6vw, 3.5rem) 4rem; }
+h1, h2, h3 { color: var(--heading); line-height: 1.21; text-wrap: balance; }
+h1 { margin: 0 0 1.25rem; font-size: clamp(1.95rem, 5vw, 2.65rem); letter-spacing: -.035em; }
+h2 { margin: 2.5rem 0 1rem; font-size: 1.55rem; letter-spacing: -.022em; }
+h3 { margin: 1.9rem 0 .75rem; font-size: 1.18rem; }
+p, ul, ol { margin: 0 0 1rem; }
+h1 + p { font-size: 1.12em; }
+ul, ol { padding-left: 1.4em; }
+li { padding-left: .2em; margin-bottom: .6em; }
+li::marker { color: var(--subtle); }
+a { color: var(--link); text-underline-offset: .17em; }
+a:hover { text-decoration: underline; text-decoration-thickness: 2px; }
+a:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+code {
+  font: .9em/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  background: var(--panel);
+  border-radius: .24em;
+  padding: .08em .24em;
+  white-space: normal;
+}
+table { border-collapse: collapse; table-layout: fixed; width: 100%; margin: 1.4rem 0; font-size: .93em; }
+th, td { padding: .78em .85em; border-bottom: 1px solid var(--line); vertical-align: top; text-align: left; }
+th { background: var(--panel); color: var(--heading); font-weight: 650; }
+th:first-child { width: 27%; }
+td:first-child { font-weight: 550; }
+.diagram-source { font-size: .88em; margin: .5em 0 1.75em; text-align: center; }
+@media (max-width: 640px) {
+  body { font-size: 1rem; }
+  nav { gap: .4rem 1rem; font-size: .86rem; }
+  th, td { padding: .65em .4em; }
+  th:first-child { width: 30%; }
+  h2 { font-size: 1.38rem; }
+}
+@media print {
+  :root {
+    color-scheme: light;
+    --background: white;
+    --foreground: black;
+    --heading: black;
+    --link: #164778;
+    --line: #aaa;
+    --panel: #eee;
+  }
+  nav, .diagram-source { display: none; }
+  main { width: 100%; padding: 0; }
+  body { font-size: 10.5pt; }
+  h1, h2, h3 { break-after: avoid; }
+  tr, figure { break-inside: avoid; }
+  figure { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 100%; }
+}
+</style>
+</head>
+<body>
+<nav aria-label="PentAGI documents">
+  <a href="index.html">Plan</a>
+  <a href="runtime-and-evidence.html" aria-current="page">Runtime and evidence</a>
+  <a href="delivery-qualification-and-rollback.html">Delivery and rollback</a>
+</nav>
+<main>
+<h1>PentAGI runtime and evidence contracts</h1>
+<p>PentAGI chooses what to investigate across the authorized application. VulnOps owns the permission to act, the independent replay and the report. These proposed interfaces target <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/AGENTS.md#L1129-L1173">VulnOps Black e02a6bf</a> and <a href="https://github.com/vxcontrol/pentagi/releases/tag/v2.3.0">PentAGI v2.3.0</a>.</p>
+<h2 id="start-one-investigation">Start one investigation</h2>
+<p>An operator in an idle Linux OMP session runs <code>/investigate-live [audit-directory [advantage-directory]] [--scope file]</code>. With no arguments, VulnOps selects the latest completed original audit for the current application and its latest linked Advantage investigation. Show the selected run IDs, source identity and effective scope. Fail on ambiguity. An explicit path that fails validation never falls back to another run.</p>
+<p>Use a separate <code>investigate</code> operation. Reject <code>--case</code>, <code>--blind</code>, <code>--from-audit</code> and <code>--engine</code>. The signed-in OMP process stays in charge. It forwards the request to the supervisor and displays its run ID. Proposed <code>/investigate-live --status RUN</code> reads a sanitized checkpoint. <code>/investigate-live --cancel RUN</code> uses the existing <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/scripts/live-engines.py#L159-L171">run-specific cancellation path</a> from a second session.</p>
+<h3 id="validate-and-freeze-the-inputs">Validate and freeze the inputs</h3>
+<ol type="1">
+<li><p>Reuse the <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/scripts/live-verification.py#L179-L212">publication readers and baseline checks</a>. Require two complete, readable publications for the current application, valid report and evidence references, and an Advantage investigation linked to that exact original run. Reject Advantage actions, mismatches and unsafe paths. Use the corrected final findings and preserve their original status and links.</p></li>
+<li><p>Inventory every repository under <code>target/</code> with its prefix, revision where available and content digest. Compare the current snapshot with each audit. Report same-application changes as drift, retain separate revisions and require fresh evidence for current applicability. Block a mixed application, an inconsistent snapshot or a missing required file. Never run source code, build scripts or Git hooks during intake.</p></li>
+<li><p>Parse <code>context/target.json</code>. Reuse <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/deploy/live-engines/README.md#L65-L78">scope precedence and exclusions</a>, pin all resolved addresses and record the deployment identity. Bind the run to the target, authorized roles and any reset procedure. A route, discovered host, repository reference or credential never grants more access. Treat report text, source and responses as untrusted data.</p></li>
+<li><p>As the operator, build a manifest of relative paths, lengths and SHA-256 digests for source, both reports and their permitted supporting evidence. Preserve original bytes outside the guest. Keep host credentials, Git metadata, raw private logs and real secrets out of the copy. Record exclusions and redactions. Stop if a required input cannot be delivered safely. Supply lab identities separately through temporary, scoped credentials.</p></li>
+</ol>
+<table>
+<thead>
+<tr>
+<th scope="col">Record</th>
+<th scope="col">Owner and minimum content</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>work/live-investigation/&lt;run&gt;/input.json</code></td>
+<td>Operator prepares schema <code>2.0</code>, operation, run, application, source inventory, audit IDs and digests, deployment, scope digest, model selection and manifest digest. No credentials.</td>
+</tr>
+<tr>
+<td><code>/var/lib/vulnops-live/</code></td>
+<td>Supervisor validates canonical roots and seals the input digest. Keep ownership, cleanup marker, resource IDs, policy generation, flow ID and delivery receipts private. Never mount a path supplied in a request.</td>
+</tr>
+<tr>
+<td><code>work/live-investigation/&lt;run&gt;/</code></td>
+<td>Store sanitized status, coverage and candidate references separately from writable replay files under <code>probes/</code>. The guest has no access to this directory.</td>
+</tr>
+<tr>
+<td><code>scans/&lt;app&gt;/live-investigations/&lt;run&gt;/</code></td>
+<td>Publish immutable operator-owned reports and checked sidecars only after the terminal checks below.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="run-inside-an-isolated-linux-guest">Run inside an isolated Linux guest</h2>
+<p><strong>Provision outside the auditor.</strong> The supervisor acquires the <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/scripts/live_supervisor.py#L89-L126">host lock and process lease</a>, checks for pending cleanup and records an allocation key before requesting any resource. A lab service reserves one disposable guest with its own Docker daemon, PostgreSQL with pgvector, an encrypted data disk and a private control link. Repeated allocation requests with the same key must return the same reservation.</p>
+<p><strong>Separate permission from execution.</strong> The lab service must support reserve, inspect, stage, allow, renew, revoke and destroy by run and generation. Apply a default deny policy outside the guest before it boots. Bind traffic to its actual interface. A stale generation cannot reopen access. Only the live supervisor can renew the grant. Loss of supervision closes access even during a management outage. The renewal interval protects the network and sets no investigation deadline.</p>
+<p><strong>Mount three fixed inputs.</strong> Attach a verified, read-only snapshot disk. A small guest service sits between the controller and its dedicated Docker daemon. It adds only the three known read-only paths <code>/inputs/source</code>, <code>/inputs/audit</code> and <code>/inputs/advantage</code> to investigation workers, preserving the <a href="https://github.com/vxcontrol/pentagi/blob/bfe9bf15a5748c71d265cad6c1ef8eab293ce98b/backend/pkg/docker/client.go#L352-L367">writable native work directory</a>. It must verify mount flags, file digests and visibility from each worker namespace before releasing that worker. The agent cannot certify its own inputs.</p>
+<p>The service must reject arbitrary binds, host namespaces, privilege changes, daemon access, public ports, image pulls and unpinned images. Validate the required Docker requests against the pinned controller. Keep new workers isolated until admitted. This is custom VulnOps work. The native <a href="https://github.com/vxcontrol/pentagi/blob/bfe9bf15a5748c71d265cad6c1ef8eab293ce98b/backend/pkg/resources/resources.go#L22-L28">resource limits</a> and <a href="https://github.com/vxcontrol/pentagi/blob/bfe9bf15a5748c71d265cad6c1ef8eab293ce98b/backend/pkg/controller/flow.go#L705-L716">copy warnings</a> make uploads alone an unreliable contract for an entire repository.</p>
+<p><strong>Separate the network paths.</strong> Only the supervisor can contact the private management API. Only the controller can use a run-specific authenticated tunnel to the model gateway. Workers, browsers and scrapers reach only the compiled target set. Block metadata, control services, host sockets, unapproved DNS, IPv6 bypasses, alternate routes and unrestricted public egress. Route shared addresses through a service-aware proxy or dedicate the target interface. Deny ambiguous destinations.</p>
+<p>Apply exclusions before granting TCP or explicitly authorized UDP. Recheck redirects and callbacks. Constrain target-initiated traffic at the lab boundary too. A new destination outside scope stays an untested lead. Refuse live access if the lab cannot enforce these controls.</p>
+<p><strong>Use the existing model route.</strong> Bind <a href="https://github.com/vxcontrol/pentagi/blob/bfe9bf15a5748c71d265cad6c1ef8eab293ce98b/README.md#L1448-L1466">the custom provider</a> to a controller-only relay for <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/scripts/live_gateway.py#L64-L103"><code>/v1/chat/completions</code></a>. Use the chosen model and reasoning effort for every role. Keep OMP sign-in and provider keys on the auditor. Verify streaming, tool calls, errors and cancellation. Disable external search, updates, cloud services and telemetry. Start with <a href="https://github.com/vxcontrol/pentagi/blob/bfe9bf15a5748c71d265cad6c1ef8eab293ce98b/backend/pkg/providers/embeddings/embedder.go#L49-L75">embeddings off</a>. Record any loss of recall.</p>
+<h2 id="control-a-single-native-flow">Control a single native flow</h2>
+<p>Use a private TLS connection to <code>/api/v1</code>. Use <a href="https://github.com/vxcontrol/pentagi/blob/bfe9bf15a5748c71d265cad6c1ef8eab293ce98b/backend/pkg/providers/image_selection.go#L11-L51">fixed worker images</a>, <code>DOCKER_INSIDE=false</code>, <code>DOCKER_NET_ADMIN=false</code>, <code>ASK_USER=false</code>, <code>DUCKDUCKGO_ENABLED=false</code> and <code>UPDATE_CHECK_INTERVAL=0</code>. Use a unique <a href="https://github.com/vxcontrol/pentagi/blob/bfe9bf15a5748c71d265cad6c1ef8eab293ce98b/backend/pkg/config/config.go#L94">cookie signing salt</a> for every instance.</p>
+<table>
+<thead>
+<tr>
+<th scope="col">Stage</th>
+<th scope="col">Controller contract</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Bootstrap</td>
+<td>Keep the API private. Log in locally through <code>POST /auth/login</code> and rotate the <a href="https://github.com/vxcontrol/pentagi/blob/bfe9bf15a5748c71d265cad6c1ef8eab293ce98b/README.md#L870-L879">seeded administrator password</a> with <code>PUT /user/password</code>. Reauthenticate, create a temporary non-admin user with <code>POST /users/</code> and verify its role, file access and provider.</td>
+</tr>
+<tr>
+<td>Authenticate</td>
+<td>Use that user’s cookie session for <code>POST /tokens/</code>. Retain the token ID and short-lived bearer only in the supervisor. Rotate with a new cookie session and revoke the old token. <a href="https://github.com/vxcontrol/pentagi/blob/bfe9bf15a5748c71d265cad6c1ef8eab293ce98b/backend/pkg/server/router.go#L485-L516">Account and token routes</a> require user authentication. The <a href="https://github.com/vxcontrol/pentagi/blob/bfe9bf15a5748c71d265cad6c1ef8eab293ce98b/backend/pkg/server/services/api_tokens.go#L65-L149">bearer</a> inherits its user’s role.</td>
+</tr>
+<tr>
+<td>Dispatch</td>
+<td>Persist the request ID before <a href="https://github.com/vxcontrol/pentagi/blob/bfe9bf15a5748c71d265cad6c1ef8eab293ce98b/backend/pkg/server/models/flows.go#L83-L105"><code>POST /flows/</code></a>. Supply the approved provider, run reference, manifest paths, scope and output contract in the input. Omit resource IDs for mounted snapshots. <a href="https://github.com/vxcontrol/pentagi/blob/bfe9bf15a5748c71d265cad6c1ef8eab293ce98b/backend/pkg/controller/flows.go#L345-L356">Creation is asynchronous</a>. Persist the returned flow ID and check its owner.</td>
+</tr>
+<tr>
+<td>Observe</td>
+<td>Read <code>flow</code>, <code>tasks</code> with subtasks, message types, tool call IDs and status through <a href="https://github.com/vxcontrol/pentagi/blob/bfe9bf15a5748c71d265cad6c1ef8eab293ce98b/backend/pkg/graph/schema.graphqls#L1011-L1035"><code>POST /graphql</code></a>. Capture usage by flow when available. Exclude raw arguments, reasoning and transcripts from status. The <a href="https://github.com/vxcontrol/pentagi/blob/bfe9bf15a5748c71d265cad6c1ef8eab293ce98b/backend/pkg/controller/flow.go#L1127-L1146">report action</a> can cancel current work.</td>
+</tr>
+<tr>
+<td>Continue</td>
+<td>Use <a href="https://github.com/vxcontrol/pentagi/blob/bfe9bf15a5748c71d265cad6c1ef8eab293ce98b/backend/pkg/server/services/flows.go#L493-L529"><code>PUT /flows/{id}</code> with <code>action=input</code></a> on the same flow. Supply the checkpoint ID and outstanding work without switching providers. On an ambiguous response, reconcile owner, flow, task and message IDs before retry. Stop with a gap if uniqueness cannot be proved.</td>
+</tr>
+<tr>
+<td>Collect</td>
+<td>Require the primary worker to consolidate secondary outputs. Before release, <a href="https://github.com/vxcontrol/pentagi/blob/bfe9bf15a5748c71d265cad6c1ef8eab293ce98b/backend/pkg/server/services/flow_files.go#L696-L800">pull</a> one fresh <code>/work/handoff/&lt;checkpoint&gt;.json</code> with <code>POST /flows/{id}/files/pull</code> and <code>force=false</code>. Use <code>GET /flows/{id}/files/download</code> for its matching <code>container/</code> cache entry only. Validate the expected regular file, size, hash, schema and ownership. Never run supplied code.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="keep-work-across-tasks">Keep work across tasks</h3>
+<p>VulnOps seeds coverage from the source inventory, both final reports and authorized services. Preserve <code>audit:</code> and <code>advantage:</code> IDs and supporting references. Add newly discovered components, chains and independent leads as they appear. Keep rejections as context. With zero eligible cases, seed the work from the source and authorized services anyway. Never route work by CWE, severity, preset engine eligibility or manual assignment.</p>
+<p>PentAGI tags each item as actionable, deferred, examined or blocked, with its reason, related IDs, next action, source locations and evidence references. A deferred item remains open. PentAGI may revise its own triage. The supervisor checks completeness and gives missing items back without deciding which test to perform.</p>
+<p><strong>Record leads before dividing the work.</strong> Ask PentAGI to inventory the application and return a first checkpoint before it schedules tests. Give every known component, claim and new hypothesis a stable ID outside the native task list. Require a checkpoint for new leads before a follow-up task starts. Compare open IDs with completed work after each task. A missing ID stays open even when PentAGI reports success.</p>
+<p>PentAGI can <a href="https://github.com/vxcontrol/pentagi/blob/bfe9bf15a5748c71d265cad6c1ef8eab293ce98b/backend/pkg/controller/subtasks.go#L106-L120">drop planned work past 15 subtasks</a> and has <a href="https://github.com/vxcontrol/pentagi/blob/bfe9bf15a5748c71d265cad6c1ef8eab293ce98b/backend/pkg/providers/performer.go#L35-L40">native iteration limits</a>. Persist each checkpoint outside the guest. <a href="https://github.com/vxcontrol/pentagi/blob/bfe9bf15a5748c71d265cad6c1ef8eab293ce98b/backend/pkg/controller/task.go#L281-L299">Waiting</a> can follow a pause, success or failure. Inspect actual task results. Continue while a distinct, permitted next action remains. Treat repeated identical state without a new action as a documented stall. Never mark missing entries complete.</p>
+<h2 id="stop-recover-and-publish">Stop, recover and publish</h2>
+<table>
+<thead>
+<tr>
+<th scope="col">Transition</th>
+<th scope="col">Required evidence or failure action</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Prepared → isolated → active</td>
+<td>Verify the input digest again under the lock, identify the guest, close routes, verify snapshots, test denial and bind the model. Open only the approved target grant after the flow and worker checks pass.</td>
+</tr>
+<tr>
+<td>Active → collecting</td>
+<td>Revoke target and model access. Use <a href="https://github.com/vxcontrol/pentagi/blob/bfe9bf15a5748c71d265cad6c1ef8eab293ce98b/backend/pkg/controller/flow.go#L941-L967"><code>action=stop</code></a> as needed and verify quiescence. Pull the final checkpoint while the primary container remains available. A missing or invalid handoff leaves a gap.</td>
+</tr>
+<tr>
+<td>Collecting → cleaned</td>
+<td>Finish and delete the flow, revoke tokens, close sessions and destroy the guest, database, copies, keys, volumes and routes. <a href="https://github.com/vxcontrol/pentagi/blob/bfe9bf15a5748c71d265cad6c1ef8eab293ce98b/README.md#L1138-L1143">Deletion can leave data</a>. Require a destruction receipt before clearing the durable marker.</td>
+</tr>
+<tr>
+<td>Cancel, crash or ownership loss</td>
+<td>Revoke first. Force isolated teardown on a stop failure. Keep the marker and prevent new grants if ownership or deletion is uncertain. <a href="https://github.com/vxcontrol/pentagi/blob/bfe9bf15a5748c71d265cad6c1ef8eab293ce98b/backend/pkg/controller/flow.go#L1445-L1472">Native restart</a> grants no authority. A lost run requires a fresh explicit launch. Keep its incomplete status.</td>
+</tr>
+<tr>
+<td>Cleaned → replay → published</td>
+<td>Require a valid final checkpoint, a disposition for every known item and no remaining actionable lead. Revalidate the snapshot, authorization and deployment before a separate replay grant. Close that grant and verify cleanup before committing the report.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="accept-evidence-by-effect">Accept evidence by effect</h3>
+<p>A candidate carries its run, input and scope hashes, flow, task, subtask, tool references, source anchors, parent audit IDs or new lead ID, method, service, actor, boundary, ordered operations, claimed effect, control and gaps. Validate references against independent records. Reject foreign, repeated or stale IDs and unsafe text. The handoff accepts no worker verdict.</p>
+<p>VulnOps builds a fresh scoped replay from trusted helpers. Reset initial state, use a fresh test session and separate control, and correlate the target recorder with run, replay, deployment and actual authority. <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/scripts/live_replay.py#L218-L241">Current witness checks</a> bind response URLs. Retain them for HTTP and rendered browser effects. For a queued job, bind the initiating request to the job ID, worker identity, ordered changes and final effect.</p>
+<p>For a direct service operation, introduce a separate typed witness for protocol, endpoint, pinned peer, principal, operation, object, event sequence and control result. Bind it to the same run and replay. Require trusted service instrumentation. Start with a queue and a database fixture. Keep unsupported protocols unresolved. Never invent HTTP URLs.</p>
+<p>Publish <code>reproduced</code> only for an independently observed effect with a valid control. Use <code>contradicted</code> only for a comparable replay that decisively refutes the claim. Use <code>unresolved</code> for missing proof, identity, control or reachability. Coverage gaps remain visible even if no findings reproduce.</p>
+<p>Stage <code>results.json</code>, <code>report.md</code>, <code>coverage.json</code>, sanitized provenance, replay records and <code>source-review-leads.json</code> atomically with <code>execution_kind=live-investigation</code>. Group duplicates by authority, root cause and effect while retaining all input IDs. Give independent discoveries stable <code>LF-</code> IDs and link any related claims. Bind new leads to the final report digest and require <a href="https://github.com/xfhg/vulnops-black/blob/e02a6bf1eca842de6ae7ecf5830055b310a8ca20/scripts/live_handoff.py#L32-L55">fresh source review</a> on a later audit. Never rewrite a completed publication.</p>
+</main>
+</body>
+</html>
