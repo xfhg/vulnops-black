@@ -1,0 +1,5 @@
+#!/bin/sh
+# Chromium ignores HTTP_PROXY on Linux. Use the runner's task-specific proxy.
+set -eu
+export LD_LIBRARY_PATH=/opt/chrome-libs
+exec "$(readlink -f "$0").real" --proxy-server="${HTTP_PROXY:?missing ARTEX task proxy}" "$@"

@@ -1,3 +1,4 @@
+import { protectPreview } from '../src/data/preview.js';
 import { realpath } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import type { AdmittedBundle, ImportFailure, Workspace } from '../src/domain/types.js';
@@ -54,7 +55,7 @@ export async function importBundles(paths: string[], options: BridgeOptions & { 
   const results = await Promise.all([...roots].map(async (inputPath) => {
     try {
       const bundle = await bridgeCall<ImportedBundle>({ operation: 'admit', root: inputPath }, options);
-      return { ...bundle, inputPath };
+      return protectPreview({ ...bundle, inputPath });
     } catch (error) {
       failures.push({ inputPath, code: error instanceof BridgeError ? error.code : 'invalid_input',
         message: error instanceof BridgeError ? error.message : 'Publication could not be loaded.' });

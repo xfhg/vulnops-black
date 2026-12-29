@@ -20,6 +20,7 @@ export function filterFindings<T extends FindingSummary>(findings: readonly T[],
     if (historical && finding.origin !== 'historical' && finding.historicalIn.length === 0) return false;
     if (filters.origin === 'assessed' && finding.origin !== 'assessed') return false;
     if (selected(filters.kind) && finding.kind !== filters.kind) return false;
+    if (selected(filters.cwe) && !finding.cwes.includes(Number(filters.cwe))) return false;
     if (selected(filters.classification) && finding.classification !== filters.classification) return false;
     if (query) {
       const haystack = [finding.id, finding.title, finding.runId, finding.attackSummary, finding.impact, ...finding.repositories, ...finding.components.flatMap(component => [component.name, ...component.entrypoints])].filter(Boolean).join(' ').toLocaleLowerCase();

@@ -60,9 +60,12 @@ bash setup.sh configure
 ```
 
 This rechecks the installation, validates the configuration **offline** and
-writes `.harness/offline-install.json`. Re-run it after configuration changes.
-Check live provider access separately before an audit. The launchers also
-run this check.
+writes `.harness/offline-install.json`. Run it again after configuration changes.
+It does not prove model access or live readiness. On a clean BlackArch host,
+the provider listed zero models before login, so configuration failed the
+catalog check. [Fresh launch evidence](deploy/live-engines/BENCHMARKS.md#fresh-blackarch-launch-with-artex-antifox-and-strix)
+lists the checks that work before login. Check provider access separately
+before an audit. The launchers also run this check.
 
 ```bash
 bash scripts/validate-config.sh
@@ -82,10 +85,12 @@ input read-only. Do not build, execute or install dependencies inside it.
 ```bash
 ./run.sh "audit the target application"
 
-# Optional fresh informed-attacker investigation of a completed ordinary audit:
-./advantage.sh <completed-audit-base> --mode deep --depth full
+# Optional investigation. Replace the example with the completed run directory.
+./advantage.sh "scans/<app>/runs/<run>" --mode deep --depth full
 ```
 
+The ordinary report is `scans/<app>/runs/<run>/report/security-report.md`.
+Pass the directory containing `report/` to Advantage.
 These are terminal entrypoints. Inside an existing prepared OMP session, request
 Advantage through its controller instead of launching another OMP. The agents,
 skills and schemas are already present. Ordinary incomplete work can resume.
@@ -93,15 +98,31 @@ Every explicit Advantage invocation starts fresh. See [README.md](README.md)
 for workflow selection, authentication alternatives, follow-on actions and
 separate production remediation.
 
-For live verification on Linux, supply the lab's `context/target.json` after
-setup. The inventory check treats the endpoint map as an extra file.
-If you rerun `setup.sh`, move the map outside the installation for that command
-and restore it afterward. [Live verification setup and example](WORKFLOWS.md#live-verification-after-publication)
+## Live runtime on BlackArch
+
+The Linux installation includes the controller code, the [workflows](WORKFLOWS.md), the [operator guide](deploy/live-engines/README.md) and [benchmark evidence](deploy/live-engines/BENCHMARKS.md). The engine cache is provisioned separately on Linux AMD64. macOS can run source audits. The engine supervisor and its host firewall require Linux.
+
+1. Verify OMP 19.7.0 and its matching Linux native module. When you prepare an image, run `bash scripts/install-tools.sh all` before creating the manifest. The installer starts OMP with a temporary home to extract its embedded asset. Run `bash setup.sh verify` after relocation and again on a clean boot. It checks the inventory before and after tool startup.
+2. Stage the seven [pinned images](deploy/live-engines/images.lock.json), the prepared ARTEX controller, worker and proxy images, Compose v5.8.1 and the verified Strix v1.8.1 CLI archive. An offline host must already have these assets. Follow the [host installation and bootstrap procedure](deploy/live-engines/README.md#host-preparation).
+3. Preserve a clean image boundary. Exclude provider logins, internal service secrets, machine identities, target source, endpoint files, audits and private engine state from reusable images. Generate service secrets per host. Sign in once as the audit operator.
+4. Verify all images locally, bootstrap the REST engines and Strix, then confirm the stacks are stopped and no pulls occurred. Check model access separately. Local image availability cannot establish provider access or success on an application.
+
+`setup.sh configure` creates `context/` if it is missing. Add the approved
+endpoints to `context/target.json` as the audit operator. Keep `context/` out
+of reusable images. Each installation accepts two local files in this directory,
+`target.json` and the optional legacy `live-scope.json`. Leave the
+legacy file absent to derive permissions from the endpoint map. Both
+files can stay in place during setup checks and subsequent launches.
+Use regular files. Unexpected files and symlinks for either file or the
+directory fail verification. Check the mutable paths listed in the manifest.
+Keep older images with their original verifier and manifest.
+[Target example and verification workflow](WORKFLOWS.md#live-verification-after-publication)
 
 Reports live in `scans/`, runtime state in `.harness/` or `work/`, and linked
 remediation bundles in `remediations/`. Transfer completed reports with their
 sanitized canonical evidence, excluding target source, runtime state, credentials
-and recovery archives.
+and recovery archives. Preserve the directory layout and exact bytes, including
+[HTTP line endings](ARCHITECTURE.md#reports-and-consumption).
 
 ## Runtime boundaries and updates
 
@@ -111,10 +132,17 @@ without Bubblewrap. Agent-shell egress follows policy, and the configured LLM is
 the only network service ordinary and Advantage audits require.
 
 Install working Linux Bubblewrap on the host for enforced egress, safe
-reproduction or live probes. Live probes use the host network in either egress
-mode. Codegraph failures allow source-only investigation. Image verification
-still checks the full immutable inventory. See [ARCHITECTURE.md](ARCHITECTURE.md)
-for evidence and containment contracts.
+reproduction or live probes. Ordinary audit egress policy is independent of
+live permissions. On the prepared Linux host, use
+`/verify-live --engine artex --from-audit` in OMP or
+[select another engine](WORKFLOWS.md#choose-a-live-command). Engines and
+scoped replay use the filtered live network. Direct probes use the scoped
+runner with `--from-audit`, a scope file or exclusions. Other direct probes
+retain host networking. Neither mode mounts the checkout or imported reports.
+
+Codegraph failures allow source-only investigation. Image verification still
+checks the full immutable inventory. See [ARCHITECTURE.md](ARCHITECTURE.md) for evidence
+and containment contracts.
 
 - Leave existing verified images intact. Removing a listed file fails verification.
 - When source, locks, schemas, runtime assets or the OSV snapshot change, prepare a

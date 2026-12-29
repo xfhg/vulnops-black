@@ -1,0 +1,28 @@
+--- a/vendor/github.com/lqqyt2423/go-mitmproxy/proxy/attacker.go
++++ b/vendor/github.com/lqqyt2423/go-mitmproxy/proxy/attacker.go
+@@ -224,0 +225,11 @@
++// TLS clients omit SNI for IP literals. Use the original CONNECT address
++// for both origin verification and the certificate presented to the client.
++func recorderName(sni, address string) string {
++	if sni == "" {
++		if host, _, err := net.SplitHostPort(address); err == nil && net.ParseIP(host) != nil {
++			return host
++		}
++	}
++	return sni
++}
++
+@@ -234 +245 @@
+-		ServerName:         clientHello.ServerName,
++		ServerName:         recorderName(clientHello.ServerName, serverConn.Address),
+@@ -350 +361 @@
+-			c, err := a.ca.GetCert(chi.ServerName)
++			c, err := a.ca.GetCert(recorderName(chi.ServerName, connCtx.ServerConn.Address))
+@@ -415 +426 @@
+-			c, err := a.ca.GetCert(chi.ServerName)
++			c, err := a.ca.GetCert(recorderName(chi.ServerName, req.Host))
+--- a/traffic/traffic.go
++++ b/traffic/traffic.go
+@@ -341 +341 @@
+-		SslInsecure: true,
++		SslInsecure: false,

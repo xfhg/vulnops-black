@@ -17,7 +17,7 @@ from evidence_refs import EvidenceIssue, _parts, artifact_value, source_file, va
 from run_lifecycle import current_assessment
 
 ASPECTS = ("affected_scope", "exploitation", "technical_examples", "impact_limits", "remediation")
-FINAL_FIELDS = {"verdict", "model_diversity", "independent_verification_ref", "assessment_context"}
+FINAL_FIELDS = {"verdict", "model_diversity", "independent_verification_ref", "assessment_context", "cwe_relations"}
 
 
 class DossierAuthoringError(ValueError):

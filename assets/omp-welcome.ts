@@ -1,3 +1,5 @@
+// OMP loads interactive mode lazily. Register its stock painter before our override.
+import "@oh-my-pi/pi-coding-agent/modes/interactive-mode";
 import type { UiNode } from "@oh-my-pi/pi-tui";
 import { defineRolePainter, roleOf, type Painter } from "@oh-my-pi/pi-tui/term/paint";
 import { visibleWidth } from "@oh-my-pi/pi-tui/text/width";

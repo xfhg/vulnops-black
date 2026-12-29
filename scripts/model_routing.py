@@ -6,7 +6,7 @@ import re
 import tomllib
 from pathlib import Path
 
-EFFORTS = frozenset({"off", "minimal", "low", "medium", "high", "xhigh", "max", "auto"})
+EFFORTS = frozenset({"off", "minimal", "low", "medium", "high", "xhigh", "max", "persistent", "auto"})
 GROUP_AGENTS = {
     "audit_lead": (),
     "recon": ("vulnops-recon", "vulnops-recon-overview", "vulnops-recon-trust", "vulnops-recon-inputs"),

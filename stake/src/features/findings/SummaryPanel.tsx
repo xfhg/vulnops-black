@@ -6,6 +6,8 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '..
 import { Trace, TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceDescription, TraceIcon, TraceLine, TraceTitle } from '../../components/ui/trace';
 import { human } from '../../app/state';
 import { DetailSection, EvidenceList, NarrativeList, RawDisclosure, SourceLocations } from './DossierPrimitives';
+import { cweRelations } from '../../domain/cwe';
+import { CweRelationsPanel } from './CweRelations';
 import './summary-panel.css';
 
 function recorded(value: unknown, empty = 'Not recorded.'): string {
@@ -96,6 +98,8 @@ export default function SummaryPanel({ finding, onEvidence }: { finding: Finding
       </ExplanationRow>
       </ul></Trace>
     </DetailSection>
+
+    {cweRelations(raw).length > 0 && <DetailSection title="Weaknesses (CWE)"><CweRelationsPanel relations={cweRelations(raw)} /></DetailSection>}
 
     {raw.closure_rationale != null && <DetailSection title="Assessment conclusion"><NarrativeList value={raw.closure_rationale} /></DetailSection>}
 

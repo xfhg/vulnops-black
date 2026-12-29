@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Validate the canonical schema 2.0 phase contract used by VulnOps V5."""
 from __future__ import annotations
+from cwe_catalog import project_cwe
 import argparse, copy, hashlib, importlib.util, json, os, subprocess, sys
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,7 @@ from evidence_refs import artifact_value
 from evidence_accounting import classify_refs, summarize
 from exploration_evidence import recon_evidence_quality
 from objective_contract import validate_investigation_document
+from live_handoff import validate_plan_handoff
 from dossier_contract import objective_assessments
 from synthesis_contract import semantic_synthesis
 from gap_dossier import (accepted_candidates, synthesis_selector, validate_unreviewed,
@@ -174,6 +176,7 @@ def validate_final_results(root:Path,scan:Path,target:Path,context:dict,final:di
                 finding["status"]="needs_environment"
                 finding["verification"]={**finding["verification"],"level":"environment_required"}
                 finding["closure_rationale"]=result["closure_reason"]
+            finding = project_cwe(finding, result, scan, context=context, candidate=candidate)
             finding.update(verdict="needs_environment" if finding["status"]=="needs_environment" else "confirmed",
                            model_diversity=finding_diversity(finding["contributors"],result["model"]),independent_verification_ref=ref)
             if assessment_ref(context):finding["assessment_context"]=assessment_ref(context)
@@ -270,6 +273,8 @@ def main()->int:
         try:validate_sast_evidence_accounting(scan,context.get("model_routing") or {},source_root=target,repositories=context["repositories"])
         except (ValueError,OSError,KeyError,TypeError) as exc:errors.append(str(exc))
         hunt_plan=load(scan/"sast/hunt-plan.json",errors) or {}; threat_doc=load(scan/"sast/threat-model.json",errors) or {}; expected_packets=set();cell_map={str(cell.get("id")):cell for cell in hunt_plan.get("cells",[]) if isinstance(cell,dict)};packet_limit=int((hunt_plan.get("budget") or {}).get("context_packet_bytes",65536))
+        try:validate_plan_handoff(root,scan,context,hunt_plan,threat_doc)
+        except (ValueError,OSError,KeyError,TypeError) as exc:errors.append(str(exc))
         ledger=load(scan/"sast/coverage-ledger.json",errors) or {}
         accepted_tasks={row.get("id"):row for row in ledger.get("tasks",[]) if isinstance(row,dict) and row.get("artifact_valid")}
         for kind,document in (("threat-model",threat_doc),("hunt-plan",hunt_plan)):
@@ -391,7 +396,7 @@ def main()->int:
                 expected_counts[origin]=sum(row["origin"]==origin for row in confirmed)
             for key,value in expected_counts.items():
                 if summary.get(key)!=value:errors.append(f"report summary.{key} differs from accepted assessment projection")
-            if (scan/"report/security-report.md").read_text(encoding="utf-8")!=module.render_markdown(report,scan):
+            if (scan/"report/security-report.md").read_bytes()!=module.render_markdown(report,scan).encode("utf-8"):
                 errors.append("report Markdown differs from its canonical dossier projection")
             explanation_limits=[]
             quality,limited=module.evidence_accounting(scan,final,explanation_limits,context)

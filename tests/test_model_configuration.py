@@ -63,6 +63,7 @@ class ModelRoutingTests(unittest.TestCase):
 
     def test_effort_does_not_create_diversity(self):
         self.assertFalse(model_diversity('p/red:high', 'p/red:xhigh'))
+        self.assertFalse(model_diversity('p/red:high', 'p/red:persistent'))
         self.assertTrue(model_diversity('p/red:high', 'p/blue:high'))
 
     def test_custom_registration_and_builtin_routes(self):
@@ -98,9 +99,11 @@ class ModelRoutingTests(unittest.TestCase):
         module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
         catalog = {'models': [{'provider': 'p', 'id': 'red', 'thinking': ['high']}]}
         module.check_catalog(catalog, 'p/red:high')
-        for selector in ('p/blue:high', 'p/red:xhigh'):
+        for selector in ('p/blue:high', 'p/red:xhigh', 'p/red:persistent'):
             with self.subTest(selector=selector), self.assertRaises(ValueError):
                 module.check_catalog(catalog, selector)
+        catalog['models'][0]['thinking'].append('persistent')
+        module.check_catalog(catalog, 'p/red:persistent')
 
     def test_probe_classifies_failures_without_disclosing_provider_text(self):
         from unittest.mock import patch

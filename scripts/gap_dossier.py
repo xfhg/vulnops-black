@@ -1,6 +1,7 @@
 """Accepted supplementary inputs and protected downstream cohort accounting."""
 from __future__ import annotations
 
+from cwe_catalog import prepare_draft
 import copy
 import json
 import importlib.util
@@ -468,6 +469,7 @@ def review_worker(context: dict, finding_id: str, action: str, reason: str = "")
             result = json.loads(result_path.read_text(encoding="utf-8"))
             if row["input_sha256"] != _digest(matches[0]):
                 raise ValueError("reviewed candidate changed after dispatch")
+            prepare_draft(result, review=True)
             _validate_review(context, matches[0], result)
             require_cohort(context, "final-verification", cohort)
             completed_at=datetime.now(timezone.utc).isoformat()

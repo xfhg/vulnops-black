@@ -37,9 +37,11 @@ TOOLS = ("wraith", "poltergeist", "omp", "osv-scanner", "codegraph")
 RUNTIME_ASSETS = ("omp-natives",)
 SHA256_RE = re.compile(r"^[a-f0-9]{64}$")
 PLATFORMS = {"linux_amd64", "darwin_arm64"}
+LIVE_CONFIG_PATHS = {"context/target.json", "context/live-scope.json"}
 MUTABLE_PATHS = {
     "config.toml",
     ".omp/config.yml",
+    *LIVE_CONFIG_PATHS,
 }
 MUTABLE_PREFIXES = (
     "target/",
@@ -51,6 +53,8 @@ MUTABLE_PREFIXES = (
 IMMUTABLE_HARNESS_PREFIXES = (
     ".harness/osv-db/",
 )
+
+
 class ContractError(ValueError):
     """Raised for a bounded package contract failure."""
 
@@ -226,6 +230,11 @@ def safe_relative(path: Path, root: Path) -> str:
     pure = PurePosixPath(relative)
     if pure.is_absolute() or any(part in {"", ".", ".."} for part in pure.parts):
         raise ContractError(f"unsafe package path: {relative!r}")
+    # Check file types before the inventory skips local settings.
+    if (relative == "context" or relative in LIVE_CONFIG_PATHS) and path.is_symlink():
+        raise ContractError(f"live configuration cannot use a symlink: {relative}")
+    if relative in LIVE_CONFIG_PATHS and not path.is_file():
+        raise ContractError(f"expected a regular live configuration file: {relative}")
     return relative
 
 

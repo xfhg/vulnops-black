@@ -269,9 +269,11 @@ def legacy_source_manifest(scan: Path) -> Path:
 
 
 def source_publication(scan: Path) -> dict:
-    from report_bundle import document, read_publication
+    from report_bundle import document, enriched, read_publication
     report = document(scan, "report/security-report.json")
     if "publication" not in report:
+        if enriched(report) or enriched(document(scan, "final-verification/findings.json")):
+            raise ValueError("enriched report requires its publication evidence")
         # Preserve exact-source refusal and unfinished legacy patch prerequisites.
         path = legacy_source_manifest(scan)
         old = document(scan, path.name)

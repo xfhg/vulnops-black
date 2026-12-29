@@ -139,8 +139,12 @@ keeps this claim unconfirmed; any bounded retry is optional, not a closure gate.
 Do not write canonical findings, reports, phase state, target changes,
 source-bundle corrections or peer completion messages. No delegation or new scan.
 
+Review optional CWE proposals against the effective finding using the mapping skill.
+Keep verdicts, proof and scope independent of classifications.
+
 ## Skills
 
+- `skill://vulnops-cwe-mapping`
 - `skill://vulnops-advantage-validation`
 - `skill://vulnops-advantage-attack-path-analysis`
 - `skill://vulnops-advantage-vulnerability-writeup`

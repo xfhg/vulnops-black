@@ -57,7 +57,7 @@ def finding(ids=(), fid="F-001"):
 def result(candidate, status="verified"):
     return review_dossier(candidate, {"schema_version": "2.0", "finding_id": candidate["id"], "status": status, "closure_reason": "Current source independently inspected", "evidence_refs": ["evidence.json", "source.txt:1"], "primitive_results": [{"primitive_id": p["primitive_id"], "status": "verified", "evidence_refs": ["evidence.json"], "reason": "Scoped capability established"} for p in candidate["primitive_steps"]], "transition_results": copy.deepcopy(candidate["transitions"]), "joint_conditions": resolution(), "corrections": [], "corrected_finding": copy.deepcopy(candidate) if status == "corrected" else None, "actor": "vulnops-independent-verify-one", "model": VERIFIER, "model_diversity": finding_diversity(candidate["contributors"], VERIFIER)})
 
-def exercise_dossier_finalizers(base):
+def exercise_dossier_finalizers(base, *, classify=False):
     """Fixed model outputs exercise publication gates, not semantic model judgment."""
     base = base.resolve()
     def save(ref, value):
@@ -85,6 +85,10 @@ def exercise_dossier_finalizers(base):
         "records": [{"source_kind": "sast", "source_id": "C-" + claim["id"]} for claim in claims],
         "primitives": [{"id": pid, "contributors": [ORIGIN], "capability": {"evidence_status": "source_established"}}
                        for pid in ("P-A", "P-B")]})
+    if classify:
+        from test_selective_cwe import proposal
+        claims[0]["cwe_relations"] = [proposal(role="step", pid=pid, evidence_refs=["evidence.json"]) for pid in ("P-A", "P-B")]
+        claims[1]["cwe_relations"] = ["malformed optional label"]
     claims[2]["exploitation"]["steps"][0]["evidence_refs"] = ["missing-effect.txt:1"]
     def limited(fid, input_ref):
         return {"id": fid, "input_refs": [input_ref], "disposition": "evidence_limited",
@@ -109,6 +113,10 @@ def exercise_dossier_finalizers(base):
     assessment = result(corrected, "corrected")
     assessment["corrections"] = [{"field": "impact", "before": chain["impact"], "after": corrected["impact"],
                                  "reason": "The independently inspected handoff establishes only this resource scope."}]
+    if classify:
+        from test_selective_cwe import rv
+        assessment["cwe_reviews"] = [dict(rv("step", pid, "corrected", 89), evidence_refs=["evidence.json"])
+                                     for pid in ("P-A", "P-B")]
     save("final-verification/results/F-001.json", assessment)
     assessment = result(component, "evidence_limited")
     assessment["non_promoted"] = limited("F-002", "synthesis/findings.json:F-002")

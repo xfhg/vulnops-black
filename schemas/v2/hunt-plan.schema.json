@@ -5,6 +5,8 @@
   "additionalProperties": false,
   "required": ["schema_version", "run_id", "attack_objectives", "investigation_questions", "rationale", "budget", "custom_attack_classes", "cells", "tasks", "warnings", "errors"],
   "properties": {
+    "live_source_leads_ref": {"const": "sast/live-source-leads.json"},
+    "live_source_lead_reviews": {"type": "array", "items": {"$ref": "live-source-leads.schema.json#/$defs/review"}},
     "depth": {"enum": ["quick", "balanced", "full"]},
     "deferred_task_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
     "attack_objectives": {"type": "array", "items": {"$ref": "objective.schema.json#/$defs/objective"}},

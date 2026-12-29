@@ -1735,7 +1735,7 @@
     },
     "modelSelector": {
       "type": "string",
-      "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|auto)$"
+      "pattern": "^[^/\\s]+/[^\\s]+:(off|minimal|low|medium|high|xhigh|max|persistent|auto)$"
     },
     "provenance": {
       "type": "object",
@@ -2408,6 +2408,7 @@
             "$ref": "evidence-accounting.schema.json#/$defs/optionalSupport"
           }
         },
+        "cwe_relations": {"$ref": "synthesis-findings.schema.json#/$defs/cweRelations"},
         "primitive_steps": {
           "type": "array",
           "items": {

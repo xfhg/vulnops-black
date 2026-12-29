@@ -5,6 +5,7 @@ inputs; finalizers retain supported evidence and disclose unusable work without 
 """
 from __future__ import annotations
 
+from cwe_catalog import prepare_finding, prepare_draft, project_cwe
 from workflow_log import log_publication
 
 import argparse
@@ -229,6 +230,7 @@ def project_worker_result(context, phase, value, draft):
     else:
         synthesis = read_local(context, OUTPUTS["synthesis"])
         result = copy.deepcopy(draft)
+        prepare_draft(result, review=True)
         identity = result["finding_id"]
         validate_review(context, unique(synthesis["findings"])[identity],
                         unique(synthesis["links"], "finding_id")[identity], value, result)
@@ -838,7 +840,8 @@ def walk_refs(value):
             yield value
             return
         for key, child in value.items():
-            if key in {"provenance", "contributors"}:
+            # Optional CWE citations cannot add obligations to the core proof.
+            if key in {"provenance", "contributors", "cwe_relations", "cwe_reviews"}:
                 continue
             if key in {"evidence_refs", "counterevidence", "additional_baseline_refs", "observation_refs", "source_validation_refs"}:
                 if isinstance(child, list):
@@ -1282,6 +1285,8 @@ def admitted_synthesis(context, draft, *, original=None):
         raise ValueError("synthesis lacks bounded evidence links")
     identities = Counter(row.get("id") for row in value["findings"]
                          if isinstance(row, dict) and isinstance(row.get("id"), str))
+    for item in value["findings"]:
+        prepare_finding(item, Path(context["baseline"]["root"]))
     malformed = {index for index, finding in enumerate(value["findings"])
                  if item_errors("synthesis", "findings", finding) or identities[finding["id"]] > 1}
     valid_links = [row for row in value["links"] if not item_errors("synthesis", "links", row)]
@@ -1531,7 +1536,7 @@ def validate_review(context, finding, link, assignment, result):
         raise ValueError("review cannot replace finding identity or objective ownership")
     if corrected:
         changes = unique(result["corrections"], "field")
-        changed = {key for key in finding if finding[key] != effective.get(key)}
+        changed = {key for key in finding if key != "cwe_relations" and finding[key] != effective.get(key)}
         if set(changes) != changed:
             raise ValueError("corrections must identify every changed effective dossier field")
         for key, change in changes.items():
@@ -1651,6 +1656,9 @@ def verification_projection(context):
                 "assignment_ref": "final-verification/assignments.json"})
         reviews.append({"finding_id": fid, "artifact_ref": relative, "sha256": core.sha256_file(base_of(context) / relative), "status": result["status"]})
         if accepted:
+            if "cwe_relations" in effective:
+                effective = project_cwe(effective, result, Path(context["baseline"]["root"]), candidate=candidates[fid],
+                                        context=source_context(context, links[fid]["source_view"]))
             assessment = result.get("assessment_context")
             final = {**effective, "verdict": "confirmed", "model_diversity": result["model_diversity"], "independent_verification_ref": relative}
             final.pop("assessment_context", None)

@@ -2,6 +2,7 @@
 """Finalize strict synthesized findings from fresh-context verifier results."""
 from __future__ import annotations
 
+from cwe_catalog import project_cwe
 from workflow_log import log_publication
 import argparse, importlib.util, json, os, re
 from datetime import datetime, timezone
@@ -229,6 +230,7 @@ def main()->int:
             rejections.append(rejection)
             continue
         if status=="needs_environment":finding["status"]="needs_environment"; finding["verification"]={**finding["verification"],"level":"environment_required"}; finding["closure_rationale"]=str(result.get("closure_reason"))
+        finding = project_cwe(finding, result, a.scan_base, context=context, candidate=candidate)
         finding["verdict"]="needs_environment" if finding.get("status")=="needs_environment" else "confirmed"; finding["model_diversity"]=finding_diversity(finding["contributors"],verifier); finding["independent_verification_ref"]=ref; findings.append(finding)
     extras={x.stem for x in (a.scan_base/"final-verification/results").glob("*.json")}-set(ids)
     if extras:errors.append("orphan verifier results: "+", ".join(sorted(extras)))

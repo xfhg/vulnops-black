@@ -4,6 +4,7 @@
   "type": "object", "additionalProperties": false,
   "required": ["schema_version","finding_id","status","closure_reason","evidence_refs","primitive_results","transition_results","joint_conditions","corrections","corrected_finding","actor","model","model_diversity","dossier_review","objective_results"],
   "properties": {
+    "cwe_reviews": {"$ref": "synthesis-findings.schema.json#/$defs/cweReviews"},
     "assessment_context": {"$ref": "evidence-accounting.schema.json#/$defs/assessmentContext"},
     "schema_version": {"const": "2.0"}, "finding_id": {"type": "string", "pattern": "^F-[0-9]{3}$"},
     "dossier_review": {"$ref":"synthesis-findings.schema.json#/$defs/dossierReview"},

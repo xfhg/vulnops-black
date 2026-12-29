@@ -14,6 +14,7 @@ from typing import Any
 
 from harness_contract import resolved_sast_budget
 from objective_contract import validate_registry, validate_binding
+from live_handoff import INDEX as LIVE_INDEX, admit as admit_live_leads, reviews as review_live_leads
 
 RISK_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3}
 
@@ -63,6 +64,7 @@ def publish_task_packets(scan: Path, plan: dict, plan_bytes: bytes) -> None:
     cell_map = {str(cell.get("id")): cell for cell in plan.get("cells", []) if isinstance(cell, dict)}
     limit = int((plan.get("budget") or {}).get("context_packet_bytes", 65536))
     expected: set[str] = set()
+    live_leads = {row["id"]: row for row in load(scan / LIVE_INDEX, {}).get("leads", [])} if plan.get("live_source_leads_ref") else {}
     for task in plan.get("tasks", []):
         task_id = str(task.get("id", ""))
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", task_id):
@@ -87,6 +89,10 @@ def publish_task_packets(scan: Path, plan: dict, plan_bytes: bytes) -> None:
             "source_policy": "Initial files are anchors, not a whitelist. Follow attributed dependencies only inside the authorized application repository set; preserve repository prefixes.",
             "model_amendments": plan.get("model_amendments", []),
         }
+        if live_leads:
+            assigned = [row["lead_id"] for row in plan["live_source_lead_reviews"] if row["disposition"] == "scheduled" and set(row["question_ids"]).intersection(task["question_ids"])]
+            packet["live_source_leads_ref"] = LIVE_INDEX
+            packet["live_source_leads"] = [live_leads[key] for key in assigned]
         rendered = (json.dumps(packet, indent=2, sort_keys=True) + "\n").encode("utf-8")
         if len(rendered) > limit:
             raise ValueError(f"hunt task packet {task_id} exceeds {limit} bytes")
@@ -235,6 +241,10 @@ def initial_plan(root: Path, scan: Path, context: dict, threat: dict) -> dict:
         scan=scan, target=context.get("source_root") or context.get("repo_path"), repositories=context.get("repositories"))
     if any(row["owner"] != "sast/threat-model.json" for row in [*objectives.values(), *questions.values()]):
         raise ValueError("initial objectives/questions require ThreatModel ownership")
+    # A resumed pre-integration ThreatModel keeps its accepted inputs. New
+    # leads enter only through the explicit admission before a fresh model.
+    live_index = admit_live_leads(root, scan, context, include_new=False)
+    live_reviews = review_live_leads(scan, context, threat, live_index)
     limits = budget(str(context.get("depth", "quick")), context)
     classes = class_map(root, threat)
     cells: list[dict] = []
@@ -295,7 +305,7 @@ def initial_plan(root: Path, scan: Path, context: dict, threat: dict) -> dict:
         tasks.append(make_task(task_id, selected_batch, 1, 0))
         scheduled_questions += len(selected_batch)
 
-    return {
+    plan = {
         "schema_version": "2.0",
         "run_id": context["run_id"],
         "attack_objectives": list(objectives.values()),
@@ -308,6 +318,9 @@ def initial_plan(root: Path, scan: Path, context: dict, threat: dict) -> dict:
         "warnings": [],
         "errors": [],
     }
+    if live_index["leads"]:
+        plan.update(live_source_leads_ref=LIVE_INDEX, live_source_lead_reviews=live_reviews)
+    return plan
 
 
 def rabbit_cell(rabbit: dict, attack_class: dict, lead_key: str) -> dict:
@@ -454,10 +467,17 @@ def main() -> int:
     parser.add_argument("repo_path", type=Path)
     parser.add_argument("scan_base", type=Path)
     parser.add_argument("--gapfill", action="store_true")
+    parser.add_argument("--admit-live-leads", action="store_true", help="snapshot prior live leads before ThreatModel runs")
     parser.add_argument("--context", type=Path)
     args = parser.parse_args()
     root = Path(__file__).resolve().parent.parent
     context = load(args.context or root / ".harness/audit-context.json", {})
+    if args.admit_live_leads:
+        if args.gapfill:
+            raise SystemExit("live-lead admission is separate from gapfill")
+        admit_live_leads(root, args.scan_base, context)
+        print(args.scan_base / LIVE_INDEX)
+        return 0
     threat = load(args.scan_base / "sast/threat-model.json", {})
     if not isinstance(context, dict) or not isinstance(threat, dict):
         raise SystemExit("missing audit context or threat model")

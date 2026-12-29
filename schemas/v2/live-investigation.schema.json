@@ -1,0 +1,382 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Live investigation records",
+  "$defs": {
+    "requirement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "property",
+        "expected",
+        "rationale"
+      ],
+      "properties": {
+        "id": {"type":"string","minLength":1},
+        "property": {"type":"string","minLength":1},
+        "expected": {"type":"string","minLength":1},
+        "rationale": {"type":"string","minLength":1}
+      }
+    },
+    "path": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "sources", "actor", "authority", "event", "requires"],
+      "properties": {
+        "id": {"type":"string","minLength":1},
+        "sources": {"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"string","minLength":1}},
+        "actor": {"type":"string","minLength":1},
+        "authority": {"type":"string","minLength":1},
+        "event": {"type":"string","minLength":1},
+        "requires": {"type":"array","uniqueItems":true,"items":{"type":"string","minLength":1}}
+      }
+    },
+    "investigation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "case",
+        "claim_sha256",
+        "dependencies",
+        "question",
+        "environment",
+        "environment_reason",
+        "requirements",
+        "facts"
+      ],
+      "properties": {
+        "id": {"type":"string","minLength":1},
+        "case": {"type":"string","minLength":1},
+        "claim_sha256": {"type":"string","minLength":1},
+        "common": {"type":"array","uniqueItems":true,"items":{"type":"string","minLength":1}},
+        "paths": {"type":"array","items":{"$ref":"#/$defs/path"}},
+        "dependencies": {
+          "type": "array",
+          "items": {"type":"string","minLength":1},
+          "uniqueItems": true
+        },
+        "question": {"type":"string","minLength":1},
+        "environment": {"type":"string","minLength":1},
+        "environment_reason": {"type":"string","minLength":1},
+        "requirements": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/requirement"
+          }
+        },
+        "facts": {
+          "type": "array",
+          "items": {"type":"string","minLength":1},
+          "uniqueItems": true
+        }
+      }
+    },
+    "plan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "run",
+        "deployment",
+        "investigations"
+      ],
+      "properties": {
+        "run": {"type":"string","minLength":1},
+        "deployment": {"type":"string","minLength":1},
+        "version": {"const":2},
+        "investigations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/investigation"
+          }
+        }
+      }
+    },
+    "measurement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "case",
+        "requirement",
+        "value",
+        "evidence"
+      ],
+      "properties": {
+        "case": {"type":"string","minLength":1},
+        "requirement": {"type":"string","minLength":1},
+        "value": {"type":"string","minLength":1},
+        "evidence": {"type":"string","minLength":1}
+      }
+    },
+    "observation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "method",
+        "fresh_session",
+        "control",
+        "observed",
+        "checks",
+        "state_changes"
+      ],
+      "properties": {
+        "method": {"type":"string","minLength":1},
+        "fresh_session": {
+          "type": "boolean"
+        },
+        "path": {"type":"string","minLength":1},
+        "session": {"type":"string","minLength":1},
+        "control": {"type":"string","minLength":1},
+        "observed": {"type":"string","minLength":1},
+        "checks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/measurement"
+          }
+        },
+        "browser_marker": {
+          "type": "boolean"
+        },
+        "effective_control": {
+          "type": "boolean"
+        },
+        "state_changes": {
+          "type": "array",
+          "items": {"type":"string","minLength":1},
+          "uniqueItems": true
+        },
+        "related": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/effect"
+          }
+        },
+        "impact": {
+          "enum": [
+            "takeover",
+            "privileged_access",
+            "other"
+          ]
+        }
+      }
+    },
+    "ledger": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "case",
+        "investigation",
+        "requirement",
+        "status",
+        "evidence",
+        "reason"
+      ],
+      "properties": {
+        "case": {"type":"string","minLength":1},
+        "investigation": {"type":"string","minLength":1},
+        "requirement": {"type":"string","minLength":1},
+        "status": {
+          "enum": [
+            "proven",
+            "contradicted",
+            "inconclusive",
+            "environment_blocked",
+            "safety_excluded",
+            "not_applicable",
+            "untested",
+            "execution_failed"
+          ]
+        },
+        "evidence": {
+          "type": "array",
+          "items": {"type":"string","minLength":1},
+          "uniqueItems": true
+        },
+        "reason": {"type":"string","minLength":1}
+      }
+    },
+    "gap": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "case",
+        "requirement",
+        "changed",
+        "question",
+        "approach",
+        "state",
+        "evidence",
+        "facts"
+      ],
+      "properties": {
+        "case": {"type":"string","minLength":1},
+        "requirement": {"type":"string","minLength":1},
+        "changed": {"type":"string","minLength":1},
+        "question": {"type":"string","minLength":1},
+        "approach": {"type":"string","minLength":1},
+        "state": {"type":"string","minLength":1},
+        "evidence": {
+          "type": "array",
+          "items": {"type":"string","minLength":1},
+          "uniqueItems": true
+        },
+        "facts": {
+          "type": "array",
+          "items": {"type":"string","minLength":1},
+          "uniqueItems": true
+        }
+      }
+    },
+    "continuation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "parent",
+        "gaps"
+      ],
+      "properties": {
+        "parent": {"type":"string","minLength":1},
+        "gaps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/gap"
+          }
+        }
+      }
+    },
+    "alternative": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "method",
+        "reason",
+        "decision",
+        "replays"
+      ],
+      "properties": {
+        "method": {"type":"string","minLength":1},
+        "reason": {"type":"string","minLength":1},
+        "decision": {
+          "enum": [
+            "attempted",
+            "restricted",
+            "unavailable",
+            "viable"
+          ]
+        },
+        "replays": {
+          "type": "array",
+          "items": {"type":"string","minLength":1},
+          "uniqueItems": true
+        }
+      }
+    },
+    "exclusion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "case",
+        "restriction",
+        "missing",
+        "alternatives"
+      ],
+      "properties": {
+        "case": {"type":"string","minLength":1},
+        "restriction": {"type":"string","minLength":1},
+        "missing": {"type":"string","minLength":1},
+        "alternatives": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/alternative"
+          }
+        }
+      }
+    },
+    "effect": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "case",
+        "effect",
+        "authority",
+        "consequence",
+        "impact"
+      ],
+      "properties": {
+        "case": {"type":"string","minLength":1},
+        "effect": {"type":"string","minLength":1},
+        "authority": {"type":"string","minLength":1},
+        "consequence": {"type":"string","minLength":1},
+        "impact": {
+          "enum": [
+            "takeover",
+            "privileged_access",
+            "other"
+          ]
+        }
+      }
+    },
+    "discovery": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "case",
+        "effect",
+        "title",
+        "relationship",
+        "reason",
+        "observations",
+        "replays",
+        "source_locations"
+      ],
+      "properties": {
+        "case": {"type":"string","minLength":1},
+        "effect": {"type":"string","minLength":1},
+        "title": {"type":"string","minLength":1},
+        "relationship": {
+          "enum": [
+            "additional_consequence",
+            "distinct_weakness",
+            "unrelated"
+          ]
+        },
+        "reason": {"type":"string","minLength":1},
+        "observations": {
+          "type": "array",
+          "items": {"type":"string","minLength":1},
+          "uniqueItems": true
+        },
+        "replays": {
+          "type": "array",
+          "items": {"type":"string","minLength":1},
+          "uniqueItems": true
+        },
+        "source_locations": {
+          "type": "array",
+          "items": {"type":"string","minLength":1},
+          "uniqueItems": true
+        }
+      }
+    },
+    "contribution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "case",
+        "observation_id",
+        "requirement",
+        "replay",
+        "fact",
+        "reason"
+      ],
+      "properties": {
+        "case": {"type":"string","minLength":1},
+        "observation_id": {"type":"string","minLength":1},
+        "requirement": {"type":"string","minLength":1},
+        "replay": {"type":"string","minLength":1},
+        "fact": {"type":"string","minLength":1},
+        "reason": {"type":"string","minLength":1}
+      }
+    }
+  }
+}

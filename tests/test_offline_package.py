@@ -126,7 +126,7 @@ def exercise_relocated_gap_package(platform: str | None = None) -> dict:
             "generated editor adapters must not enter the native-only fixture",
         )
         native_skills = verify_native_skill_references(relocated)
-        case.assertEqual(len(native_skills), 30)
+        case.assertEqual(len(native_skills), 31)
         case.assertEqual(
             native_skills,
             {path.parent.name for path in (relocated / ".omp/skills").glob("*/SKILL.md")},
@@ -145,6 +145,9 @@ def exercise_relocated_gap_package(platform: str | None = None) -> dict:
             case.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
             return result
 
+        lookup = command(sys.executable, relocated / "scripts/cwe_catalog.py", "check", "639")
+        case.assertIn("model may propose: yes", lookup.stdout)
+        case.assertIn("vulnops-cwe-mapping", native_skills)
         validator = relocated / "scripts/validate-omp-agents.py"
         command(sys.executable, validator, relocated)
         package_validator = relocated / "scripts/offline_package.py"
@@ -536,6 +539,8 @@ class OfflinePackageTests(unittest.TestCase):
             self.assertEqual(identity, package_identity(package))
             self.assertEqual(identity["manifest_sha256"], sha256_path(manifest))
             self.assertTrue(identity["release"])
+            self.check_local_live_config(relocated, relocated / manifest.name)
+            self.assertEqual(package_identity(relocated), identity)
 
             installed_script = relocated / "scripts/run.sh"
             installed_script.write_text("tampered\n")
@@ -544,6 +549,40 @@ class OfflinePackageTests(unittest.TestCase):
             installed_script.unlink()
             with self.assertRaisesRegex(ContractError, "missing: scripts/run.sh"):
                 verify_manifest(relocated, relocated / manifest.name)
+
+    def check_local_live_config(self, root: Path, manifest: Path) -> None:
+        context = root / "context"
+        target = context / "target.json"
+        scope = context / "live-scope.json"
+        write_json(target, {"endpoints": [{"service": "api", "url": "https://lab.invalid"}]})
+        verify_manifest(root, manifest)
+        write_json(scope, {"application": "api", "targets": [{"host": "lab.invalid", "protocol": "tcp", "ports": [443]}]})
+        write_json(target, {"endpoints": [{"service": "api", "url": "https://lab.invalid/v2"}]})
+        verify_manifest(root, manifest)
+        for path in (target, scope):
+            with self.subTest(directory=path.name):
+                saved = path.read_bytes()
+                path.unlink()
+                path.mkdir()
+                with self.assertRaisesRegex(ContractError, "regular live configuration file"):
+                    verify_manifest(root, manifest)
+                path.rmdir()
+                path.write_bytes(saved)
+
+        extra = context / "other.json"
+        write_json(extra, {})
+        with self.assertRaisesRegex(ContractError, "extra: context/other.json"):
+            verify_manifest(root, manifest)
+        extra.unlink()
+        for path in (target, scope, context):
+            with self.subTest(link=path.name):
+                outside = root.parent / path.name
+                path.rename(outside)
+                path.symlink_to(outside)
+                with self.assertRaisesRegex(ContractError, "symlink"):
+                    verify_manifest(root, manifest)
+                path.unlink()
+                outside.rename(path)
 
     def test_package_config_does_not_override_runtime_capabilities(self) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".harness") as temporary_name:

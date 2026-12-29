@@ -14,7 +14,7 @@ test("only the pilot actor may search a specific inventory file using an offline
     process.env.VULNOPSV3_ROOT = root;
     process.env.PI_NATIVES_DIR = path.join(root, "bins");
     process.env.VULNOPS_LAUNCHER_SESSION_ID = "probe";
-    writeFileSync(path.join(root,"bins/.omp.version"), "v19.2.1");
+    writeFileSync(path.join(root,"bins/.omp.version"), "v19.7.0");
     writeFileSync(path.join(root,"config/offline-pack.linux_amd64.lock.json"), JSON.stringify({
       grammar_assets:{members:[{language:"php",target:"missing.wasm",installed_size:123}]}
     }));

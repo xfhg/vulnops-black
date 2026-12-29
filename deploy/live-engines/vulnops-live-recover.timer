@@ -1,0 +1,11 @@
+[Unit]
+Description=Check the VulnOps live-engine owner
+
+[Timer]
+OnBootSec=45s
+OnUnitActiveSec=30s
+AccuracySec=5s
+Unit=vulnops-live-recover.service
+
+[Install]
+WantedBy=timers.target

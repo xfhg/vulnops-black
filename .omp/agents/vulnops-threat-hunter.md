@@ -70,6 +70,9 @@ Queue overflow; a runtime session semaphore is not a nested fanout budget.
 
 Sequence:
 1. Read the configured depth, runtime deadline, and worker budgets.
+   Before a new ThreatModel, run `python3 scripts/build-hunt-plan.py <repo_path>
+   <scan_base> --admit-live-leads`. This snapshots completed same-application live
+   assessments. Give its returned path to ThreatModel. Retain the snapshot on resume.
 2. Run `vulnops-threatmodel` with stable harness ID `ThreatModel`, then await
    terminal delivery and validate its structured yield and threat-model artifact.
 3. Run `python3 scripts/build-hunt-plan.py <repo_path> <scan_base>`. This

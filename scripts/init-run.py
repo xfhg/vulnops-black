@@ -219,6 +219,8 @@ def initialize(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int
         "sast_threat_model": scan / "sast/threat-model.json",
         "sast_threat_model_md": scan / "sast/threat-model.md",
         "sast_hunt_plan": scan / "sast/hunt-plan.json",
+        "sast_live_source_leads": scan / "sast/live-source-leads.json",
+        "sast_live_source_lead_reviews": scan / "sast/live-source-lead-reviews.json",
         "sast_hunt_tasks": scan / "sast/hunt-tasks",
         "sast_deepdive": scan / "sast/deepdive",
         "sast_verify": scan / "sast/verify",

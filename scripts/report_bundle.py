@@ -1,7 +1,9 @@
 """Portable completed reporting products; never reconstruct runnable workflow state."""
 from __future__ import annotations
 
+from collections import Counter
 import hashlib
+import html
 import json
 import os
 import stat
@@ -169,8 +171,84 @@ def publication_identity(scan: Path, *, expected_kind: str | None = None, requir
     return {**deepcopy(metadata), "report": report, "run_id": run_id, "scan_base": str(base)}
 
 
+def has_risk_fields(value: object) -> bool:
+    """These foreign decisions may only be inspected in a redacted Stake preview."""
+    if isinstance(value, dict):
+        # PR #3 writes zero counts even on reports without risk decisions.
+        return (any(key in value and value[key] != 0 for key in ("accepted_risk", "accepted_risk_needs_rereview"))
+                or bool({"accepted_risk_review", "frozen", "mark_reason"}.intersection(value))) or any(
+            has_risk_fields(child) for child in value.values() if isinstance(child, (dict, list)))
+    return isinstance(value, list) and any(has_risk_fields(child) for child in value)
+
+
+def has_labels(doc: dict) -> bool:
+    return any("cwe_relations" in f for f in doc.get("findings", []) if isinstance(f, dict))
+
+
+def enriched(doc: dict) -> bool:
+    return has_labels(doc) or has_risk_fields(doc)
+
+
+def check_cwe_publication(base: Path, run_id: str, final: dict, markdown: str, *, advantage: bool) -> None:
+    """Rebuild the reviewed projection. Two matching final copies are insufficient."""
+    from advantage_pipeline import audit_renderer
+    from cwe_catalog import project_cwe
+    from dossier_contract import dossier_hash
+
+    source = document(base, "synthesis/findings.json")
+    rows = source.get("findings", [])
+    candidates = {row["id"]: row for row in rows}
+    if source.get("run_id") != run_id or len(candidates) != len(rows) or has_risk_fields(source):
+        raise ValueError("invalid or unsupported classification source")
+    renderer = audit_renderer()
+    from advantage_reporting import _anchor
+    # Bind labels to individual findings, even when two records have the same ID list.
+    rendered = Counter()
+    anchor = None
+    for line in markdown.splitlines():
+        if line.startswith('<a id="finding-'):
+            anchor = line
+        elif line.startswith("**CWE:** "):
+            rendered[anchor, line] += 1
+    for item in final["findings"]:
+        candidate = candidates.get(item["id"])
+        review = document(base, item["independent_verification_ref"])
+        if not candidate or has_risk_fields(review):
+            raise ValueError("missing classification source or unsupported review")
+        effective = review["corrected_finding"] if review["status"] == "corrected" else candidate
+        if effective["id"] != item["id"]:
+            raise ValueError("foreign CWE review source")
+        if "cwe_relations" not in effective and "cwe_relations" not in item:
+            continue
+        if review["status"] == "needs_environment":
+            effective = {**effective, "status": "needs_environment", "closure_rationale": review["closure_reason"],
+                         "verification": {**effective["verification"], "level": "environment_required"}}
+        if dossier_hash(effective) != dossier_hash(item):
+            raise ValueError("classification source differs from the effective dossier")
+        scan = base
+        if advantage and effective["finding_kind"] == "dependency":
+            owner = document(base, "baseline/catalog.json")["source_run_id"]
+            if not isinstance(owner, str) or owner in {"", ".", ".."} or Path(owner).name != owner:
+                raise ValueError("invalid classification baseline")
+            scan = base.parent / owner
+        expected = project_cwe(effective, review, scan, candidate=candidate, required="cwe_relations" in item)
+        if expected.get("cwe_relations") != item.get("cwe_relations"):
+            raise ValueError("published CWE differs from the effective independent review")
+        if line := renderer.cwe_line(expected):
+            name = _anchor("finding", run_id, item["id"]) if advantage else "finding-" + html.escape(item["id"], quote=True)
+            anchor = f'<a id="{name}"></a>'
+            if not rendered[anchor, line]:
+                # The PR #3 renderer did not print the model or secret rule source.
+                line = renderer.cwe_line(expected, legacy=True)
+            if not rendered[anchor, line]:
+                raise ValueError("published CWE differs from Markdown")
+            rendered[anchor, line] -= 1
+    if any(rendered.values()):
+        raise ValueError("Markdown contains an unreviewed CWE")
+
+
 def read_publication(scan: Path, *, expected_kind: str | None = None, validate_evidence: bool = False,
-                     require_complete: bool = False) -> dict:
+                     require_complete: bool = False, preview: bool = False) -> dict:
     identity = publication_identity(scan, expected_kind=expected_kind, require_complete=require_complete)
     base, report = Path(identity["scan_base"]), identity["report"]
     run_id = identity["run_id"]
@@ -179,11 +257,19 @@ def read_publication(scan: Path, *, expected_kind: str | None = None, validate_e
     if markdown.resolve() != markdown or not stat.S_ISREG(markdown.stat().st_mode):
         raise ValueError("unsafe Markdown publication")
     try:
-        error = publication_content_error(markdown.read_text(encoding="utf-8"), size_limit=None)
+        text = markdown.read_text(encoding="utf-8")
+        error = publication_content_error(text, size_limit=None)
     except (OSError, UnicodeError) as exc:
         raise ValueError(f"cannot read report/security-report.md: {exc}") from exc
     if error:
         raise ValueError(error)
+    if not preview and ("**Accepted risk" in text or " · risk accepted" in text or has_risk_fields(report)):
+        raise ValueError("unsupported risk archive requires preview")
+    classified = not preview and (has_labels(report) or "\n**CWE:** " in text)
+    if classified:
+        if not report.get("publication"):
+            raise ValueError("unsupported historical classification or risk archive requires preview")
+        validate_evidence = True
     if validate_evidence and report.get("publication"):
         expected = metadata.get("markdown_sha256")
         if not expected or hashlib.sha256(markdown.read_bytes()).hexdigest() != expected:
@@ -195,6 +281,8 @@ def read_publication(scan: Path, *, expected_kind: str | None = None, validate_e
             raise ValueError("canonical final authority has invalid execution or findings")
         if report.get("publication") and final.get("findings") != report["findings"]:
             raise ValueError("report findings differ from canonical final authority")
+        if not preview and (has_risk_fields(final) or (not report.get("publication") and has_labels(final))):
+            raise ValueError("unsupported risk or unbound classification in final findings")
         strict = validate_evidence and bool(report.get("publication"))
         if strict and metadata["execution_kind"] == "advantage":
             from advantage_pipeline import validate_accepted_findings
@@ -233,6 +321,8 @@ def read_publication(scan: Path, *, expected_kind: str | None = None, validate_e
                 reference = _local_reference(source, run_id, metadata)
                 if reference is not None:
                     artifact_value(base, reference)
+        if classified:
+            check_cwe_publication(base, run_id, final, text, advantage=metadata["execution_kind"] == "advantage")
     if validate_evidence and metadata.get("publication_method") == "retained_evidence":
         from advantage_publication import validate_published
         validate_published(base, report)
