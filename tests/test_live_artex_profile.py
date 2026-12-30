@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import live_artex_profile as profile
@@ -167,6 +167,23 @@ class WorkerProfile(unittest.TestCase):
         self.assertEqual(self.api.history[-1], ORIGINAL)
         self.assertTrue(profile.pending(self.state))
         profile.restore(self.api, self.state)
+        self.assert_restored()
+
+    def test_foreign_task_requires_a_new_verified_session_to_restore_profile(self):
+        from live_api import TaskMismatch
+        from live_supervisor import restore_artex
+
+        profile.apply(self.api, self.state)
+        host, rejected, grant = Mock(state=self.state), Mock(), Mock(fingerprint="private")
+        host.client.return_value = Mock(wraps=self.api)
+        host.client.return_value.login = Mock()
+        rejected.tasks.side_effect = TaskMismatch("task replaced")
+        with self.assertRaises(TaskMismatch):
+            restore_artex(host, {"artex_grant": "private"}, rejected, grant, {"run": "test", "task_id": "1"})
+        rejected.request.assert_not_called()
+        grant.revoke.assert_not_called()
+        host.verify_service.assert_called_once_with("artex")
+        host.client.return_value.login.assert_called_once_with()
         self.assert_restored()
 
     def test_supervisor_restores_on_success_cancel_and_launch_failure(self):

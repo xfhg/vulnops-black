@@ -141,6 +141,17 @@ class ArtexEvidence(unittest.TestCase):
         self.assertEqual(task["activity"]["peak_overlapping_workers"], 1)
         self.assertIn("0 open items", report)
 
+    def test_partial_run_keeps_its_status_and_follow_ups(self):
+        source = Orders("1")
+        source.ledger["completeness"] = dict(complete=False, state="paused")
+        receipt = dict(engine="artex", task_id="1", status="cancelled", observation_count=1,
+                       **collect_artex_evidence(source, "1"))
+        review = reporting(dict(mode="discover"), dict(receipts=[receipt], observations=[], reviews=[]), [])
+        text = "\n".join(report_lines(review, str))
+        self.assertIn("supervisor status cancelled", text)
+        self.assertIn("Native run state `paused`", text)
+        self.assertIn("3 follow-up entries", text)
+
     def test_unknown_does_not_clear_a_recorded_gap_or_imply_zero(self):
         client = Orders("1")
         receipt = dict(engine="artex", task_id="1", observation_count=1, **collect_artex_evidence(client, "1"))

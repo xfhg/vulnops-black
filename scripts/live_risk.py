@@ -127,7 +127,8 @@ def reporting(data, bundle, results):
 
 def _artex_lines(task, prose):
     tid = task["task"] or "unassigned"
-    lines = [f"  - ARTEX task {prose(tid)} · {prose(task['run'] or 'unknown run')}"]
+    lines = [f"  - ARTEX task {prose(tid)} · {prose(task['run'] or 'unknown run')} · "
+             f"supervisor status {prose(task['status'] or 'unknown')}"]
     ledger, gaps = task["ledger"], task["gaps"]
     if ledger is None:
         lines.append("    - Native coverage and open items unknown. No matching ledger was available.")

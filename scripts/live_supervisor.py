@@ -224,8 +224,9 @@ def discard_evidence(receipt):
         receipt.pop(key, None)
 
 
-def restore_artex(state, guard, client, accounts, receipt):
+def restore_artex(host, guard, client, accounts, receipt):
     """Close native grants and restore the worker, even if one of the two fails."""
+    state = host.state
     try:
         if guard and guard.get("artex_grant"):
             if not accounts or accounts.fingerprint != guard["artex_grant"] or not client:
@@ -235,10 +236,19 @@ def restore_artex(state, guard, client, accounts, receipt):
             receipt["task_id"] = tid = str(task["id"])
             accounts.revoke(client, tid)
             live_cleanup.update(state, guard, artex_grant=None, artex_revoked=accounts.fingerprint)
+    except TaskMismatch:
+        client = None
+        raise
     finally:
         if live_artex_profile.pending(state):
             if not client:
-                raise RuntimeError("ARTEX worker restoration remains pending.")
+                # Never reuse a rejected task client. A fresh verified service
+                # session may restore global settings, never alter that task.
+                if not guard or not host.is_running("artex"):
+                    raise RuntimeError("ARTEX worker restoration remains pending.")
+                host.verify_service("artex")
+                client = host.client("artex")
+                client.login()
             live_artex_profile.restore(client, state)
 
 
@@ -331,13 +341,14 @@ def recover_orphans(host, previous=None):
                 receipt["limitations"].append("Orphan recovery collection: " + safe_text(str(exc), 400))
                 if isinstance(exc, TaskMismatch):
                     rejected = True
+                    profile_client = None
                     rows = []
                     discard_evidence(receipt)
             client, task_id = None, None
         try:
             try:
                 if engine == "artex" and (pending or receipt):
-                    restore_artex(host.state, pending, profile_client, accounts, receipt)
+                    restore_artex(host, pending, profile_client, accounts, receipt)
             finally:
                 host.cleanup(engine)
             if host.is_running(engine):
@@ -609,7 +620,9 @@ def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
                 client.request_budget = None
             if isinstance(exc, TaskMismatch):
                 stop(host.state, root_run)
-                client = None
+                client = profile_client = None
+                discard_evidence(receipt)
+                rows = []
             receipt["status"] = "cancelled" if cancelled() else "timeout" if monotonic() >= deadline else "failed"
             receipt["limitations"].append(safe_text(str(exc), 800))
             try:
@@ -630,7 +643,7 @@ def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
                         stop(host.state, root_run)
                         receipt["status"] = "cancelled"
                         discard_evidence(receipt)
-                        rows, client = [], None
+                        rows, client, profile_client = [], None, None
                     elif receipt["status"] == "completed" and not rows:
                         receipt["status"] = "failed"
             if client:
@@ -642,7 +655,7 @@ def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
             try:
                 try:
                     if guard and engine == "artex":
-                        restore_artex(host.state, guard, profile_client, accounts, receipt)
+                        restore_artex(host, guard, profile_client, accounts, receipt)
                 finally:
                     if guard:
                         live_cleanup.finish_engine(host, guard, client if engine == "strix" else None, release=False)
