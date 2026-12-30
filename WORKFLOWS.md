@@ -328,7 +328,9 @@ owned workers and sandboxes. A cleanup failure blocks the next engine.
 
 - ARTEX runs with the worker chat handoff disabled. The target gate stays
   enabled. A request that needs an operator decision stays unresolved.
-  VulnOps supplies no invented reply.
+  VulnOps supplies no invented reply. Check [ARTEX coverage and unattended
+  work](deploy/live-engines/README.md#artex-coverage-and-unattended-work)
+  for open questions, worker skill use and optional synthetic accounts.
 - AntiFox can restart with target access closed to produce a private English
   DOCX for independently reproduced AntiFox IDs. An empty selection skips export.
 - The Strix adapter checks the native run, targets, instructions, findings

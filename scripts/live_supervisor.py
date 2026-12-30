@@ -10,6 +10,9 @@ import signal
 import time
 
 from live_artex import attend
+from live_artex_accounts import load_accounts
+from live_artex_evidence import collect_artex_evidence
+import live_artex_profile
 import live_cleanup
 from live_api import TaskMismatch, TransportError, owned_task, require_identity
 from live_assignments import current, stop, stopped
@@ -199,14 +202,52 @@ def confirm_task(client, receipt):
 
 def collect_owned(client, receipt):
     tid = receipt["task_id"]
+    if receipt["engine"] == "artex":
+        # A retry cannot use the previous task snapshot to fill missing reads.
+        discard_evidence(receipt)
     confirm_task(client, receipt)
     client.pause(tid)
     confirm_task(client, receipt)
     rows = client.collect(tid)
+    evidence = collect_artex_evidence(client, tid) if receipt["engine"] == "artex" else {}
     confirm_task(client, receipt)
     if any(row["task_id"] != tid or row["engine"] != receipt["engine"] for row in rows):
         raise TaskMismatch("foreign native observations")
+    receipt.update(evidence)
     return rows
+
+
+def discard_evidence(receipt):
+    receipt["usage"] = {}
+    for key in ("artex_ledger", "artex_skills", "artex_activity", "artex_blockers",
+                "native_diagnostics", "native_coverage"):
+        receipt.pop(key, None)
+
+
+def restore_artex(state, guard, client, accounts, receipt):
+    """Close native grants and restore the worker, even if one of the two fails."""
+    try:
+        if guard and guard.get("artex_grant"):
+            if not accounts or accounts.fingerprint != guard["artex_grant"] or not client:
+                raise RuntimeError("Cannot verify ARTEX account cleanup.")
+            # A failed POST can still leave a committed task and partial credentials.
+            task = owned_task(client, "artex", receipt["run"], receipt["task_id"])
+            receipt["task_id"] = tid = str(task["id"])
+            accounts.revoke(client, tid)
+            live_cleanup.update(state, guard, artex_grant=None, artex_revoked=accounts.fingerprint)
+    finally:
+        if live_artex_profile.pending(state):
+            if not client:
+                raise RuntimeError("ARTEX worker restoration remains pending.")
+            live_artex_profile.restore(client, state)
+
+
+def sanitized_records(receipt, rows, accounts):
+    if not accounts:
+        return receipt, rows
+    # Redact free text before any durable record or mirror is written.
+    receipt["limitations"] = accounts.redact(receipt["limitations"])
+    return receipt, accounts.redact(rows)
 
 
 def recover_orphans(host, previous=None):
@@ -244,6 +285,7 @@ def recover_orphans(host, previous=None):
         errors.append("recovery input unavailable or assignment changed")
     for engine in ([pending["engine"]] if pending else ENGINES):
         client, task_id, receipt, rows, native_status = None, None, None, [], None
+        accounts = profile_client = None
         rejected = False
         directory = host.state / "runs" / data["run"] / engine if data else None
         try:
@@ -257,11 +299,24 @@ def recover_orphans(host, previous=None):
                 errors.append("missing interrupted engine receipt")
             if not pending and not receipt:
                 continue
-            if receipt and receipt["status"] in {"running", "prepared"} and host.is_running(engine):
+            if receipt and engine == "artex" and pending and (pending.get("artex_grant") or pending.get("artex_revoked")):
+                accounts = load_accounts(host.state, data, engine, required=bool(pending.get("artex_grant")))
+                if accounts and accounts.fingerprint != (pending.get("artex_grant") or pending.get("artex_revoked")):
+                    accounts = None
+                    raise TaskMismatch("ARTEX account grant changed during recovery")
+            collecting = receipt and receipt["status"] in {"running", "prepared"}
+            repairing = engine == "artex" and (accounts or live_artex_profile.pending(host.state))
+            if receipt and (collecting or repairing) and host.is_running(engine):
                 if pending and engine in {"artex", "antifox"}:
                     host.verify_service(engine)
                 client = host.client(engine)
                 client.authenticate()
+                if engine == "artex":
+                    profile_client = client
+                    client.private_assignment = bool(accounts or receipt.get("artex_roles"))
+                    if collecting and receipt.get("artex_roles") and not accounts:
+                        raise TaskMismatch("cannot recover native records without the original accounts")
+            if collecting and client:
                 task = owned_task(client, engine, data["run"], task_id)
                 task_id = receipt["task_id"] = str(task["id"])
                 rows = collect_owned(client, receipt)
@@ -277,12 +332,18 @@ def recover_orphans(host, previous=None):
                 if isinstance(exc, TaskMismatch):
                     rejected = True
                     rows = []
-                    receipt["usage"] = {}
+                    discard_evidence(receipt)
             client, task_id = None, None
         try:
-            host.cleanup(engine)
+            try:
+                if engine == "artex" and (pending or receipt):
+                    restore_artex(host.state, pending, profile_client, accounts, receipt)
+            finally:
+                host.cleanup(engine)
             if host.is_running(engine):
                 raise RuntimeError("live engine still running after recovery")
+            if accounts:
+                accounts.remove()
             cleanup = "complete"
         except Exception as exc:
             cleanup = "failed"
@@ -308,6 +369,7 @@ def recover_orphans(host, previous=None):
             receipt["cleanup"] = cleanup
             receipt["limitations"].extend(x for x in getattr(client, "limitations", []) if x not in receipt["limitations"])
             receipt["limitations"].append("Supervisor recovery cleanup: " + cleanup + ".")
+            receipt, rows = sanitized_records(receipt, rows, accounts)
             save_record(directory, receipt, rows)
     if not pending and previous and previous.get("run"):
         try:
@@ -398,6 +460,7 @@ def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
                 continue
         atomic_json(receipt_path, receipt)
         client, rows, guard = None, saved, None
+        accounts = profile_client = None
         resources = counters()
         closed = False
         deadline = monotonic() + (receipt["deadline_unix"] - wall_time()) if receipt["deadline_unix"] else float("inf")
@@ -411,6 +474,10 @@ def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
             seconds = deadline - monotonic()
             if seconds <= 0:
                 raise TimeoutError("live task deadline exceeded")
+            if accounts:
+                seconds = min(seconds, accounts.expires_at - time.time())
+                if seconds <= 0:
+                    raise TimeoutError("Synthetic ARTEX accounts expired.")
             return seconds
 
         try:
@@ -418,11 +485,24 @@ def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
                 raise InterruptedError("live task cancelled before start")
             host.disk_check(data["live_config"]["min_free_disk_gib"])
             guard = live_cleanup.begin(host, data, "engine", engine=engine)
+            accounts = load_accounts(host.state, data, engine, required=bool(receipt.get("artex_roles")))
+            if accounts:
+                accounts.check()
+                if receipt["task_id"]:
+                    raise ValueError("An account-assisted task needs a fresh assignment after interruption.")
             remaining()
             client = host.start(engine, cancelled=cancelled, guard=guard)
             live_cleanup.update(host.state, guard, phase="running")
             remaining()
             profile_id = client.configure(g)
+            if engine == "artex":
+                profile_client = client
+                client.private_assignment = bool(accounts)
+                receipt["artex_profile"] = client.prepare_profile(
+                    host.state, api_security=data["live_config"].get("artex_api_security", False))
+                if not accounts:
+                    receipt["artex_roles"] = []
+                atomic_json(receipt_path, receipt)
             task = owned_task(client, engine, data["run"], receipt["task_id"], optional=True)
             if task and not resuming:
                 raise TaskMismatch("native task predates this receipt")
@@ -434,18 +514,32 @@ def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
             else:
                 client.request_budget = remaining
                 remaining()
+                if accounts:
+                    if task:
+                        raise TaskMismatch("existing native task cannot receive a new account grant")
+                    accounts.check()
                 host.firewall(data["scope"], provider=True)
                 remaining()
                 if not task:
+                    if accounts:
+                        live_cleanup.update(host.state, guard, artex_grant=accounts.fingerprint)
                     try:
-                        receipt["task_id"] = client.create(data, profile_id)
+                        receipt["task_id"] = (client.create_with_accounts(data, profile_id, accounts)
+                                              if accounts else client.create(data, profile_id))
                     except (TransportError, TimeoutError):
                         host.firewall()
                         matched = owned_task(client, engine, data["run"])
                         receipt["task_id"] = str(matched["id"])
                         receipt["limitations"].append("Recovered native identity after lost create response.")
                         remaining()
+                        if accounts:
+                            accounts.verify(client, receipt["task_id"])
                         host.firewall(data["scope"], provider=True)
+                    else:
+                        if accounts:
+                            accounts.verify(client, receipt["task_id"])
+                    if accounts:
+                        receipt["artex_roles"] = accounts.roles
                 if not task or task.get("status") not in TERMINAL:
                     confirm_task(client, receipt)
                     if engine == "artex":
@@ -462,6 +556,8 @@ def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
             # it four seconds. The usual five-second poll would miss that GET.
             fingerprint_until = monotonic() + 4 if engine == "artex" else 0
             while receipt["status"] == "running":
+                if accounts:
+                    accounts.check()
                 if cancelled():
                     receipt["status"] = "cancelled"
                     break
@@ -484,7 +580,7 @@ def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
                     if message not in receipt["limitations"]:
                         receipt["limitations"].append(message)
                         atomic_json(receipt_path, receipt)
-                    sleep(data["live_config"]["poll_seconds"])
+                    sleep(min(data["live_config"]["poll_seconds"], remaining()))
                     continue
                 remaining()
                 status = task.get("status")
@@ -504,17 +600,17 @@ def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
                         receipt["limitations"].append(reason)
                         break
                 delay = 1 if monotonic() < fingerprint_until else data["live_config"]["poll_seconds"]
-                sleep(min(delay, max(0, deadline - monotonic())))
+                sleep(min(delay, remaining()))
             host.firewall()
             closed = True
             client.request_budget = None
         except Exception as exc:
+            if client:
+                client.request_budget = None
             if isinstance(exc, TaskMismatch):
                 stop(host.state, root_run)
                 client = None
             receipt["status"] = "cancelled" if cancelled() else "timeout" if monotonic() >= deadline else "failed"
-            if client:
-                client.request_budget = None
             receipt["limitations"].append(safe_text(str(exc), 800))
             try:
                 host.firewall()
@@ -533,7 +629,7 @@ def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
                     if isinstance(exc, TaskMismatch):
                         stop(host.state, root_run)
                         receipt["status"] = "cancelled"
-                        receipt["usage"] = {}
+                        discard_evidence(receipt)
                         rows, client = [], None
                     elif receipt["status"] == "completed" and not rows:
                         receipt["status"] = "failed"
@@ -544,8 +640,14 @@ def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
                     receipt["native_coverage"] = client.native_coverage
                 receipt["limitations"].extend(x for x in getattr(client, "limitations", []) if x not in receipt["limitations"])
             try:
-                if guard:
-                    live_cleanup.finish_engine(host, guard, client if engine == "strix" else None, release=False)
+                try:
+                    if guard and engine == "artex":
+                        restore_artex(host.state, guard, profile_client, accounts, receipt)
+                finally:
+                    if guard:
+                        live_cleanup.finish_engine(host, guard, client if engine == "strix" else None, release=False)
+                if accounts:
+                    accounts.remove()
                 receipt["cleanup"] = "complete"
             except Exception as exc:
                 receipt["cleanup"] = "failed"
@@ -553,6 +655,7 @@ def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
                 receipt["limitations"].append(safe_text(str(exc), 800))
             receipt["finished_at"] = now()
             receipt["supervisor_resources"] = supervisor_cost(resources)
+            receipt, rows = sanitized_records(receipt, rows, accounts)
             save_record(directory, receipt, rows)
             receipts.append(receipt)
             observations.extend(rows)

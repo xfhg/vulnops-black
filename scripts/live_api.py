@@ -141,7 +141,9 @@ class Client:
         except HTTPError as exc:
             code = exc.code
             try:
-                message = safe_text(exc.read(1024).decode(errors="replace"), 500)
+                # Even a truncated response may contain a synthetic password.
+                message = ("response body withheld" if getattr(self, "private_assignment", False)
+                           else safe_text(exc.read(1024).decode(errors="replace"), 500))
             finally:
                 exc.close()
             # A local API session can expire while its native task is still running.
@@ -397,6 +399,21 @@ def normalized(engine, task_id, finding_id, row, detail, traffic):
 class Artex(Client):
     engine, username = "artex", "ARTEX"
     actions = {"pause", "resume", "resume_planning"}
+
+    def prepare_profile(self, state, *, api_security):
+        from live_artex_profile import apply
+        return apply(self, state, api_security=api_security)
+
+    def create_with_accounts(self, data, profile_id, accounts):
+        self.private_assignment = True
+        body = self.create_body(data, profile_id)
+        goal = json.loads(body["goal"])
+        goal["synthetic_roles"] = accounts.roles
+        body["goal"] = json.dumps(goal, ensure_ascii=False, separators=(",", ":"))
+        if accounts.redact(body) != body:
+            raise ValueError("Synthetic account material in logged assignment.")
+        body["credentials"] = accounts.credentials()
+        return identifier(self.request("POST", "/api/tasks", body)["id"])
 
     def prepare_settings(self):
         super().prepare_settings()

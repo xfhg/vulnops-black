@@ -12,6 +12,31 @@
         "type": "string"
       }
     },
+    "nativeID": {"type": "string", "pattern": "^[1-9][0-9]*$"},
+    "artexCalls": {
+      "type": ["object", "null"], "additionalProperties": false,
+      "required": ["worker", "other", "window_full"],
+      "properties": {
+        "worker": {"type": "integer", "minimum": 0, "maximum": 200},
+        "other": {"type": "integer", "minimum": 0, "maximum": 200},
+        "window_full": {"type": "boolean"}
+      }
+    },
+    "artexCoverageEntry": {
+      "type": "object", "additionalProperties": false,
+      "required": ["surface_sha256", "record_sha256", "risk_area_sha256", "status"],
+      "properties": {
+        "intent_id": {"$ref": "#/$defs/nativeID"},
+        "status": {"enum": ["reported", "no_issue_found", "ruled_out", "not_applicable", "needs_follow_up"]},
+        "risk_area": {"type": "string", "pattern": "^[A-Za-z0-9 _-]{1,64}$"},
+        "risk_class": {"type": "string", "pattern": "^[a-z0-9_]{1,64}$"},
+        "risk_area_sha256": {"$ref": "#/$defs/hash"},
+        "surface_sha256": {"$ref": "#/$defs/hash"},
+        "record_sha256": {"$ref": "#/$defs/hash"},
+        "evidence_sha256": {"$ref": "#/$defs/hash"},
+        "reason_sha256": {"$ref": "#/$defs/hash"}
+      }
+    },
     "receipt": {
       "type": "object",
       "additionalProperties": false,
@@ -110,9 +135,76 @@
           "type": "object", "additionalProperties": false, "required": ["cpu_seconds", "child_high_water_bytes"],
           "properties": {"cpu_seconds": {"type": "number", "minimum": 0}, "child_high_water_bytes": {"type": ["integer", "null"]}}
         },
+        "artex_roles": {
+          "type": "array", "uniqueItems": true, "maxItems": 8,
+          "items": {"enum": ["peer_a", "peer_b", "tenant_a", "tenant_b", "lower", "admin", "maker", "checker"]}
+        },
+        "artex_profile": {
+          "type": "object", "additionalProperties": false,
+          "required": ["profile", "worker_prompt_version", "worker_prompt_sha256", "visible_skills", "api_security"],
+          "properties": {
+            "profile": {"const": "vulnops-unattended-v1"},
+            "worker_prompt_version": {"type": "integer", "minimum": 1},
+            "worker_prompt_sha256": {"$ref": "#/$defs/hash"},
+            "visible_skills": {"enum": [["api-recon"], ["api-recon", "api-security"]]},
+            "api_security": {"type": "boolean"}
+          }
+        },
+        "artex_skills": {
+          "type": "object", "additionalProperties": false,
+          "required": ["task_id", "api-recon", "api-security"],
+          "properties": {
+            "task_id": {"$ref": "#/$defs/nativeID"},
+            "api-recon": {"$ref": "#/$defs/artexCalls"},
+            "api-security": {"$ref": "#/$defs/artexCalls"}
+          }
+        },
+        "artex_blockers": {
+          "type": "object", "additionalProperties": false, "required": ["task_id", "facts"],
+          "properties": {
+            "task_id": {"$ref": "#/$defs/nativeID"},
+            "facts": {"type": "array", "maxItems": 200, "items": {
+              "type": "object", "additionalProperties": false, "required": ["fact_id", "category"],
+              "properties": {
+                "fact_id": {"$ref": "#/$defs/nativeID"},
+                "category": {"enum": ["account", "role", "approval", "other", "unspecified"]}
+              }
+            }}
+          }
+        },
+        "artex_activity": {
+          "type": "object", "additionalProperties": false,
+          "required": ["task_id", "windows", "peak_overlapping_workers"],
+          "properties": {
+            "task_id": {"$ref": "#/$defs/nativeID"},
+            "peak_overlapping_workers": {"type": "integer", "minimum": 0},
+            "windows": {"type": "array", "items": {
+              "type": "object", "additionalProperties": false,
+              "required": ["worker", "intent_id", "first_event", "last_event", "events"],
+              "properties": {
+                "worker": {"type": "string", "pattern": "^work#[1-9][0-9]*$"},
+                "intent_id": {"$ref": "#/$defs/nativeID"},
+                "first_event": {"type": "string", "format": "date-time"},
+                "last_event": {"type": "string", "format": "date-time"},
+                "events": {"type": "integer", "minimum": 1}
+              }
+            }}
+          }
+        },
+        "artex_ledger": {
+          "type": "object", "additionalProperties": false,
+          "required": ["task_id", "entries", "state"],
+          "properties": {
+            "task_id": {"$ref": "#/$defs/nativeID"},
+            "entries": {"type": "array", "maxItems": 2000, "items": {"$ref": "#/$defs/artexCoverageEntry"}},
+            "state": {"enum": ["complete", "in_progress", "paused", "timeout", "budget", "aborted"]}
+          }
+        },
         "native_diagnostics": {"type": "array", "items": {
           "type":"object", "additionalProperties":false, "required":["record_sha256"],
           "properties":{"record_sha256":{"$ref":"#/$defs/hash"},"kind":{"type":"string"},
+            "surface_sha256":{"$ref":"#/$defs/hash"},"risk_area_sha256":{"$ref":"#/$defs/hash"},
+            "risk_area":{"type":"string","pattern":"^[A-Za-z0-9 _-]{1,64}$"},
             "agent":{"type":"string"},"risk_class":{"type":"string"},"reason":{"type":"string"},"status":{"type":"string"}}
         }},
         "native_coverage": {

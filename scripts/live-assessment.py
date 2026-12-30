@@ -114,7 +114,7 @@ def finish(root, run, bundle, *, host=None, cancelled=lambda: False):
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(content)
             dest.chmod(path.stat().st_mode & 0o777)
-        lines.extend(stage_sidecars(staged, data, bundle, results, prose))
+        lines.extend(stage_sidecars(staged, data, bundle, results, prose, coverage=coverage))
         atomic_json(staged / "coverage.json", coverage)
         result = {"schema_version": "2.0", "execution_kind": "live-assessment", "publication_status": "complete", "application": data["application"],
                   "run": run, "engine": data["engine"], "scope_sha256": data["scope"]["sha256"], "findings": results,

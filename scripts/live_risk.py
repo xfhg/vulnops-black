@@ -1,6 +1,7 @@
 """Report replay-backed impact separately from engine observations and diagnostics."""
 from collections import Counter, defaultdict
 
+from live_artex_evidence import SKILLS
 from live_contract import checked_publication
 
 
@@ -98,12 +99,25 @@ def reporting(data, bundle, results):
     for receipt in bundle["receipts"]:
         row = engines.setdefault(receipt["engine"], {"records": 0, "diagnostics": None, "tasks": []})
         row["records"] += receipt["observation_count"]
-        if receipt.get("native_coverage"):
-            row["diagnostics"] = dict(Counter(row["diagnostics"] or {}) + Counter(receipt["native_coverage"]))
-            for name in receipt["native_coverage"]:
-                row["diagnostics"].setdefault(name, 0)
-        row["tasks"].append({"run": receipt.get("run"), "task": receipt.get("task_id"),
-                             "status": receipt.get("status"), "gaps": receipt.get("native_diagnostics", [])})
+        task = {"run": receipt.get("run"), "task": receipt.get("task_id"),
+                "status": receipt.get("status"), "gaps": receipt.get("native_diagnostics", [])}
+        diagnostics = receipt.get("native_coverage")
+        if receipt["engine"] == "artex":
+            task.update(profile=receipt.get("artex_profile"), roles=receipt.get("artex_roles"))
+            for name in ("skills", "activity", "ledger", "blockers"):
+                evidence = receipt.get("artex_" + name)
+                task[name] = evidence if evidence and evidence["task_id"] == task["task"] else None
+            if not task["ledger"] or diagnostics is None or "native_diagnostics" not in receipt:
+                task["ledger"] = task["gaps"] = diagnostics = None
+            task["diagnostics"] = diagnostics
+        if diagnostics is not None:
+            totals = Counter(row["diagnostics"] or {})
+            totals.update(diagnostics)
+            row["diagnostics"] = dict(totals)
+        row["tasks"].append(task)
+    artex = engines.get("artex")
+    if artex and any(t["ledger"] is None for t in artex["tasks"]):
+        artex["diagnostics"] = None  # Never report a partial total as complete.
     review = {"outcome_counts": {"unit": unit, "total": len(rows), **counts},
               "replay_counts": dict(replay_counts), "native_coverage": engines, "risk_assessments": rows}
     if data["mode"] == "verify":
@@ -111,9 +125,60 @@ def reporting(data, bundle, results):
     return review
 
 
+def _artex_lines(task, prose):
+    tid = task["task"] or "unassigned"
+    lines = [f"  - ARTEX task {prose(tid)} · {prose(task['run'] or 'unknown run')}"]
+    ledger, gaps = task["ledger"], task["gaps"]
+    if ledger is None:
+        lines.append("    - Native coverage and open items unknown. No matching ledger was available.")
+    else:
+        lines.append(f"    - Native run state `{ledger['state']}`. {len(ledger['entries'])} coverage entries. "
+                     f"{len(gaps)} open items, including {task['diagnostics']['needs_follow_up']} follow-up entries.")
+        for gap in gaps:
+            label = gap.get("risk_area") or "class " + gap["risk_area_sha256"][:12]
+            where = "surface " + gap["surface_sha256"][:12] if "surface_sha256" in gap else "all surfaces"
+            lines.append(f"      - {prose(label)} · {where} · {prose(gap['kind'].replace('_', ' '))}")
+    profile, roles = task["profile"], task["roles"]
+    if profile:
+        lines.append(f"    - Profile `{profile['profile']}` · worker prompt v{profile['worker_prompt_version']} · "
+                     "visible skills " + ", ".join(profile["visible_skills"]) + ".")
+    if roles is not None:
+        lines.append("    - Supplied roles " + (", ".join(roles) or "none") + ".")
+    if task["blockers"] is None:
+        lines.append("    - Worker-reported prerequisites unknown.")
+    elif not task["blockers"]["facts"]:
+        lines.append("    - No worker prerequisite blockers recorded.")
+    else:
+        for fact in task["blockers"]["facts"]:
+            lines.append(f"    - Worker reported missing prerequisite · {fact['category']} · fact {fact['fact_id']}.")
+    calls = []
+    for name in SKILLS:
+        usage = (task["skills"] or {}).get(name)
+        count = "unknown"
+        if usage:
+            count = str(usage["worker"])
+            if usage["window_full"]:
+                count = ("at least " + count if usage["worker"] else "unknown") + " (limited history)"
+        calls.append(name + " " + count)
+    lines.append("    - Successful worker skill lookups · " + " · ".join(calls) + ".")
+    if task["activity"]:
+        activity = task["activity"]
+        lines.append(f"    - {len(activity['windows'])} worker activity windows. "
+                     f"Peak overlap of {activity['peak_overlapping_workers']} workers.")
+    else:
+        lines.append("    - Worker activity unknown.")
+    return lines
+
+
 def report_lines(review, prose):
     counts = review["outcome_counts"]
     lines = ["", "## Coverage and critical-service risk", ""]
+    scenarios = review.get("scenario_coverage")
+    if scenarios and scenarios["declared"]:
+        lines.append("{assessed} of {declared} declared scenarios assessed.".format(**scenarios))
+    if review.get("accepted_findings") is not None:
+        lines.append(f"Independently reproduced effects · {review['accepted_findings']}. "
+                     "Shared effects count once. Native gaps do not count as findings.")
     if counts["reproduced"] is None:
         state = "Pending" if review["replay_counts"].get("pending") else "Not performed"
         lines.append("{total} {unit}. {unresolved} unresolved.".format(**counts) + f" Independent replay — {state}.")
@@ -131,6 +196,10 @@ def report_lines(review, prose):
         lines.append("Unresolved case dispositions include " + ", ".join(details) + ".")
     for engine, row in review["native_coverage"].items():
         lines.append(f"- {engine} supplied {row['records']} native records.")
+        if engine == "artex":
+            for task in row["tasks"]:
+                lines.extend(_artex_lines(task, prose))
+            continue
         d = row["diagnostics"]
         if d is not None:
             lines.append("  Native diagnostics count {needs_follow_up} follow-up entries, "

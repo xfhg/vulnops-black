@@ -228,8 +228,18 @@ class FakeClient:
         self.statuses, self.limitations = ["done"], []
         self.create_error = None
     def request(self, method, path):
-        if method == "GET" and path == "/api/exploration/intents?task=7&page=1&limit=100":
+        tid = self.native["id"] if self.native else None
+        if method == "GET" and path == f"/api/exploration/intents?task={tid}&page=1&limit=100":
             return {"items": [], "has_more": False}
+        if method == "GET" and path == f"/api/tasks/{tid}/coverage":
+            return {"enabled": True, "entries": [], "gaps": [], "unexamined": [],
+                    "completeness": {"state": "complete", "complete": True}}
+        if method == "GET" and path in ("/api/skills/api-recon/usage?limit=200", "/api/skills/api-security/usage?limit=200"):
+            return {"calls": []}
+        if method == "GET" and path == f"/api/exploration/activity?task={tid}&since=0&limit=500":
+            return {"items": [], "cursor": 0}
+        if method == "GET" and path == f"/api/exploration/nodes?task={tid}&kind=fact&state=confirmed&q=blocked&page=1&size=200":
+            return {"items": [], "total": 0}
         raise AssertionError((method, path))
     def pin_declared_targets(self, task_id, data):
         self.asserted_scope = data["scope"]
@@ -240,6 +250,10 @@ class FakeClient:
     def configure(self, _gateway):
         self.event("configure")
         return 3
+    def prepare_profile(self, state, *, api_security):
+        return {"profile": "vulnops-unattended-v1", "worker_prompt_version": 2, "worker_prompt_sha256": "a" * 64,
+                "visible_skills": ["api-recon", "api-security"] if api_security else ["api-recon"],
+                "api_security": api_security}
     def tasks(self):
         return [dict(self.native)] if self.native else []
     def create(self, data, _profile):
@@ -417,7 +431,8 @@ class ScopeAndDeployment(unittest.TestCase):
             with self.subTest(target=target), self.assertRaises(ValueError):
                 contract.compile_scope({"application": "shop", "targets": [target]})
         self.assertEqual(contract.config(values={})["default_engine"], "antifox")
-        for values in ({"default_engine": "direct"}, {"timeout_seconds": -1}, {"min_free_disk_gib": -1}, {"api_key": "fixture"}):
+        for values in ({"default_engine": "direct"}, {"timeout_seconds": -1}, {"min_free_disk_gib": -1},
+                       {"api_key": "fixture"}, {"artex_api_security": "yes"}, {"artex_api_security": 1}):
             with self.assertRaises(ValueError):
                 contract.config(values=values)
         with tempfile.TemporaryDirectory() as temp:
@@ -1104,6 +1119,9 @@ class Supervisor(unittest.TestCase):
         receipts, rows = self.records()
         self.assertEqual([r["engine"] for r in receipts], ["artex", "antifox"])
         self.assertEqual([r["status"] for r in receipts], ["completed", "completed"])
+        self.assertEqual(receipts[0]["artex_ledger"]["task_id"], receipts[0]["task_id"])
+        self.assertEqual(receipts[0]["native_coverage"]["needs_follow_up"], 0)
+        self.assertNotIn("artex_ledger", receipts[1])
         self.assertEqual(len(rows), 2)
         events = self.host.events
         self.assertLess(events.index(("firewall", "open")), events.index(("artex", "create")))

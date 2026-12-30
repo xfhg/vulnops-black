@@ -381,7 +381,7 @@ def metrics(data, bundle, results):
             **operator, "pilot_result": "pending"}
 
 
-def stage_sidecars(staged, data, bundle, results, prose):
+def stage_sidecars(staged, data, bundle, results, prose, *, coverage=None):
     for row in bundle["reviews"]:
         checked_publication(row, "live-engine.schema.json", "review")
     atomic_json(staged / "scope.json", data.get("scope") or {"authorization": "operator_host",
@@ -403,7 +403,13 @@ def stage_sidecars(staged, data, bundle, results, prose):
     comparison = {"mode": data["mode"], "engine": data["engine"],
                   "inputs_sha256": digest({key: data.get(key) for key in ("scope", "endpoints", "cases")})}
     summary = {**metrics(data, bundle, results), **review, "comparison": comparison}
-    lines = report_lines(review, prose)
+    if coverage is not None:
+        counts = coverage["counts"]
+        summary["scenario_coverage"] = {
+            "declared": len(coverage["scenarios"]) or None,
+            "assessed": counts["demonstrated"] + counts["tested_without_reproduction"],
+            "demonstrated": coverage["demonstrated"], "incomplete": coverage["incomplete"]}
+    lines = report_lines(summary, prose)
     if data.get("investigation_version"):
         from live_metrics import summarize
         summary.update(summarize(data, bundle, results))
