@@ -2,16 +2,18 @@
 from __future__ import annotations
 
 import base64
+import io
 import json
 from pathlib import Path
 import secrets
 import tempfile
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
+from urllib.error import HTTPError
 
 from test_live_engines import Clock, FakeClient, FakeHost, make_data, put
-from live_api import APIError, Artex, TransportError
+from live_api import APIError, Artex, TaskCreateRejected, TransportError
 from live_artex_accounts import load_accounts
 import live_cleanup
 import live_supervisor as supervisor
@@ -27,15 +29,20 @@ class AccountClient(FakeClient, Artex):
 
     def request(self, method, path, body=None, **options):
         if method == "POST" and path == "/api/tasks":
+            options["before_send"]()
             self.requests.append(body)
             if self.failure == "ambiguous":
                 raise TransportError("No response before task appeared.")
+            if self.failure == "rejected":
+                raise TaskCreateRejected("Task rejected.")
             FakeClient.create(self, self.data, body["llm_profile_id"])
             self.accounts = [dict(c, password="__masked__", id=i, task_id=7, source="user")
                              for i, c in enumerate(body["credentials"], 1)]
-            if self.failure == "partial":
+            if self.failure in {"partial", "pending"}:
                 self.accounts.pop()
-                raise APIError("Partial create " + body["credentials"][0]["password"])
+                if self.failure == "pending":
+                    raise TransportError("Credential insert still running.")
+                raise TaskCreateRejected("Partial create " + body["credentials"][0]["password"])
             if self.failure == "lost":
                 raise TransportError("No response.")
             return self.native
@@ -125,6 +132,52 @@ class SupervisorAccounts(unittest.TestCase):
         self.assertEqual(self.client.accounts, [])
         self.assertFalse(self.path.exists())
 
+    def test_goal_rejected_locally_never_arms_native_cleanup(self):
+        body = self.client.create_body(self.data, 3)
+        body["description"] = self.records[0]["username"]
+        with patch.object(self.client, "create_body", return_value=body):
+            receipt = self.execute()
+        self.assertEqual(self.client.requests, [])
+        self.assertEqual((receipt["status"], receipt["cleanup"]), ("failed", "complete"))
+        self.assertIsNone(live_cleanup.pending(self.host.state))
+        self.assertFalse(self.path.exists())
+
+    def test_transport_arms_only_after_budget_and_classifies_terminal_rejection(self):
+        client = Artex("https://example.test", secrets.token_hex(12))
+        grant = load_accounts(self.host.state, self.data, "artex", required=True)
+        armed = Mock()
+        client.request_budget = Mock(side_effect=TimeoutError)
+        failure = HTTPError(client.base, 400, "rejected", None, io.BytesIO())
+        with patch.object(client.http, "open", side_effect=failure) as send:
+            with self.assertRaises(TimeoutError):
+                client.create_with_accounts(self.data, 3, grant, before_send=armed)
+            send.assert_not_called()
+            armed.assert_not_called()
+            client.request_budget = None
+            with self.assertRaises(TaskCreateRejected):
+                client.create_with_accounts(self.data, 3, grant, before_send=armed)
+            armed.assert_called_once_with()
+            send.assert_called_once()
+
+    def test_rejected_post_without_a_task_does_not_block_the_host(self):
+        self.client.failure = "rejected"
+        receipt = self.execute()
+        self.assertEqual((receipt["status"], receipt["cleanup"]), ("failed", "complete"))
+        self.assertEqual(len(self.client.requests), 1)
+        self.assertIsNone(live_cleanup.pending(self.host.state))
+        self.assertFalse(self.path.exists())
+
+    def test_lost_response_with_partial_grant_remains_pending_after_visible_rows_are_removed(self):
+        self.client.failure = "pending"
+        receipt = self.execute()
+        self.assertEqual(receipt["cleanup"], "failed")
+        self.assertNotIn("artex_roles", receipt)
+        self.assertEqual(len(self.client.requests), 1)
+        self.assertEqual(self.client.accounts, [])
+        self.assertTrue(self.path.exists())
+        self.assertTrue(live_cleanup.pending(self.host.state)["artex_grant"])
+        self.assertFalse(self.host.running)
+
     def test_planner_knows_when_no_account_will_arrive(self):
         body = self.client.create_body(self.data, 3)
         goal = json.loads(body["goal"])
@@ -177,7 +230,7 @@ class SupervisorAccounts(unittest.TestCase):
         receipt["artex_roles"] = grant.roles
         supervisor.save_record(self.host.state / "runs" / self.data["run"] / "artex", receipt, [])
         self.host.running.add("artex")
-        self.client.create_with_accounts(self.data, 3, grant)
+        self.client.create_with_accounts(self.data, 3, grant, before_send=grant.check)
         return grant
 
     def recover(self):

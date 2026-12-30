@@ -241,6 +241,11 @@ Never put credentials in the scope, target description, task goal or report.
    private recovery records and keep the workstation out of service until
    the original settings and account removal can be verified.
 
+If a create response is lost, the task can appear before ARTEX finishes
+saving all accounts. VulnOps removes the visible grant records. It keeps
+cleanup pending if it cannot confirm all expected records arrived. Do not
+repeat the submission. Reconcile or discard the isolated database before use.
+
 ARTEX and AntiFox renew an expired local API session on HTTP 401 and retry
 the rejected call once. Login failures and access denials remain errors.
 

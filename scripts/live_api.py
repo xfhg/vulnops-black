@@ -53,6 +53,10 @@ class TransportError(APIError):
     """The request may have been accepted. Do not retry a task creation."""
 
 
+class TaskCreateRejected(APIError):
+    """ARTEX ended the create request. A partial task may still exist."""
+
+
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
@@ -125,7 +129,8 @@ class Client:
         self.price_rates = {}
         self.http = build_opener(ProxyHandler({}), NoRedirect())
 
-    def request(self, method, route, body=None, *, binary=False, limit=DEFAULT_ARTIFACT_LIMIT, _renew=True):
+    def request(self, method, route, body=None, *, binary=False, limit=DEFAULT_ARTIFACT_LIMIT, _renew=True,
+                before_send=None):
         if not route.startswith("/api/"):
             raise ValueError("invalid engine API route")
         headers = {"Accept": "application/json"}
@@ -135,8 +140,11 @@ class Client:
         if data is not None:
             headers["Content-Type"] = "application/json"
         timeout = min(self.timeout, self.request_budget()) if self.request_budget else self.timeout
+        request = Request(self.base + route, data=data, headers=headers, method=method)
+        if before_send:
+            before_send()
         try:
-            with self.http.open(Request(self.base + route, data=data, headers=headers, method=method), timeout=timeout) as response:
+            with self.http.open(request, timeout=timeout) as response:
                 raw = response.read(limit + 1)
         except HTTPError as exc:
             code = exc.code
@@ -151,7 +159,10 @@ class Client:
             if code == 401 and _renew and self.token and not route.startswith("/api/auth/"):
                 self.token = None
                 self.login()
-                return self.request(method, route, body, binary=binary, limit=limit, _renew=False)
+                return self.request(method, route, body, binary=binary, limit=limit, _renew=False,
+                                    before_send=before_send)
+            if code == 400 and self.engine == "artex" and method == "POST" and route == "/api/tasks":
+                raise TaskCreateRejected("ARTEX rejected task creation with HTTP 400.") from None
             if code in {408, 502, 503, 504} and route.startswith("/api/tasks/") and method == "GET":
                 raise TransportError(f"{self.engine} task status unavailable over HTTP {code}") from None
             if code in {401, 403}:
@@ -404,7 +415,7 @@ class Artex(Client):
         from live_artex_profile import apply
         return apply(self, state, api_security=api_security)
 
-    def create_with_accounts(self, data, profile_id, accounts):
+    def create_with_accounts(self, data, profile_id, accounts, *, before_send):
         self.private_assignment = True
         body = self.create_body(data, profile_id)
         goal = json.loads(body["goal"])
@@ -413,7 +424,7 @@ class Artex(Client):
         if accounts.redact(body) != body:
             raise ValueError("Synthetic account material in logged assignment.")
         body["credentials"] = accounts.credentials()
-        return identifier(self.request("POST", "/api/tasks", body)["id"])
+        return identifier(self.request("POST", "/api/tasks", body, before_send=before_send)["id"])
 
     def prepare_settings(self):
         super().prepare_settings()

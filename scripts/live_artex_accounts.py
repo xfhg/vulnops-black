@@ -206,16 +206,22 @@ class Accounts:
         if expected:
             raise ValueError("ARTEX missing synthetic roles " + ", ".join(sorted(set(expected.values()))) + ".")
 
-    def revoke(self, client, task_id):
+    def revoke(self, client, task_id, *, require_complete=False):
         """After egress closure, delete only this grant's rows and verify absence."""
         owned = {(r["domain"], r["username"]) for r in self._records}
-        for row in self._inventory(client, task_id):
+        inventory = self._inventory(client, task_id)
+        missing = owned - {(r["domain"], r["username"]) for r in inventory if r["source"] == "user"}
+        for row in inventory:
             if (row["domain"], row["username"]) in owned:
                 reply = self._request(client, task_id, row["id"])
                 if not isinstance(reply, dict) or reply.get("ok") is not True:
                     raise ValueError("ARTEX account removal failed.")
         if any((row["domain"], row["username"]) in owned for row in self._inventory(client, task_id)):
             raise ValueError("ARTEX account removal not confirmed.")
+        if require_complete and missing:
+            # The task becomes visible before ARTEX finishes inserting its accounts.
+            # Two empty reads cannot exclude a late write after a lost response.
+            raise ValueError("ARTEX credential creation remains unconfirmed. Keep cleanup pending.")
 
     def remove(self):
         """Unlink this grant only after native cleanup and publication redaction."""

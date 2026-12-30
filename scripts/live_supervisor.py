@@ -14,7 +14,7 @@ from live_artex_accounts import load_accounts
 from live_artex_evidence import collect_artex_evidence
 import live_artex_profile
 import live_cleanup
-from live_api import TaskMismatch, TransportError, owned_task, require_identity
+from live_api import TaskCreateRejected, TaskMismatch, TransportError, owned_task, require_identity
 from live_assignments import current, stop, stopped
 from advantage_contract import component, inside
 from live_contract import ENGINES, ROOT, atomic_json, checked_json, checked_publication, config, digest, locks, safe_text, selected_engines, url_allowed, validate_compiled
@@ -232,9 +232,11 @@ def restore_artex(host, guard, client, accounts, receipt):
             if not accounts or accounts.fingerprint != guard["artex_grant"] or not client:
                 raise RuntimeError("Cannot verify ARTEX account cleanup.")
             # A failed POST can still leave a committed task and partial credentials.
-            task = owned_task(client, "artex", receipt["run"], receipt["task_id"])
-            receipt["task_id"] = tid = str(task["id"])
-            accounts.revoke(client, tid)
+            rejected = guard.get("artex_rejected") is True
+            task = owned_task(client, "artex", receipt["run"], receipt["task_id"], optional=rejected)
+            if task:
+                receipt["task_id"] = tid = str(task["id"])
+                accounts.revoke(client, tid, require_complete=not rejected and not receipt.get("artex_roles"))
             live_cleanup.update(state, guard, artex_grant=None, artex_revoked=accounts.fingerprint)
     except TaskMismatch:
         client = None
@@ -532,12 +534,23 @@ def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
                 host.firewall(data["scope"], provider=True)
                 remaining()
                 if not task:
-                    if accounts:
-                        live_cleanup.update(host.state, guard, artex_grant=accounts.fingerprint)
+                    def arm_grant():
+                        # The HTTP client calls this only after local validation and
+                        # request budgeting. Recheck approval on an auth retry.
+                        accounts.check()
+                        if not guard.get("artex_grant"):
+                            live_cleanup.update(host.state, guard, artex_grant=accounts.fingerprint)
+
                     try:
-                        receipt["task_id"] = (client.create_with_accounts(data, profile_id, accounts)
+                        receipt["task_id"] = (client.create_with_accounts(data, profile_id, accounts, before_send=arm_grant)
                                               if accounts else client.create(data, profile_id))
+                    except TaskCreateRejected:
+                        if accounts:
+                            live_cleanup.update(host.state, guard, artex_rejected=True)
+                        raise
                     except (TransportError, TimeoutError):
+                        if accounts and not guard.get("artex_grant"):
+                            raise
                         host.firewall()
                         matched = owned_task(client, engine, data["run"])
                         receipt["task_id"] = str(matched["id"])
