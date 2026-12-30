@@ -197,6 +197,12 @@ The supervisor restores and verifies the original prompt text and skill
 bindings before shutdown. ARTEX saves the restored text as a new version.
 An unknown template or changed skill fails preflight.
 
+Standalone ARTEX discovery tells the planner that the supplied roles are
+final. Workers can continue independent checks. Missing operator input
+should remain visible as an open item until new evidence appears. This is
+planner guidance. It neither forces completion nor overrides native timers.
+Paired and audit-derived runs keep the shared assessment objective.
+
 #### Optional synthetic accounts
 
 ARTEX can show native credentials to the model. Use disposable accounts only

@@ -501,6 +501,20 @@ class Artex(Client):
         body = super().create_body(data, profile_id)
         body.update(llm_profile_ids=[profile_id], target_gate=True, intercept_rules=intercept_rules(data["scope"]),
                     llm_rotate=False)
+        if data["mode"] == "discover" and data["engine"] == "artex":
+            # Only standalone discovery. Keep paired and audit-derived
+            # assignments identical across engines. create_with_accounts
+            # replaces the empty list before submission.
+            goal = json.loads(body["goal"])
+            goal.update(synthetic_roles=[], unattended=(
+                "The deliverable is an evidence-backed assessment of reachable surfaces, including gaps. "
+                "The supplied role list is final. No operator, extra accounts or approvals will arrive. "
+                "Use the task credential tools for supplied roles. Respect all scope and permission gates. "
+                "Record missing prerequisites once as blocked and keep the affected coverage open. "
+                "Do not schedule waits or repeat work for unavailable operator input. Revisit only on new evidence. "
+                "Continue independent work and let reporters finish. Close the assessment when reachable checks "
+                "are exhausted. Never call an untested check clean or a blocked effect proven."))
+            body["goal"] = json.dumps(goal, ensure_ascii=False, separators=(",", ":"))
         return body
 
     def collect(self, task_id):

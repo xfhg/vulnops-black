@@ -103,6 +103,10 @@ class SupervisorAccounts(unittest.TestCase):
         self.assertEqual(receipt["artex_roles"], ["peer_a", "peer_b"])
         self.assertEqual(len(self.client.requests), 1)
         request = self.client.requests[0]
+        goal = json.loads(request["goal"])
+        self.assertEqual(goal["synthetic_roles"], ["peer_a", "peer_b"])
+        self.assertIn("supplied role list is final", goal["unattended"])
+        self.assertEqual(goal["scope"], self.data["scope"])
         self.assertEqual(request["llm_profile_ids"], [3])
         self.assertFalse(request["llm_rotate"])
         self.assertTrue(request["target_gate"])
@@ -120,6 +124,17 @@ class SupervisorAccounts(unittest.TestCase):
         self.assertEqual(len(self.client.requests), 1)
         self.assertEqual(self.client.accounts, [])
         self.assertFalse(self.path.exists())
+
+    def test_planner_knows_when_no_account_will_arrive(self):
+        body = self.client.create_body(self.data, 3)
+        goal = json.loads(body["goal"])
+        self.assertNotIn("credentials", body)
+        self.assertEqual(goal["synthetic_roles"], [])
+        self.assertIn("keep the affected coverage open", goal["unattended"])
+        self.assertIn("Do not schedule waits", goal["unattended"])
+        self.assertEqual(goal["endpoints"], self.data["endpoints"])
+        paired = self.client.create_body(dict(self.data, engine="both"), 3)
+        self.assertNotIn("unattended", json.loads(paired["goal"]))
 
     def test_cancel_still_revokes_credentials(self):
         self.client.statuses = ["running", "done"]
