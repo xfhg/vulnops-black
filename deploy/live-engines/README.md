@@ -168,6 +168,84 @@ identical probes. These safeguards stay enabled. If the planner exhausts
 its recovery options, VulnOps records the limitation and closes the run.
 An engine report alone does not establish an exploit.
 
+### ARTEX coverage and unattended work
+
+Read three separate results in the report. Declared scenarios show what VulnOps
+assessed. Replayed effects show what an independent check reproduced. The ARTEX
+ledger lists work that the engine left open. Two assessed Orders scenarios and
+one reproduced effect can coexist with three native follow-ups. A completed
+task can still have open items.
+
+Use the run and task IDs in `metrics.json` to locate the matching entry in
+`engine-runs.json`. The latter records the build, model, worker prompt version,
+visible skills and verified role labels. The collector stores surface and
+evidence digests. It keeps distinct surfaces separate and withholds unknown
+class names. Missing or inconsistent ledgers give an unknown count. A worker
+blocker identifies the missing prerequisite by category and private fact ID.
+Worker activity windows measure overlap between recorded events. They cannot
+measure CPU use. Skill counts cover successful lookups for the task. A full
+200-call history gives a lower bound.
+
+The supervisor checks the pinned ARTEX 0.7.1 worker template and skill files
+before dispatch. The temporary `vulnops-unattended-v1` prompt directs workers
+to record missing prerequisites, stop the blocked action and continue independent
+work. Reconnaissance stays available. To test the API checklist, set
+`artex_api_security = true` in `[harness.live]` before preparing the run.
+This changes worker skill visibility only. The default is false. No model,
+worker limit, operator permission or network rule changes with this option.
+The supervisor restores and verifies the original prompt text and skill
+bindings before shutdown. ARTEX saves the restored text as a new version.
+An unknown template or changed skill fails preflight.
+
+Standalone ARTEX discovery tells the planner that the supplied roles are
+final. Workers can continue independent checks. Missing operator input
+should remain visible as an open item until new evidence appears. This is
+planner guidance. It neither forces completion nor overrides native timers.
+Paired and audit-derived runs keep the shared assessment objective.
+
+#### Optional synthetic accounts
+
+ARTEX can show native credentials to the model. Use disposable accounts only
+on an isolated training target with explicit approval for that model path.
+Native task history and captured traffic can retain sensitive data. Use a
+disposable native database. Destroy it after retaining the sanitized evidence.
+Never put credentials in the scope, target description, task goal or report.
+
+1. Prepare the assignment. Use its exact `run`, compiled `scope.sha256`
+   and starting URLs. A follow-up has its own assignment ID.
+2. Before dispatch, the live service owner creates
+   `/var/lib/vulnops-live/artex-accounts/<run>.json` with mode `0600` in
+   a private `0700` directory. Do not pass passwords on the command line.
+   The file must contain these JSON fields.
+
+   | Field | Required value |
+   |---|---|
+   | `engine`, `run`, `scope_sha256` | `"artex"`, the assignment ID and compiled scope digest |
+   | `synthetic`, `model_safe` | Both must be boolean `true` |
+   | `expires_at` | Unix seconds, up to two hours ahead |
+   | `accounts` | One record per required role with `role`, `url`, `username` and `password` |
+
+   Use distinct generated aliases and disposable passwords. Select the minimum
+   set from `peer_a`, `peer_b`, `tenant_a`, `tenant_b`, `lower`, `admin`,
+   `maker` and `checker`. Each URL must be a declared HTTP or HTTPS endpoint.
+   Optionally list up to three more approved endpoints in `additional_urls`
+   on the same record. Native credentials apply to a host and port. A path
+   does not restrict credential use. All workers on that task can access them.
+3. Confirm the role labels in the receipt. An absent file starts unassisted
+   work. Invalid or expired grants stop dispatch. ARTEX alone receives this
+   grant in a paired run. Label that comparison as account-assisted.
+4. After egress closes, VulnOps verifies deletion of the supplied native
+   records and removes the grant. Revoke target sessions and reset the
+   application separately. Confirm the old session fails and the corrected
+   application rejects the forbidden action. If cleanup fails, retain the
+   private recovery records and keep the workstation out of service until
+   the original settings and account removal can be verified.
+
+If a create response is lost, the task can appear before ARTEX finishes
+saving all accounts. VulnOps removes the visible grant records. It keeps
+cleanup pending if it cannot confirm all expected records arrived. Do not
+repeat the submission. Reconcile or discard the isolated database before use.
+
 ARTEX and AntiFox renew an expired local API session on HTTP 401 and retry
 the rejected call once. Login failures and access denials remain errors.
 

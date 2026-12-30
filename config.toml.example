@@ -72,6 +72,8 @@ default_engine = "antifox" # artex | antifox | strix | both; /verify-live defaul
 # scope = "context/live-scope.json" # Optional legacy permissions. Defaults to context/target.json.
 # Engine jobs use their native budgets. The supervisor still handles cancellation and recovery.
 poll_seconds = 5
+# Temporarily expose the pinned API security checklist to ARTEX workers.
+# artex_api_security = false
 
 # Optional exact-content review of a requirements-named non-dependency document.
 # Only enable after source inspection; changed bytes are scanned again.

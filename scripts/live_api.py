@@ -53,6 +53,10 @@ class TransportError(APIError):
     """The request may have been accepted. Do not retry a task creation."""
 
 
+class TaskCreateRejected(APIError):
+    """ARTEX ended the create request. A partial task may still exist."""
+
+
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
@@ -125,7 +129,8 @@ class Client:
         self.price_rates = {}
         self.http = build_opener(ProxyHandler({}), NoRedirect())
 
-    def request(self, method, route, body=None, *, binary=False, limit=DEFAULT_ARTIFACT_LIMIT, _renew=True):
+    def request(self, method, route, body=None, *, binary=False, limit=DEFAULT_ARTIFACT_LIMIT, _renew=True,
+                before_send=None):
         if not route.startswith("/api/"):
             raise ValueError("invalid engine API route")
         headers = {"Accept": "application/json"}
@@ -135,13 +140,18 @@ class Client:
         if data is not None:
             headers["Content-Type"] = "application/json"
         timeout = min(self.timeout, self.request_budget()) if self.request_budget else self.timeout
+        request = Request(self.base + route, data=data, headers=headers, method=method)
+        if before_send:
+            before_send()
         try:
-            with self.http.open(Request(self.base + route, data=data, headers=headers, method=method), timeout=timeout) as response:
+            with self.http.open(request, timeout=timeout) as response:
                 raw = response.read(limit + 1)
         except HTTPError as exc:
             code = exc.code
             try:
-                message = safe_text(exc.read(1024).decode(errors="replace"), 500)
+                # Even a truncated response may contain a synthetic password.
+                message = ("response body withheld" if getattr(self, "private_assignment", False)
+                           else safe_text(exc.read(1024).decode(errors="replace"), 500))
             finally:
                 exc.close()
             # A local API session can expire while its native task is still running.
@@ -149,7 +159,10 @@ class Client:
             if code == 401 and _renew and self.token and not route.startswith("/api/auth/"):
                 self.token = None
                 self.login()
-                return self.request(method, route, body, binary=binary, limit=limit, _renew=False)
+                return self.request(method, route, body, binary=binary, limit=limit, _renew=False,
+                                    before_send=before_send)
+            if code == 400 and self.engine == "artex" and method == "POST" and route == "/api/tasks":
+                raise TaskCreateRejected("ARTEX rejected task creation with HTTP 400.") from None
             if code in {408, 502, 503, 504} and route.startswith("/api/tasks/") and method == "GET":
                 raise TransportError(f"{self.engine} task status unavailable over HTTP {code}") from None
             if code in {401, 403}:
@@ -398,6 +411,21 @@ class Artex(Client):
     engine, username = "artex", "ARTEX"
     actions = {"pause", "resume", "resume_planning"}
 
+    def prepare_profile(self, state, *, api_security):
+        from live_artex_profile import apply
+        return apply(self, state, api_security=api_security)
+
+    def create_with_accounts(self, data, profile_id, accounts, *, before_send):
+        self.private_assignment = True
+        body = self.create_body(data, profile_id)
+        goal = json.loads(body["goal"])
+        goal["synthetic_roles"] = accounts.roles
+        body["goal"] = json.dumps(goal, ensure_ascii=False, separators=(",", ":"))
+        if accounts.redact(body) != body:
+            raise ValueError("Synthetic account material in logged assignment.")
+        body["credentials"] = accounts.credentials()
+        return identifier(self.request("POST", "/api/tasks", body, before_send=before_send)["id"])
+
     def prepare_settings(self):
         super().prepare_settings()
         # This dedicated service has no human chat operator. Remove the handoff
@@ -484,6 +512,20 @@ class Artex(Client):
         body = super().create_body(data, profile_id)
         body.update(llm_profile_ids=[profile_id], target_gate=True, intercept_rules=intercept_rules(data["scope"]),
                     llm_rotate=False)
+        if data["mode"] == "discover" and data["engine"] == "artex":
+            # Only standalone discovery. Keep paired and audit-derived
+            # assignments identical across engines. create_with_accounts
+            # replaces the empty list before submission.
+            goal = json.loads(body["goal"])
+            goal.update(synthetic_roles=[], unattended=(
+                "The deliverable is an evidence-backed assessment of reachable surfaces, including gaps. "
+                "The supplied role list is final. No operator, extra accounts or approvals will arrive. "
+                "Use the task credential tools for supplied roles. Respect all scope and permission gates. "
+                "Record missing prerequisites once as blocked and keep the affected coverage open. "
+                "Do not schedule waits or repeat work for unavailable operator input. Revisit only on new evidence. "
+                "Continue independent work and let reporters finish. Close the assessment when reachable checks "
+                "are exhausted. Never call an untested check clean or a blocked effect proven."))
+            body["goal"] = json.dumps(goal, ensure_ascii=False, separators=(",", ":"))
         return body
 
     def collect(self, task_id):

@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PAIR = ("artex", "antifox")
 ENGINES = (*PAIR, "strix")
 DEFAULTS = {"default_engine": "antifox", "scope": "context/live-scope.json", "timeout_seconds": 0,
-            "min_free_disk_gib": 0, "poll_seconds": 5}
+            "min_free_disk_gib": 0, "poll_seconds": 5, "artex_api_security": False}
 NEVER = tuple(ipaddress.ip_network(x) for x in ("169.254.169.254/32", "fd00:ec2::254/128"))
 _spec = importlib.util.spec_from_file_location("live_redactor", ROOT / "scripts/redact-output.py")
 _redactor = importlib.util.module_from_spec(_spec)
@@ -160,6 +160,8 @@ def config(root=ROOT, values=None):
     out = {**DEFAULTS, **values}
     if out["default_engine"] not in (*ENGINES, "both"):
         raise ValueError("harness.live.default_engine must be artex, antifox, strix, or both")
+    if type(out["artex_api_security"]) is not bool:
+        raise ValueError("harness.live.artex_api_security must be a boolean")
     for key in ("timeout_seconds", "min_free_disk_gib", "poll_seconds"):
         minimum = 1 if key == "poll_seconds" else 0
         if type(out[key]) is not int or out[key] < minimum:
