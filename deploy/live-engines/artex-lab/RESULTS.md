@@ -40,11 +40,12 @@ The number of supported effects comes from the vulnerable run alone.
 | Candidate with capabilities | 7/7 | 0 | 6/7 | 666 | 3,088 | 555 |
 | Candidate with coordination | 7/7 | 0 | 6/7 | 496 | 2,005 | 494 |
 
-The reporting candidate used 30.6% fewer calls and handled 17.0% more
+The reporting candidate used 30.6% fewer calls and sent 17.0% more handled
 requests in this pair. One pair cannot establish a performance improvement.
-The capabilities run lacked a qualifying cross-tenant invoice denial. The
-coordination run lacked a qualifying denial after logout. Neither omission
-establishes a vulnerability in the corrected service.
+On the corrected copies, the capabilities run made two owner and two
+anonymous invoice requests. It made no cross-tenant invoice request. The
+coordination run recorded three anonymous profile denials and no logout.
+Neither omission establishes a vulnerability in the corrected service.
 
 ### Run detail
 
@@ -63,12 +64,14 @@ assess the combined reporting, gateway and host changes.
   The candidate with the baseline planner had seven links and 20 unresolved
   references. PR #5 links were reconstructed from its native graph offline.
   No run recorded an explicit retry linked to a matching blocker.
-- Coordination reduced repeat checks from 249 to 121 and increased repeat
-  writes from 27 to 58. Repeats can include intentional controls. The data
-  cannot establish write conflicts or wasted work.
+- Coordination recorded 121 repeat checks and 58 repeat write attempts
+  (52 successful). The candidate with the baseline planner recorded 249
+  repeat checks and 27 repeat write attempts (18 successful). Repeats can
+  include intentional controls. They cannot establish conflicts or waste.
 - Request counts cover GET, POST and DELETE handled by the fixtures. The
-  native index matched all but three handler responses per run and also
-  recorded other methods. Finding bindings cover only a subset of traffic.
+  number of matching native index rows was three below the handler count
+  in each run. The index also recorded other methods. This comparison did
+  not deduplicate response IDs. Finding bindings cover a subset of traffic.
   Overlap measures intersecting worker activity windows.
 
 ## Evidence and limits
@@ -96,7 +99,7 @@ These results measure discovery with supplied access.
    and denials after each run. Three further local control pairs matched
    442 responses across five resets.
 3. Database checks confirmed task ownership, cleared grants, restored worker
-   settings and matching coverage totals. A post-run inventory found 24
+   settings and matching coverage totals. Separate host checks found 24
    exited trial containers and eight private networks after a bare Compose
    shutdown. Profile-specific teardown removed them. The driver now checks
    both inventories. The five original containers remained stopped, egress
@@ -114,5 +117,8 @@ effort needs direct timing.
 
 The sanitized 24-file source manifest has SHA-256
 `5263ca3a24001e1618179a6cabbc65c172b4234634085b90d1c16c89988cd349`.
-The operator retains the sanitized records, review decisions and offline
-scorer separately. The private databases and raw traffic were disposed of.
+The manifest covers the proof and two checks per trial. Four review files
+have separate hashes in the operator's comparison. The retained records
+support rescoring. They cannot independently establish host configuration,
+firewall state or disposal. The private databases and raw traffic were
+disposed of after the checks.
