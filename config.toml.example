@@ -74,6 +74,8 @@ default_engine = "antifox" # artex | antifox | strix | both; /verify-live defaul
 poll_seconds = 5
 # Temporarily expose the pinned API security checklist to ARTEX workers.
 # artex_api_security = false
+# Optional planner guidance for standalone ARTEX discovery. Keep the existing goal by default.
+# artex_planner_guidance = "baseline" # baseline | capabilities | coordination | combined
 
 # Optional exact-content review of a requirements-named non-dependency document.
 # Only enable after source inspection; changed bytes are scanned again.

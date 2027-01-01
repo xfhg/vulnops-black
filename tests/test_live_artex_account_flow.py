@@ -189,6 +189,37 @@ class SupervisorAccounts(unittest.TestCase):
         paired = self.client.create_body(dict(self.data, engine="both"), 3)
         self.assertNotIn("unattended", json.loads(paired["goal"]))
 
+    def test_planner_options_are_isolated_to_standalone_discovery(self):
+        baseline = self.client.create_body(self.data, 3)
+        original = json.loads(baseline["goal"])
+        for arm, keys in (("baseline", []), ("capabilities", ["capabilities"]),
+                          ("coordination", ["coordination"]), ("combined", ["capabilities", "coordination"])):
+            cfg = dict(self.data["live_config"], artex_planner_guidance=arm)
+            body = self.client.create_body(dict(self.data, live_config=cfg), 3)
+            self.assertEqual(dict(body, goal=baseline["goal"]), baseline)
+            goal = json.loads(body["goal"])
+            self.assertEqual(set(goal) - set(original), set(keys))
+            for key in keys:
+                hint = goal.pop(key)
+                self.assertIn("Planner only", hint)
+                if key == "capabilities":
+                    self.assertIn("record_capability", hint)
+                    self.assertIn("add_intent.consumes", hint)
+                else:
+                    self.assertIn("concrete new fact", hint)
+            self.assertEqual(goal, original)
+            for case in (dict(self.data, engine="both"), dict(self.data, mode="verify")):
+                self.assertEqual(self.client.create_body(dict(case, live_config=cfg), 3), self.client.create_body(case, 3))
+        del self.data["live_config"]["artex_planner_guidance"]
+        self.assertEqual(self.client.create_body(self.data, 3), baseline)
+
+    def test_planner_arm_in_receipt_matches_account_assisted_goal(self):
+        self.data["live_config"]["artex_planner_guidance"] = "capabilities"
+        receipt = self.execute()
+        self.assertEqual(receipt["artex_profile"]["planner_guidance"], "capabilities")
+        self.assertIn("capabilities", json.loads(self.client.requests[0]["goal"]))
+        self.assertFalse(receipt["artex_profile"]["api_security"])
+
     def test_cancel_still_revokes_credentials(self):
         self.client.statuses = ["running", "done"]
         receipt = self.execute(cancelled=lambda: self.clock.value >= 1)

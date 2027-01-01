@@ -203,6 +203,27 @@ should remain visible as an open item until new evidence appears. This is
 planner guidance. It neither forces completion nor overrides native timers.
 Paired and audit-derived runs keep the shared assessment objective.
 
+The optional `artex_planner_guidance` setting under `[harness.live]` applies
+only to standalone ARTEX discovery. Its default `baseline` keeps the original
+goal. `capabilities` asks the planner to check client assets and connect later
+work to capabilities with supporting evidence. `coordination` asks it to
+separate concurrent checks and cite new evidence before reopening a blocker.
+`combined` applies both. None changes the worker profile or access policy.
+See the [Open Lab comparison protocol](artex-lab/README.md).
+
+Use `artex_work` in the receipt to trace planner intent IDs to earlier
+capability facts. A native verification flag means ARTEX accepted a reference.
+Only independent replay can establish an effect. Matching worker blocker
+reports are distinct from retries with an explicit link to an earlier blocker.
+Different evidence text alone cannot establish progress. Missing or partial
+node histories leave these totals unknown. Exchange IDs linked to findings
+count only that subset of traffic.
+
+If independent observations disagree for the same recorded conditions, keep
+the result unresolved. Review the receipt IDs in `metrics.json` under
+`replay_conflicts`. Omitting a contrary attempt does not resolve the conflict.
+Use separate recorded states for a repaired service and the original service.
+
 #### Optional synthetic accounts
 
 ARTEX can show native credentials to the model. Use disposable accounts only

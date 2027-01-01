@@ -220,7 +220,7 @@ def collect_owned(client, receipt):
 def discard_evidence(receipt):
     receipt["usage"] = {}
     for key in ("artex_ledger", "artex_skills", "artex_activity", "artex_blockers",
-                "native_diagnostics", "native_coverage"):
+                "artex_work", "native_diagnostics", "native_coverage"):
         receipt.pop(key, None)
 
 
@@ -513,6 +513,9 @@ def run_engines(data, host, g, cancelled, monotonic, wall_time, sleep):
                 client.private_assignment = bool(accounts)
                 receipt["artex_profile"] = client.prepare_profile(
                     host.state, api_security=data["live_config"].get("artex_api_security", False))
+                if data["mode"] == "discover" and data["engine"] == "artex":
+                    receipt["artex_profile"]["planner_guidance"] = data["live_config"].get(
+                        "artex_planner_guidance", "baseline")
                 if not accounts:
                     receipt["artex_roles"] = []
                 atomic_json(receipt_path, receipt)

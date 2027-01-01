@@ -61,6 +61,39 @@ def check_assessment(data, row, decisive, replays):
         raise ValueError("a chain assessment needs an end-to-end replay")
 
 
+def _bound_exchanges(receipt, bundle):
+    """Count only distinct finding references. The 0.7.1 traffic list is global."""
+    tid = receipt.get("task_id")
+    rows = [o for o in bundle["observations"] if o.get("engine") == "artex" and o.get("task_id") == tid]
+    owners = bundle.get("owners", {})
+    if (not tid or len(rows) != receipt["observation_count"]
+            or any("traffic_refs" not in o or (owners and owners.get(o["id"], {}).get("id") != receipt.get("run"))
+                   for o in rows)):
+        return None
+    return len({ref["id"] for o in rows for ref in o["traffic_refs"]})
+
+
+def replay_conflicts(replays):
+    """Compare independent witnesses, including successful attempts omitted from a result.
+
+    Session IDs and measured effects vary across attempts. Compare the recorded
+    inputs instead. Never publish the comparison key or group across assignments.
+    """
+    groups = defaultdict(lambda: defaultdict(list))
+    for rid, replay in replays.items():
+        event = replay.get("witness")
+        if (not event or not event.get("fresh_session") or replay.get("exit_code") != 0
+                or replay.get("limitation") or replay.get("witness_error")
+                or event.get("outcome") not in ("reproduced", "contradicted")):
+            continue
+        conditions = tuple(event.get(k) for k in ("run", "assignment", "url", "method", "actor", "authority",
+                                                  "event", "state", "control"))
+        key = (conditions, event["identity"]["url"], tuple(sorted(event["cases"])),
+               tuple(sorted(event.get("observation_ids", []))), tuple(sorted(event.get("scenario", {}).items())))
+        groups[key][event["outcome"]].append(rid)
+    return sorted(sorted(group["reproduced"] + group["contradicted"]) for group in groups.values() if len(group) == 2)
+
+
 def reporting(data, bundle, results):
     """Call after verification or discovery has validated the result and receipt links."""
     sources = {c["id"]: c for c in data.get("cases", [])}
@@ -104,7 +137,11 @@ def reporting(data, bundle, results):
         diagnostics = receipt.get("native_coverage")
         if receipt["engine"] == "artex":
             task.update(profile=receipt.get("artex_profile"), roles=receipt.get("artex_roles"))
-            for name in ("skills", "activity", "ledger", "blockers"):
+            task["mode"] = ("verification" if data["mode"] == "verify" else
+                            "account_assisted_discovery" if task["roles"] else
+                            "autonomous_discovery" if task["roles"] == [] else "discovery")
+            task.update(bound_exchanges=_bound_exchanges(receipt, bundle), target_requests=None, state_conflicts=None)
+            for name in ("skills", "activity", "ledger", "blockers", "work"):
                 evidence = receipt.get("artex_" + name)
                 task[name] = evidence if evidence and evidence["task_id"] == task["task"] else None
             if not task["ledger"] or diagnostics is None or "native_diagnostics" not in receipt:
@@ -120,14 +157,42 @@ def reporting(data, bundle, results):
         artex["diagnostics"] = None  # Never report a partial total as complete.
     review = {"outcome_counts": {"unit": unit, "total": len(rows), **counts},
               "replay_counts": dict(replay_counts), "native_coverage": engines, "risk_assessments": rows}
+    conflicts = replay_conflicts(bundle.get("replays", {}))
+    if conflicts:
+        review["replay_conflicts"] = conflicts
     if data["mode"] == "verify":
         review["disposition_counts"] = dict(Counter(row["disposition"] for row in rows))
     return review
 
 
+def _work_lines(work):
+    if work is None:
+        return ["    - Planner capabilities, dependencies and repeated work unknown."]
+    links, blocked = work["links"], work["blocked_work"]
+    closed = sum(link["relation"] == "consumes" and link["status"] == "closed" for link in links)
+    lines = ["    - Planner capabilities · {held} held, {required} required, {closed} closed. "
+             "ARTEX verification flags · {verified}. Independent replay is separate.".format(**work["capabilities"]),
+             "    - Planner intents · {planner}. Declared gains · {with_gains}. "
+             "Declared dependencies · {with_consumes}. ".format(**work["intents"]) + f"{len(links)} explicit capability links, "
+             f"{work['intents']['unresolved_references']} references without a matching capability in this task."]
+    if closed:
+        lines.append(f"    - Dependencies on capabilities marked closed · {closed}. Review these before retrying.")
+    if blocked is None:
+        lines.append("    - Repeated blocker reports and retries unknown.")
+    else:
+        overlap = blocked["overlapping_pairs"]
+        lines.append("    - {repeated_facts} repeated blocker reports, {unclassified} unclassified. "
+                     "{linked_retries} linked retries. Evidence text was unchanged for {same_evidence}, "
+                     "changed for {changed_evidence} and unavailable for {unknown_evidence}.".format(**blocked))
+        lines.append("    - Overlapping intent pairs with matching blockers · "
+                     + ("unknown" if overlap is None else str(overlap)) + ". Target state conflicts unknown.")
+    return lines
+
+
 def _artex_lines(task, prose):
     tid = task["task"] or "unassigned"
     lines = [f"  - ARTEX task {prose(tid)} · {prose(task['run'] or 'unknown run')} · "
+             f"{task['mode'].replace('account_assisted', 'account-assisted').replace('_', ' ')} · "
              f"supervisor status {prose(task['status'] or 'unknown')}"]
     ledger, gaps = task["ledger"], task["gaps"]
     if ledger is None:
@@ -143,6 +208,8 @@ def _artex_lines(task, prose):
     if profile:
         lines.append(f"    - Profile `{profile['profile']}` · worker prompt v{profile['worker_prompt_version']} · "
                      "visible skills " + ", ".join(profile["visible_skills"]) + ".")
+        if "planner_guidance" in profile:
+            lines.append(f"    - Planner guidance · {profile['planner_guidance']}.")
     if roles is not None:
         lines.append("    - Supplied roles " + (", ".join(roles) or "none") + ".")
     if task["blockers"] is None:
@@ -168,15 +235,23 @@ def _artex_lines(task, prose):
                      f"Peak overlap of {activity['peak_overlapping_workers']} workers.")
     else:
         lines.append("    - Worker activity unknown.")
+    lines.extend(_work_lines(task["work"]))
+    bound = task["bound_exchanges"]
+    lines.append("    - Distinct exchanges linked to findings · " + ("unknown" if bound is None else str(bound))
+                 + ". Total target requests unknown from ARTEX.")
     return lines
 
 
 def report_lines(review, prose):
     counts = review["outcome_counts"]
     lines = ["", "## Coverage and critical-service risk", ""]
+    for group in review.get("replay_conflicts", []):
+        lines.append("Conflicting independent outcomes under matching recorded conditions · " + ", ".join(group) + ".")
     scenarios = review.get("scenario_coverage")
     if scenarios and scenarios["declared"]:
         lines.append("{assessed} of {declared} declared scenarios assessed.".format(**scenarios))
+        lines.append("Demonstrated scenarios · {blind} in blind discovery and {guided} in guided checks."
+                     .format(**scenarios["demonstrated"]))
     if review.get("accepted_findings") is not None:
         lines.append(f"Independently reproduced effects · {review['accepted_findings']}. "
                      "Shared effects count once. Native gaps do not count as findings.")

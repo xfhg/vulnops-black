@@ -240,6 +240,8 @@ class FakeClient:
             return {"items": [], "cursor": 0}
         if method == "GET" and path == f"/api/exploration/nodes?task={tid}&kind=fact&state=confirmed&q=blocked&page=1&size=200":
             return {"items": [], "total": 0}
+        if method == "GET" and path.startswith(f"/api/exploration/nodes?task={tid}&"):
+            return {"items": [], "total": 0, "page": 1, "size": 200, "edges": []}
         raise AssertionError((method, path))
     def pin_declared_targets(self, task_id, data):
         self.asserted_scope = data["scope"]
@@ -432,7 +434,8 @@ class ScopeAndDeployment(unittest.TestCase):
                 contract.compile_scope({"application": "shop", "targets": [target]})
         self.assertEqual(contract.config(values={})["default_engine"], "antifox")
         for values in ({"default_engine": "direct"}, {"timeout_seconds": -1}, {"min_free_disk_gib": -1},
-                       {"api_key": "fixture"}, {"artex_api_security": "yes"}, {"artex_api_security": 1}):
+                       {"api_key": "fixture"}, {"artex_api_security": "yes"}, {"artex_api_security": 1},
+                       {"artex_planner_guidance": True}, {"artex_planner_guidance": "free text"}):
             with self.assertRaises(ValueError):
                 contract.config(values=values)
         with tempfile.TemporaryDirectory() as temp:
@@ -1419,6 +1422,13 @@ class ReplayPublication(unittest.TestCase):
             records = bundle.load_records(data, host.state)
             with self.assertRaisesRegex(ValueError, "independent replay"):
                 bundle.discovery_reviews(data, [{**row, "replays": []}], records)
+            extra = "RP-0123456789abcdef"
+            mixed = dict(row, replays=[rp["id"], extra])
+            records["replays"][extra] = dict(rp, id=extra, result=dict(rp["result"], outcome="contradicted"))
+            with self.assertRaisesRegex(ValueError, "cannot mix"):
+                bundle.discovery_reviews(data, [mixed], records)
+            bundle.discovery_reviews(data, [dict(mixed, outcome="unresolved")], records)
+            del records["replays"][extra]
             split = [{**row, "id": f"LF-{i:03d}", "observations": [oid]} for i, oid in enumerate(row["observations"], 1)]
             with self.assertRaisesRegex(ValueError, "independent discovery identity"):
                 bundle.discovery_reviews(data, split, records)
