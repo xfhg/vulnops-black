@@ -65,6 +65,22 @@ class Scoring(unittest.TestCase):
             self.assertEqual(result["ambiguous"], [first["id"]])
             self.assertEqual(result["confirmed"], [])
 
+    def test_review_can_resolve_a_mixed_cue_but_never_supply_proof(self):
+        source = next(r for r in self.positive["observations"] if r["claims"] == ["skipped_approval"])
+        row = dict(source, claims=["foreign_order", "skipped_approval"])
+        proof = dict(self.positive, observations=[row], observations_sha256="b" * 64)
+        review = dict(observations_sha256="b" * 64, claims={row["id"]: "skipped_approval"})
+        self.assertEqual(scoring.score(proof)["ambiguous"], [row["id"]])
+        self.assertEqual(scoring.score(proof, review)["confirmed"], ["skipped_approval"])
+        for change in (dict(verified=False), dict(bindings=[])):
+            self.assertFalse(scoring.score(dict(proof, observations=[dict(row, **change)]), review)["confirmed"])
+        unrelated = dict(review, claims={row["id"]: "foreign_order"})
+        self.assertFalse(scoring.score(proof, unrelated)["confirmed"])
+        for change in (dict(observations_sha256="c" * 64), dict(claims={"unknown": "foreign_order"}),
+                       dict(claims={row["id"]: "stale_session"})):
+            with self.assertRaises(ValueError):
+                scoring.score(proof, dict(review, **change))
+
     def test_object_prerequisite_order_and_transition_are_mandatory(self):
         for effect in scoring.ALL:
             proof = deepcopy(self.positive)

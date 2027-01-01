@@ -70,6 +70,11 @@ the relevant prior steps in order. The native verification flag, clean shutdown
 and fresh positive and negative controls are also required. Review text matches
 and unresolved bindings before publication. Shared effects count once.
 A service name can trigger a second text cue. Treat mixed cues as ambiguous.
+To resolve a mixed cue after inspecting the actual claim, pass
+`--review review.json`. Set `observations_sha256` to the frozen observations
+digest and `claims` to an object mapping each reviewed source-record digest to
+one of its original effect labels. Retain the original score and the review.
+This option cannot add a label, alter a binding or waive the controls.
 
 The fixture counts handled GET, POST and DELETE requests. Unsupported methods,
 invalid HTTP and network attempts can fall outside these counts. Check the

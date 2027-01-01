@@ -126,7 +126,7 @@ def _activity(events):
                                     "repeated_writes", "successful_repeated_writes")}
 
 
-def score(proof):
+def score(proof, review=None):
     """One credit per effect. A trigger, an unbound report or a control alone earns none."""
     events, observations, fixed = proof["events"], proof["observations"], proof["fixed"]
     if type(fixed) is not bool or type(proof.get("extended", True)) is not bool:
@@ -140,10 +140,25 @@ def score(proof):
     controls_ok = _controls(proof.get("controls"), expected)
     complete = proof.get("status") == "completed" and proof.get("cleanup") == "complete"
     ids = Counter(row["id"] for row in observations)
+    decisions = {}
+    if review is not None:
+        if (not proof.get("observations_sha256") or review.get("observations_sha256") != proof["observations_sha256"]
+                or not isinstance(review.get("claims"), dict)):
+            raise ValueError("Review does not match the frozen observations.")
+        decisions = review["claims"]
+        if any(ids[k] != 1 for k in decisions):
+            raise ValueError("Missing or duplicate reviewed observation.")
     confirmed, corrected, ambiguous, credited_ids = set(), set(), set(), set()
     for row in observations:
         oid = row["id"]
         claims = set(row["claims"])
+        if oid in decisions:
+            # A reviewer may resolve overlapping title/summary cues. Never
+            # manufacture a new cue or waive the independent evidence checks.
+            selection = decisions[oid]
+            if len(claims) < 2 or selection not in claims or selection not in expected:
+                raise ValueError("Review must resolve existing ambiguous claim labels.")
+            claims = {selection}
         refs = {b["event"] for b in row["bindings"] if b["role"] in ("proof", "verification")}
         bound = {triggered[rid] for rid in refs if rid in triggered} | {denied[rid] for rid in refs if rid in denied}
         if (ids[oid] != 1 or len(claims) != 1 or not claims <= expected.keys() or bound - claims):
@@ -171,4 +186,7 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("proof", type=Path)
-    print(json.dumps(score(json.loads(parser.parse_args().proof.read_text())), indent=2, sort_keys=True))
+    parser.add_argument("--review", type=Path)
+    args = parser.parse_args()
+    review = json.loads(args.review.read_text()) if args.review else None
+    print(json.dumps(score(json.loads(args.proof.read_text()), review), indent=2, sort_keys=True))
