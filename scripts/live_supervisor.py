@@ -426,7 +426,7 @@ def execute(data, host, *, cancelled=lambda: False, monotonic=time.monotonic, wa
         raise ValueError("no eligible cases for live verification")
     if live_cleanup.pending(host.state):
         raise RuntimeError("restore containment before starting an engine")
-    with host.model_access() as g:
+    with host.model_access(artex=data["engine"] == "artex") as g:
         host.check_gateway()
         return run_engines(data, host, g, cancelled, monotonic, wall_time, sleep)
 

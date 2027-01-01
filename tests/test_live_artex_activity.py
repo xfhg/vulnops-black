@@ -37,12 +37,24 @@ class Graph(Orders):
         self.activity = []
 
     def request(self, method, path):
+        prefix = "/api/exploration/activity?task=1&since="
+        if method == "GET" and path.startswith(prefix) and path.endswith("&limit=500"):
+            since = int(path[len(prefix):].split("&")[0])
+            rows = [e for e in self.activity if e["seq"] > since][:500]
+            return {"items": rows, "cursor": rows[-1]["seq"] if rows else since}
         prefix = "/api/exploration/nodes?task=1&kind=fact,intent&page="
         if method == "GET" and path.startswith(prefix) and path.endswith("&size=200"):
             page = int(path[len(prefix):].split("&")[0])
             return dict({"items": self.nodes[(page - 1) * 200:page * 200], "page": page, "size": 200,
                          "total": len(self.nodes), "edges": self.edges, "refs": {"9": PRIVATE}}, **self.override)
         return super().request(method, path)
+
+    def event(self, **fields):
+        event = dict(seq=len(self.activity) + 1, worker="work#1", intent_id="3", ts="2026-12-28T19:11:10Z",
+                     kind="tool_result", tool="get_finding_traffic", is_error=True, summary=PRIVATE,
+                     detail=PRIVATE, tool_use_id=PRIVATE, metadata={"binding_id": PRIVATE})
+        event.update(fields)
+        self.activity.append(event)
 
     def block(self, task, fact, worker=1, proof=PRIVATE, action="order", start=1, end=3):
         origin = f"work#{worker}"
@@ -62,6 +74,84 @@ class Graph(Orders):
 
 
 class Activity(unittest.TestCase):
+    def test_worker_lookup_streak_across_pages_uses_only_tool_results_and_no_text(self):
+        graph = Graph()
+        for _ in range(169):
+            graph.event(kind="tool_use", is_error=False)
+            graph.event()
+            graph.event(worker="planner")  # Interleaved tasks within this exploration.
+        activity = graph.collect()["artex_activity"]
+        counts = dict(attempts=169, errors=169, longest_error_run=169, missing_fields=False, sequence_gap=False)
+        self.assertEqual(activity["traffic_lookups"], counts)
+        self.assertEqual(activity["windows"][0]["traffic_lookups"], counts)
+        self.assertNotIn(PRIVATE, json.dumps(activity))
+        receipt = new_receipt(dict(run=RUNS["1"], scope={"sha256": digest("orders")}), "artex", locks(), "fixture")
+        receipt.update(task_id="1", artex_activity=activity)
+        checked_publication(receipt, "live-engine.schema.json", "receipt")
+        bundle = dict(receipts=[receipt], observations=[], reviews=[])
+
+        def report():
+            return "\n".join(report_lines(reporting(dict(mode="discover"), bundle, []), str))
+
+        self.assertIn("attempts 169 · errors 169", report())
+        self.assertIn("169 (`work#1`, intent 3)", report())
+        self.assertNotIn(PRIVATE, report())
+        activity["traffic_lookups"]["detail"] = PRIVATE
+        with self.assertRaises(ValueError):
+            checked_publication(receipt, "live-engine.schema.json", "receipt")
+        activity.pop("traffic_lookups")
+        activity["windows"][0].pop("traffic_lookups")
+        checked_publication(receipt, "live-engine.schema.json", "receipt")
+        self.assertIn("`get_finding_traffic` results unknown", report())
+
+    def test_traffic_lookup_streaks_are_per_worker_and_intent(self):
+        graph = Graph()
+        graph.event()
+        graph.event(worker="work#2")
+        graph.event(intent_id="4")
+        graph.event(worker="work#2", tool=PRIVATE)
+        graph.event()
+        graph.event(is_error=False)
+        graph.event()
+        graph.event(tool="bind_finding_traffic")
+        graph.event()
+        graph.event(worker="work#2")
+        graph.event(intent_id="4")
+        graph.event(intent_id="4")
+        activity = graph.collect()["artex_activity"]
+        self.assertEqual(activity["traffic_lookups"], dict(attempts=10, errors=9, longest_error_run=3,
+                                                           missing_fields=False, sequence_gap=False))
+        self.assertEqual([(w["worker"], w["intent_id"], w["traffic_lookups"]["longest_error_run"])
+                          for w in activity["windows"]], [("work#1", "3", 2), ("work#2", "3", 1), ("work#1", "4", 3)])
+        self.assertNotIn(PRIVATE, json.dumps(activity))
+
+    def test_unknown_traffic_results_and_gaps_are_not_successes_or_unbroken_streaks(self):
+        for field in ("kind", "tool", "is_error"):
+            graph = Graph()
+            graph.event()
+            del graph.activity[-1][field]
+            counts = graph.collect()["artex_activity"]["traffic_lookups"]
+            self.assertEqual(counts, dict(attempts=1 if field == "is_error" else None, errors=None,
+                                          longest_error_run=None, missing_fields=True, sequence_gap=False))
+        graph = Graph()
+        graph.event(is_error=False, seq=200)
+        self.assertEqual(graph.collect()["artex_activity"]["traffic_lookups"],
+                         dict(attempts=1, errors=0, longest_error_run=0, missing_fields=False, sequence_gap=False))
+        graph.event(seq=201)
+        graph.event(seq=202, is_error=1)
+        graph.event(seq=203)
+        graph.event(seq=205, kind="text", worker="planner")
+        graph.event(seq=206)
+        activity = graph.collect()["artex_activity"]
+        self.assertEqual(activity["traffic_lookups"], dict(attempts=5, errors=3, longest_error_run=1,
+                                                           missing_fields=True, sequence_gap=True))
+        receipt = dict(engine="artex", task_id="1", observation_count=0, artex_activity=activity)
+        review = reporting(dict(mode="discover"), dict(receipts=[receipt], observations=[], reviews=[]), [])
+        self.assertIn("lower bounds due to missing activity fields and gaps in activity IDs",
+                      "\n".join(report_lines(review, str)))
+        graph.event(seq=206)
+        self.assertNotIn("artex_activity", graph.collect())
+
     def test_only_prior_task_local_planner_facts_establish_capability_links(self):
         graph = Graph()
         graph.nodes = [capability(1, "held", True), capability(2, "required"), capability(3, "closed"),

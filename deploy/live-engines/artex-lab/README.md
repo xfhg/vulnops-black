@@ -49,8 +49,9 @@ the two tenant roles access to both services. The other roles use Orders only.
    fixture accepts traffic only from that bridge or the host itself. The
    supervisor allows the two ephemeral TCP ports on that host.
 4. Run `python3 -B trial.py --arm baseline --seed 31871` and repeat with
-   `--fixed`. Compare each isolated arm, `capabilities` and `coordination`,
-   against both targets with the same seed. Reserve `combined` for a separate
+   `--fixed`. Run `reporting` with the candidate code and baseline planner.
+   Compare `capabilities` and `coordination` separately against that control
+   on both targets with the same seed. Reserve `combined` for a separate
    interaction test. Do not tune against the held-out seeds. Repeat a promising
    change against its baseline on three fresh seeds before promotion.
 5. The driver freezes native evidence before the independent HTTP client runs

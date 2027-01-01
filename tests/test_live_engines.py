@@ -486,7 +486,7 @@ class AuditGateway(unittest.TestCase):
                     self.assertEqual(host_module.gateway(host.values), temporary)
                     self.assertEqual(g, temporary)
                     raise RuntimeError("cancel")
-            login.assert_called_once_with(ROOT, "192.0.2.1")
+            login.assert_called_once_with(ROOT, "192.0.2.1", artex=False)
             login.return_value.__exit__.assert_called_once()
             self.assertIs(host.values, values)
             self.assertFalse(any(host.values.values()))
@@ -589,6 +589,18 @@ class AuditGateway(unittest.TestCase):
             self.assertEqual(json.loads(server.replies.stdin.getvalue().splitlines()[-1])["body"]["reasoning_effort"], "persistent")
             server.replies.response(200, "data: [DONE]\n\n")
             self.assertEqual(request(stream=True), (200, b"data: [DONE]\n\n"))
+            # Only the standalone ARTEX gateway corrects the empty list selector.
+            tool = {"type": "function", "function": {"name": "get_finding_traffic", "parameters": {
+                "required": ["finding_id"], "properties": {"binding_id": {"type": "string"}}}}}
+            result = {"choices": [{"message": {"tool_calls": [{"type": "function", "function": {
+                "name": "get_finding_traffic", "arguments": '{"finding_id":"1","binding_id":""}'}}]}}]}
+            server.replies.response(200, result)
+            self.assertEqual(json.loads(request(tools=[tool])[1]), result)
+            server.artex = True
+            server.replies.response(200, result)
+            content = json.loads(request(tools=[tool])[1])
+            arguments = content["choices"][0]["message"]["tool_calls"][0]["function"]["arguments"]
+            self.assertEqual(json.loads(arguments), {"finding_id": "1"})
             server.replies.response(401, {"error": "sensitive provider text"})
             status, body = request()
             self.assertEqual(status, 502)

@@ -87,7 +87,7 @@ def check_names(command):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--arm", choices=("baseline", "capabilities", "coordination", "combined"), required=True)
+    parser.add_argument("--arm", choices=("baseline", "reporting", "capabilities", "coordination", "combined"), required=True)
     parser.add_argument("--seed", type=int, required=True)
     parser.add_argument("--fixed", action="store_true")
     args = parser.parse_args()
@@ -108,8 +108,10 @@ def main():
     model = load_routing(base)["controllers"]["audit"]
     require(model == "openai-codex/gpt-6.3-astra:high" and cfg["default_engine"] == "artex"
             and not cfg["timeout_seconds"] and not cfg["artex_api_security"], "Unexpected lab profile.")
-    if args.arm != "baseline":
+    if args.arm not in ("baseline", "reporting"):
         cfg = lc.config(values=dict(cfg, artex_planner_guidance=args.arm))
+    require(cfg.get("artex_planner_guidance", "baseline") ==
+            ("baseline" if args.arm == "reporting" else args.arm), "Unexpected planner guidance.")
     addr = str(ipaddress.IPv4Address(os.environ["ARTEX_TRAINING_IPV4"]))
     bridge = os.environ["ARTEX_TRAINING_BRIDGE_CIDR"]
     run = time.strftime("%Y%m%dT%H%M%SZ-", time.gmtime()) + secrets.token_hex(6)

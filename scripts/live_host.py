@@ -291,7 +291,7 @@ class Host:
         return values
 
     @contextmanager
-    def model_access(self):
+    def model_access(self, *, artex=False):
         # A partial explicit override must never silently use the operator's quota.
         if any(self.values.get(key, "").strip() for key in GATEWAY_KEYS):
             settings = gateway(self.values)
@@ -304,7 +304,7 @@ class Host:
         if not address:
             raise RuntimeError("live bridge has no IPv4 gateway")
         previous = self.values
-        with audit_gateway(ROOT, address) as local:
+        with audit_gateway(ROOT, address, artex=artex) as local:
             self.values = {**previous, **local}
             try:
                 yield local

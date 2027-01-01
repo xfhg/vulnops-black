@@ -142,10 +142,42 @@ def _blockers(client, tid):
     return {"task_id": tid, "facts": facts}
 
 
+def _traffic_result(counts, item):
+    """Count only worker tool results. Never inspect tool arguments or error text."""
+    kind, tool = item.get("kind"), item.get("tool")
+    if not isinstance(kind, str) or not kind.strip():
+        counts["missing_fields"] = 1
+    elif kind != "tool_result":
+        return  # Model output and tool_use do not interrupt a sequence of results.
+    elif not isinstance(tool, str) or not tool.strip():
+        counts["missing_fields"] = 1
+    elif tool == "get_finding_traffic":
+        counts["attempts"] += 1
+        if item.get("is_error") is True:
+            counts["errors"] += 1
+            counts["run"] += 1
+            counts["longest_error_run"] = max(counts["longest_error_run"], counts["run"])
+            return
+        if item.get("is_error") is not False:
+            counts["missing_fields"] = 1
+    counts["run"] = 0  # Other results, successes and unknown events break the run.
+
+
+def _traffic_summary(groups, sequence_gap):
+    # In partial histories positive observations are lower bounds. Never turn
+    # an unobservable quantity into a clean zero.
+    missing = any(c["missing_fields"] for c in groups)
+    zero = None if missing or sequence_gap else 0
+    return {"attempts": sum(c["attempts"] for c in groups) or zero,
+            "errors": sum(c["errors"] for c in groups) or zero,
+            "longest_error_run": max((c["longest_error_run"] for c in groups), default=0) or zero,
+            "missing_fields": missing, "sequence_gap": sequence_gap}
+
+
 def _activity(client, tid):
     # Without an intent filter ActivityList returns this task only. Retain
     # worker event windows, never summaries, tool inputs or model messages.
-    cursor, windows = 0, {}
+    cursor, windows, lookups, gaps = 0, {}, defaultdict(Counter), 0
     for _ in range(20):
         page = client.request("GET", f"/api/exploration/activity?task={tid}&since={cursor}&limit={PAGE_SIZE}")
         _owned(page, tid)
@@ -156,10 +188,19 @@ def _activity(client, tid):
             _owned(item, tid)
             if type(item["seq"]) is not int or item["seq"] <= cursor:
                 raise ValueError("invalid ARTEX activity sequence")
+            # seq is a shared BIGSERIAL, not a per-task row number. A gap
+            # need not mean a lost page, but cannot prove consecutive errors.
+            if cursor and item["seq"] != cursor + 1:
+                gaps += 1
             cursor = item["seq"]
             if not re.fullmatch(r"work#[1-9][0-9]*", item["worker"]):
                 continue
             key = item["worker"], identifier(item["intent_id"])
+            counts = lookups[key]
+            if counts["gaps"] != gaps:
+                counts["run"] = 0
+                counts["gaps"] = gaps
+            _traffic_result(counts, item)
             when = datetime.fromisoformat(item["ts"])
             if when.tzinfo is None:
                 raise ValueError("missing ARTEX time zone")
@@ -185,7 +226,10 @@ def _activity(client, tid):
         if active[worker] == 0:
             del active[worker]
         peak = max(peak, len(active))
-    return {"task_id": tid, "windows": list(windows.values()), "peak_overlapping_workers": peak}
+    for key, window in windows.items():
+        window["traffic_lookups"] = _traffic_summary([lookups[key]], bool(gaps))
+    return {"task_id": tid, "windows": list(windows.values()), "peak_overlapping_workers": peak,
+            "traffic_lookups": _traffic_summary(lookups.values(), bool(gaps))}
 
 
 def _nodes(client, tid):

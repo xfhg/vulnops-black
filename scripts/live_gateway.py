@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 from concurrent.futures import Future
+from collections import defaultdict
 from contextlib import contextmanager
 import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import select
 import signal
@@ -17,6 +19,90 @@ import threading
 
 CHAT = "/v1/chat/completions"
 MAX_BODY = 8 * 1024 * 1024
+TRAFFIC_TOOL = "get_finding_traffic"
+
+
+def _unique(pairs):
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError("ambiguous tool arguments")
+    return obj
+
+
+def _list_arguments(text):
+    """ARTEX 0.7.1 checks len(json.RawMessage), so even "" selects binding detail."""
+    try:
+        args = json.loads(text, object_pairs_hook=_unique)
+    except (ValueError, RecursionError):
+        return None
+    if (not isinstance(args, dict) or args.get("binding_id") != ""
+            or not re.fullmatch(r"[1-9][0-9]{0,18}", str(args.get("finding_id", "")))
+            or int(args["finding_id"]) > 2**63 - 1
+            or args.keys() - {"binding_id", "finding_id", "side", "offset", "length"}
+            or args.get("side", "") not in ("", "request", "response")
+            or any(type(args.get(k, 0)) is not int or args.get(k, 0) < 0 for k in ("offset", "length"))):
+        return None
+    del args["binding_id"]
+    return json.dumps(args, separators=(",", ":"))
+
+
+def artex_traffic_lists(tools, reply):
+    """Normalize only the empty optional ID on the pinned read-only tool.
+
+    OMP has already buffered the stream. Never parse prompts, history or tool
+    output. A malformed response must pass through without a partial rewrite.
+    """
+    try:
+        functions = [t["function"] for t in tools if t.get("type") == "function"
+                     and t["function"]["name"] == TRAFFIC_TOOL]
+        if len(functions) != 1:
+            return reply
+        schema = functions[0]["parameters"]
+        if schema["required"] != ["finding_id"] or schema["properties"]["binding_id"]["type"] != "string":
+            return reply
+        if not isinstance(reply, str):
+            replacements = []
+            for choice in reply["choices"]:
+                for call in choice["message"].get("tool_calls") or []:
+                    fn = call["function"]
+                    if call["type"] == "function" and fn["name"] == TRAFFIC_TOOL:
+                        replacement = _list_arguments(fn["arguments"])
+                        if replacement:
+                            replacements.append((fn, replacement))
+            for fn, replacement in replacements:
+                fn["arguments"] = replacement
+            return reply
+        if not reply.rstrip().endswith("data: [DONE]"):
+            return reply
+        lines, frames, calls = reply.splitlines(keepends=True), {}, defaultdict(list)
+        for i, line in enumerate(lines):
+            if not line.startswith("data:") or line[5:].strip() == "[DONE]":
+                continue
+            frame = frames[i] = json.loads(line[5:], object_pairs_hook=_unique)
+            if frame.get("error"):
+                return reply
+            for choice in frame["choices"]:
+                for call in choice["delta"].get("tool_calls") or []:
+                    if (type(choice["index"]) is not int or type(call["index"]) is not int
+                            or call.get("type", "function") != "function"):
+                        return reply
+                    calls[choice["index"], call["index"]].append((i, call.get("function", {})))
+        changed = set()
+        for parts in calls.values():
+            if [f["name"] for _, f in parts if f.get("name")] != [TRAFFIC_TOOL]:
+                continue
+            fragments = [(i, f) for i, f in parts if f.get("arguments") != "" and "arguments" in f]
+            replacement = _list_arguments("".join(f["arguments"] for _, f in fragments))
+            if replacement:
+                for i, fn in fragments:
+                    fn["arguments"], replacement = replacement, ""
+                    changed.add(i)
+        for i in changed:
+            newline = lines[i][len(lines[i].rstrip("\r\n")):]
+            lines[i] = "data: " + json.dumps(frames[i], separators=(",", ":")) + newline
+        return "".join(lines)
+    except (AttributeError, KeyError, TypeError, ValueError, RecursionError):
+        return reply
 
 
 class Replies:
@@ -97,6 +183,8 @@ class Chat(BaseHTTPRequestHandler):
             if result["status"] != 200:
                 return self.send_error(502, "Audit model request failed")
             reply = result["body"]
+            if getattr(self.server, "artex", False):
+                reply = artex_traffic_lists(body.get("tools", []), reply)
             stream = isinstance(reply, str)
             data = (reply if stream else json.dumps(reply)).encode()
         except (OSError, ValueError, KeyError, TypeError):
@@ -129,9 +217,10 @@ def check_catalog(process, model, effort):
 
 
 def serve():
-    address, model, effort, key = json.loads(sys.stdin.readline())
+    address, model, effort, key, artex = json.loads(sys.stdin.readline())
     with ThreadingHTTPServer((address, 0), Chat) as server:
         server.model, server.effort = model, effort
+        server.artex = artex
         server.bearer = ("Bearer " + key).encode()
         # Use the same contained OMP home and provider settings as an audit.
         launch = 'source scripts/harness-lib.sh; harness_setup_containment "$PWD"; exec bins/omp auth-gateway stdio'
@@ -156,7 +245,7 @@ def serve():
 
 
 @contextmanager
-def audit_gateway(root, address):
+def audit_gateway(root, address, *, artex=False):
     from model_routing import load_routing, split_selector
 
     provider, name, effort = split_selector(load_routing(root)["controllers"]["audit"])
@@ -175,7 +264,7 @@ def audit_gateway(root, address):
                                start_new_session=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                stderr=subprocess.DEVNULL, text=True)
     try:
-        print(json.dumps([address, model, effort, key]), file=process.stdin, flush=True)
+        print(json.dumps([address, model, effort, key, artex]), file=process.stdin, flush=True)
         if not select.select([process.stdout], [], [], 30)[0]:
             raise RuntimeError("OMP gateway startup timed out")
         port = process.stdout.readline().strip()

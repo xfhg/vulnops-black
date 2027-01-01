@@ -219,6 +219,15 @@ Different evidence text alone cannot establish progress. Missing or partial
 node histories leave these totals unknown. Exchange IDs linked to findings
 count only that subset of traffic.
 
+The worker activity summary counts `get_finding_traffic` results, errors and
+the longest consecutive error sequence per intent. Counts from incomplete
+histories are lower bounds. ARTEX 0.7.1 selects a binding detail when an
+empty string is present. To list the available evidence, it needs the
+optional ID omitted. For standalone ARTEX runs the local OMP gateway omits
+only an empty string on this advertised read tool with a valid finding ID.
+Explicit binding IDs, historical messages, write tools and external gateways
+are unchanged. The native access check still applies.
+
 If independent observations disagree for the same recorded conditions, keep
 the result unresolved. Review the receipt IDs in `metrics.json` under
 `replay_conflicts`. Omitting a contrary attempt does not resolve the conflict.
