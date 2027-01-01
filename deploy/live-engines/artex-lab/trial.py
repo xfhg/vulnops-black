@@ -85,6 +85,17 @@ def check_names(command):
                     for name in names), "Reserved ARTEX container name in use.")
 
 
+def remove_project(host, command, project):
+    # All services are profiled. A bare Compose down can succeed while
+    # leaving the exited containers and their private network in place.
+    if host.compose_path.exists():
+        host.compose("--profile", "artex", "down", "--timeout", "20")
+    label = "label=com.docker.compose.project=" + project
+    require(not command(["docker", "ps", "-aq", "--filter", label]).stdout.strip()
+            and not command(["docker", "network", "ls", "-q", "--filter", label]).stdout.strip(),
+            "Trial project still present.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--arm", choices=("baseline", "reporting", "capabilities", "coordination", "combined"), required=True)
@@ -183,8 +194,7 @@ def main():
                 host.firewall()
             finally:
                 app.stop()
-                if host.compose_path.exists():
-                    host.compose("down", "--timeout", "20")
+                remove_project(host, h.command, h.PROJECT)
         require(not h.command(["docker", "ps", "-q"]).stdout.strip()
                 and not any((state / f).exists() for f in ("artex-profile.json", "cleanup-pending.json"))
                 and not list((state / "artex-accounts").glob("*.json")) and proof["cleanup"] == "complete",

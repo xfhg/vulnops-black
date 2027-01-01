@@ -143,7 +143,7 @@ def _blockers(client, tid):
 
 
 def _traffic_result(counts, item):
-    """Count only worker tool results. Never inspect tool arguments or error text."""
+    """Count tool results. Never inspect tool arguments or error text."""
     kind, tool = item.get("kind"), item.get("tool")
     if not isinstance(kind, str) or not kind.strip():
         counts["missing_fields"] = 1
@@ -178,6 +178,7 @@ def _activity(client, tid):
     # Without an intent filter ActivityList returns this task only. Retain
     # worker event windows, never summaries, tool inputs or model messages.
     cursor, windows, lookups, gaps = 0, {}, defaultdict(Counter), 0
+    other = defaultdict(Counter)
     for _ in range(20):
         page = client.request("GET", f"/api/exploration/activity?task={tid}&since={cursor}&limit={PAGE_SIZE}")
         _owned(page, tid)
@@ -193,14 +194,17 @@ def _activity(client, tid):
             if cursor and item["seq"] != cursor + 1:
                 gaps += 1
             cursor = item["seq"]
-            if not re.fullmatch(r"work#[1-9][0-9]*", item["worker"]):
-                continue
-            key = item["worker"], identifier(item["intent_id"])
-            counts = lookups[key]
+            worker = re.fullmatch(r"work#[1-9][0-9]*", item["worker"])
+            # The planner and reporting agents can perform the same lookup.
+            # Keep their arbitrary labels in memory only, outside worker windows.
+            key = item["worker"], identifier(item["intent_id"]) if worker else str(item.get("intent_id", ""))
+            counts = (lookups if worker else other)[key]
             if counts["gaps"] != gaps:
                 counts["run"] = 0
                 counts["gaps"] = gaps
             _traffic_result(counts, item)
+            if not worker:
+                continue
             when = datetime.fromisoformat(item["ts"])
             if when.tzinfo is None:
                 raise ValueError("missing ARTEX time zone")
@@ -229,6 +233,7 @@ def _activity(client, tid):
     for key, window in windows.items():
         window["traffic_lookups"] = _traffic_summary([lookups[key]], bool(gaps))
     return {"task_id": tid, "windows": list(windows.values()), "peak_overlapping_workers": peak,
+            "other_traffic_lookups": _traffic_summary(other.values(), bool(gaps)),
             "traffic_lookups": _traffic_summary(lookups.values(), bool(gaps))}
 
 

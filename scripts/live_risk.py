@@ -189,9 +189,10 @@ def _work_lines(work):
     return lines
 
 
-def _traffic_lookup_line(activity):
-    label = "    - Worker `get_finding_traffic` results"
-    counts = activity.get("traffic_lookups")
+def _traffic_lookup_line(activity, *, other=False):
+    actor = "Other native agents" if other else "Worker"
+    label = f"    - {actor} `get_finding_traffic` results"
+    counts = activity.get("other_traffic_lookups" if other else "traffic_lookups")
     if not counts:
         return label + " unknown."
     caveats = []
@@ -201,9 +202,10 @@ def _traffic_lookup_line(activity):
         caveats.append("gaps in activity IDs")
     def value(key):
         return "unknown" if counts[key] is None else str(counts[key])
-    line = (f"{label} · attempts {value('attempts')} · errors {value('errors')} · "
-            f"longest consecutive errors for one worker and intent {value('longest_error_run')}")
-    if counts["longest_error_run"]:
+    line = f"{label} · attempts {value('attempts')} · errors {value('errors')}"
+    if not other:
+        line += f" · longest consecutive errors for one worker and intent {value('longest_error_run')}"
+    if not other and counts["longest_error_run"]:
         for window in activity["windows"]:
             if window.get("traffic_lookups", {}).get("longest_error_run") == counts["longest_error_run"]:
                 line += f" (`{window['worker']}`, intent {window['intent_id']})"
@@ -258,6 +260,7 @@ def _artex_lines(task, prose):
         lines.append(f"    - {len(activity['windows'])} worker activity windows. "
                      f"Peak overlap of {activity['peak_overlapping_workers']} workers.")
         lines.append(_traffic_lookup_line(activity))
+        lines.append(_traffic_lookup_line(activity, other=True))
     else:
         lines.append("    - Worker activity unknown.")
     lines.extend(_work_lines(task["work"]))

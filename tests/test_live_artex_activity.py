@@ -83,6 +83,7 @@ class Activity(unittest.TestCase):
         activity = graph.collect()["artex_activity"]
         counts = dict(attempts=169, errors=169, longest_error_run=169, missing_fields=False, sequence_gap=False)
         self.assertEqual(activity["traffic_lookups"], counts)
+        self.assertEqual(activity["other_traffic_lookups"], counts)
         self.assertEqual(activity["windows"][0]["traffic_lookups"], counts)
         self.assertNotIn(PRIVATE, json.dumps(activity))
         receipt = new_receipt(dict(run=RUNS["1"], scope={"sha256": digest("orders")}), "artex", locks(), "fixture")
@@ -95,6 +96,7 @@ class Activity(unittest.TestCase):
 
         self.assertIn("attempts 169 · errors 169", report())
         self.assertIn("169 (`work#1`, intent 3)", report())
+        self.assertIn("Other native agents `get_finding_traffic` results · attempts 169 · errors 169", report())
         self.assertNotIn(PRIVATE, report())
         activity["traffic_lookups"]["detail"] = PRIVATE
         with self.assertRaises(ValueError):
@@ -103,6 +105,18 @@ class Activity(unittest.TestCase):
         activity["windows"][0].pop("traffic_lookups")
         checked_publication(receipt, "live-engine.schema.json", "receipt")
         self.assertIn("`get_finding_traffic` results unknown", report())
+
+    def test_nonworker_lookups_do_not_create_worker_overlap_or_expose_labels(self):
+        graph = Graph()
+        graph.event(worker=PRIVATE, is_error=False)
+        del graph.activity[-1]["intent_id"]
+        activity = graph.collect()["artex_activity"]
+        self.assertEqual(activity["traffic_lookups"]["attempts"], 0)
+        self.assertEqual(activity["other_traffic_lookups"]["attempts"], 1)
+        self.assertEqual(activity["other_traffic_lookups"]["errors"], 0)
+        self.assertEqual(activity["windows"], [])
+        self.assertEqual(activity["peak_overlapping_workers"], 0)
+        self.assertNotIn(PRIVATE, json.dumps(activity))
 
     def test_traffic_lookup_streaks_are_per_worker_and_intent(self):
         graph = Graph()

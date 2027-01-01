@@ -237,6 +237,7 @@
             "task_id": {"$ref": "#/$defs/nativeID"},
             "peak_overlapping_workers": {"type": "integer", "minimum": 0},
             "traffic_lookups": {"$ref": "#/$defs/artexTrafficLookups"},
+            "other_traffic_lookups": {"$ref": "#/$defs/artexTrafficLookups"},
             "windows": {"type": "array", "items": {
               "type": "object", "additionalProperties": false,
               "required": ["worker", "intent_id", "first_event", "last_event", "events"],

@@ -11,6 +11,17 @@ with patch.dict(sys.modules, {"fixture": fixture, "controls": controls}):
 
 
 class Trial(unittest.TestCase):
+    def test_teardown_checks_stopped_containers_and_networks(self):
+        host, command = Mock(), Mock()
+        command.return_value.stdout = ""
+        trial.remove_project(host, command, "trial")
+        host.compose.assert_called_once_with("--profile", "artex", "down", "--timeout", "20")
+        for operation in command.call_args_list:
+            self.assertEqual(operation.args[0][-1], "label=com.docker.compose.project=trial")
+        command.side_effect = [Mock(stdout=""), Mock(stdout="network remains")]
+        with self.assertRaisesRegex(RuntimeError, "still present"):
+            trial.remove_project(host, command, "trial")
+
     def test_baseline_refuses_reserved_names_even_if_stopped(self):
         command = Mock()
         command.return_value.stdout = "other-project\n/artex-worker-7\n"

@@ -31,7 +31,8 @@ Operators supply disposable tenant access. A simulated badge represents a role
 change after registration. No compromised credentials or actual privileged
 accounts are involved. The other **53 rows are excluded**. The seven named
 checks in the [scorer](score.py) overlap across these five rows.
-The map gives no Phase 2 native credit. It stays outside worker inputs.
+The map stays outside worker inputs. The [Open Lab results](RESULTS.md)
+record Phase 2 evidence by effect. They do not validate entire behavior rows.
 
 ## Why Navigator counts differ
 

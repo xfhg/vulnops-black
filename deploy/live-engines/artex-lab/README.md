@@ -1,5 +1,8 @@
 # ARTEX discovery comparison
 
+The [eight Open Lab runs](RESULTS.md) support keeping the baseline planner.
+The results include independent controls, outstanding work and trial limits.
+
 Use only on an approved, disposable Open Lab host. Read the
 [behavior map](BEHAVIORS.md) and [runner investigation](runner/README.md)
 before interpreting the results. The external reports are background evidence.

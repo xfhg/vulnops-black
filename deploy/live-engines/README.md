@@ -209,7 +209,8 @@ goal. `capabilities` asks the planner to check client assets and connect later
 work to capabilities with supporting evidence. `coordination` asks it to
 separate concurrent checks and cite new evidence before reopening a blocker.
 `combined` applies both. None changes the worker profile or access policy.
-See the [Open Lab comparison protocol](artex-lab/README.md).
+See the [Open Lab comparison protocol](artex-lab/README.md) and
+[eight native runs](artex-lab/RESULTS.md). Keep the baseline planner.
 
 Use `artex_work` in the receipt to trace planner intent IDs to earlier
 capability facts. A native verification flag means ARTEX accepted a reference.
@@ -219,8 +220,9 @@ Different evidence text alone cannot establish progress. Missing or partial
 node histories leave these totals unknown. Exchange IDs linked to findings
 count only that subset of traffic.
 
-The worker activity summary counts `get_finding_traffic` results, errors and
-the longest consecutive error sequence per intent. Counts from incomplete
+The activity summary separates worker and other native agent calls to
+`get_finding_traffic`. It counts results, errors and the longest consecutive
+worker error sequence per intent. Counts from incomplete
 histories are lower bounds. ARTEX 0.7.1 selects a binding detail when an
 empty string is present. To list the available evidence, it needs the
 optional ID omitted. For standalone ARTEX runs the local OMP gateway omits
