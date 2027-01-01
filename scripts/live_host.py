@@ -28,6 +28,10 @@ NETWORK = "vulnops-live-egress"
 BRIDGE = "vnlive0"
 PROJECT = "vulnops-live"
 PREFIX = "vulnops-artex-task-"
+# ARTEX 0.7.1 sandbox/validate.go and sandbox/docker.go. The runner uses
+# daemon-wide names even when the network has a per-operation prefix.
+RUNNER_TASK_ID = r"(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9_.-]{0,63}"
+RUNNER_NAME = re.compile(r"artex-(?:worker|egress)-" + RUNNER_TASK_ID)
 GATEWAY_KEYS = ("LIVE_LLM_BASE_URL", "LIVE_LLM_MODEL", "LIVE_LLM_API_KEY")
 SECRET_KEYS = ("ARTEX_ADMIN_PASSWORD", "ANTIFOX_ADMIN_PASSWORD", "ARTEX_PG_PASSWORD", "ANTIFOX_PG_PASSWORD", "ARTEX_RUNNER_TOKEN")
 
@@ -287,7 +291,7 @@ class Host:
         return values
 
     @contextmanager
-    def model_access(self):
+    def model_access(self, *, artex=False):
         # A partial explicit override must never silently use the operator's quota.
         if any(self.values.get(key, "").strip() for key in GATEWAY_KEYS):
             settings = gateway(self.values)
@@ -300,7 +304,7 @@ class Host:
         if not address:
             raise RuntimeError("live bridge has no IPv4 gateway")
         previous = self.values
-        with audit_gateway(ROOT, address) as local:
+        with audit_gateway(ROOT, address, artex=artex) as local:
             self.values = {**previous, **local}
             try:
                 yield local
@@ -396,7 +400,8 @@ class Host:
                 or not allow_workers and set(network["Containers"]) != {info["Id"]}):
             raise RuntimeError("unexpected live network attachment")
         extra = set(network["Containers"]) - {info["Id"]}
-        if extra and (engine != "artex" or not allow_workers or not extra <= set(self.worker_inventory()[0])):
+        if extra and (engine != "artex" or not allow_workers
+                      or not extra <= set(self.worker_inventory(bridge_only=True)[0])):
             raise RuntimeError("unknown container on the live bridge")
 
     def service_ids(self, name):
@@ -549,9 +554,9 @@ class Host:
                 raise InterruptedError("cancelled before live service launch")
             if self.verify_network().get("Containers"):
                 raise RuntimeError("live bridge already in use")
+            self.assert_no_foreign_workers(check_names=engine == "artex")
 
         before_launch()
-        self.assert_no_foreign_workers()
         self.firewall()
         self.active_engine = engine
         if engine == "strix":
@@ -615,26 +620,51 @@ class Host:
         guard = live_cleanup.pending(self.state)
         return PREFIX + guard["id"] + "-" if guard else PREFIX
 
-    def worker_inventory(self):
-        ids = command(["docker", "ps", "-aq", "--filter", "label=artex.managed_by=artex-runner"]).stdout.split()
+    def worker_inventory(self, *, bridge_only=False):
+        ids = command(["docker", "ps", "-aq", "--no-trunc", "--filter", "label=artex.managed_by=artex-runner"]).stdout.split()
         if not ids:
             return [], []
-        rows = json.loads(command(["docker", "inspect", *ids]).stdout)
+        rows = json.loads(command(["docker", "container", "inspect", *ids]).stdout)
+        if sorted(row["Id"] for row in rows) != sorted(ids):
+            raise RuntimeError("ARTEX container inventory changed during inspection")
         own, foreign = [], []
         prefix = self.worker_prefix()
-        roots = tuple(str(self.state / "artex/data" / directory) + "/" for directory in ("tasks", "egress-audit"))
+        roots = {"worker": ("tasks", "/workspace"), "egress-proxy": ("egress-audit", "/audit")}
         for row in rows:
             networks = row.get("NetworkSettings", {}).get("Networks", {})
-            mounts = row.get("Mounts", [])
-            ours = (any(name.startswith(prefix) for name in networks)
-                    and (prefix != PREFIX or any(str(m.get("Source", "")).startswith(roots) for m in mounts)))
+            labels = row.get("Config", {}).get("Labels") or {}
+            task = labels.get("artex.task", "")
+            component = labels.get("artex.component")
+            ours = False
+            if (labels.get("artex.managed_by") == "artex-runner" and component in roots
+                    and re.fullmatch(RUNNER_TASK_ID, task) and prefix + task in networks):
+                directory, destination = roots[component]
+                source = str(self.state / "artex/data" / directory / task)
+                ours = any(m.get("Source") == source and m.get("Destination") == destination
+                           for m in row.get("Mounts", []))
+                if bridge_only:
+                    # A worker is recoverable by the supervisor but may never
+                    # attach directly to egress. Only its proxy can do that.
+                    ours = (ours and component == "egress-proxy" and set(networks) == {prefix + task, NETWORK}
+                            and self.network_id and networks[NETWORK].get("NetworkID") == self.network_id)
             (own if ours else foreign).append(row["Id"])
         return own, foreign
 
-    def assert_no_foreign_workers(self):
-        _, foreign = self.worker_inventory()
+    def assert_no_foreign_workers(self, *, check_names=True):
+        own, foreign = self.worker_inventory()
         if foreign:
             raise RuntimeError("another ARTEX runner owns containers on this Docker daemon")
+        if not check_names:
+            return
+        # The pinned runner tries to remove these names before creating them.
+        # Include stopped and unlabelled containers for refusal only. Never
+        # pass IDs from this query to recovery, adoption or removal.
+        rows = command(["docker", "ps", "-a", "--no-trunc", "--filter", "name=artex-",
+                        "--format", "{{.ID}} {{.Names}}"]).stdout
+        for row in rows.splitlines():
+            identity, names = row.split(maxsplit=1)
+            if identity not in own and any(RUNNER_NAME.fullmatch(n.strip().removeprefix("/")) for n in names.split(",")):
+                raise RuntimeError("foreign container occupies an ARTEX worker or egress name")
 
     def remove_workers(self):
         own, _ = self.worker_inventory()

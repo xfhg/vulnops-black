@@ -13,6 +13,18 @@
       }
     },
     "nativeID": {"type": "string", "pattern": "^[1-9][0-9]*$"},
+    "count": {"type": "integer", "minimum": 0},
+    "artexTrafficLookups": {
+      "type": "object", "additionalProperties": false,
+      "required": ["attempts", "errors", "longest_error_run", "missing_fields", "sequence_gap"],
+      "properties": {
+        "attempts": {"type": ["integer", "null"], "minimum": 0},
+        "errors": {"type": ["integer", "null"], "minimum": 0},
+        "longest_error_run": {"type": ["integer", "null"], "minimum": 0},
+        "missing_fields": {"type": "boolean"},
+        "sequence_gap": {"type": "boolean"}
+      }
+    },
     "artexCalls": {
       "type": ["object", "null"], "additionalProperties": false,
       "required": ["worker", "other", "window_full"],
@@ -144,6 +156,7 @@
           "required": ["profile", "worker_prompt_version", "worker_prompt_sha256", "visible_skills", "api_security"],
           "properties": {
             "profile": {"const": "vulnops-unattended-v1"},
+            "planner_guidance": {"enum": ["baseline", "capabilities", "coordination", "combined"]},
             "worker_prompt_version": {"type": "integer", "minimum": 1},
             "worker_prompt_sha256": {"$ref": "#/$defs/hash"},
             "visible_skills": {"enum": [["api-recon"], ["api-recon", "api-security"]]},
@@ -172,17 +185,65 @@
             }}
           }
         },
+        "artex_work": {
+          "type": "object", "additionalProperties": false,
+          "required": ["task_id", "capabilities", "intents", "links", "blocked_work"],
+          "properties": {
+            "task_id": {"$ref": "#/$defs/nativeID"},
+            "capabilities": {
+              "type": "object", "additionalProperties": false,
+              "required": ["held", "required", "closed", "verified"],
+              "properties": {
+                "held": {"$ref": "#/$defs/count"}, "required": {"$ref": "#/$defs/count"},
+                "closed": {"$ref": "#/$defs/count"}, "verified": {"$ref": "#/$defs/count"}
+              }
+            },
+            "intents": {
+              "type": "object", "additionalProperties": false,
+              "required": ["planner", "with_gains", "with_consumes", "unresolved_references"],
+              "properties": {
+                "planner": {"$ref": "#/$defs/count"}, "with_gains": {"$ref": "#/$defs/count"},
+                "with_consumes": {"$ref": "#/$defs/count"}, "unresolved_references": {"$ref": "#/$defs/count"}
+              }
+            },
+            "links": {"type": "array", "maxItems": 4000, "items": {
+              "type": "object", "additionalProperties": false,
+              "required": ["intent_id", "capability_id", "relation", "status", "verified"],
+              "properties": {
+                "intent_id": {"$ref": "#/$defs/nativeID"},
+                "capability_id": {"$ref": "#/$defs/nativeID"},
+                "relation": {"enum": ["gains", "consumes"]},
+                "status": {"enum": ["held", "required", "closed"]},
+                "verified": {"type": "boolean"}
+              }
+            }},
+            "blocked_work": {
+              "type": ["object", "null"], "additionalProperties": false,
+              "required": ["repeated_facts", "linked_retries", "same_evidence", "changed_evidence",
+                           "unknown_evidence", "overlapping_pairs", "unclassified"],
+              "properties": {
+                "repeated_facts": {"$ref": "#/$defs/count"}, "linked_retries": {"$ref": "#/$defs/count"},
+                "same_evidence": {"$ref": "#/$defs/count"}, "changed_evidence": {"$ref": "#/$defs/count"},
+                "unknown_evidence": {"$ref": "#/$defs/count"}, "unclassified": {"$ref": "#/$defs/count"},
+                "overlapping_pairs": {"type": ["integer", "null"], "minimum": 0}
+              }
+            }
+          }
+        },
         "artex_activity": {
           "type": "object", "additionalProperties": false,
           "required": ["task_id", "windows", "peak_overlapping_workers"],
           "properties": {
             "task_id": {"$ref": "#/$defs/nativeID"},
             "peak_overlapping_workers": {"type": "integer", "minimum": 0},
+            "traffic_lookups": {"$ref": "#/$defs/artexTrafficLookups"},
+            "other_traffic_lookups": {"$ref": "#/$defs/artexTrafficLookups"},
             "windows": {"type": "array", "items": {
               "type": "object", "additionalProperties": false,
               "required": ["worker", "intent_id", "first_event", "last_event", "events"],
               "properties": {
                 "worker": {"type": "string", "pattern": "^work#[1-9][0-9]*$"},
+                "traffic_lookups": {"$ref": "#/$defs/artexTrafficLookups"},
                 "intent_id": {"$ref": "#/$defs/nativeID"},
                 "first_event": {"type": "string", "format": "date-time"},
                 "last_event": {"type": "string", "format": "date-time"},

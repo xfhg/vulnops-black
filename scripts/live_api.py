@@ -525,6 +525,26 @@ class Artex(Client):
                 "Do not schedule waits or repeat work for unavailable operator input. Revisit only on new evidence. "
                 "Continue independent work and let reporters finish. Close the assessment when reachable checks "
                 "are exhausted. Never call an untested check clean or a blocked effect proven."))
+            # Task-local hints for the native planner. No changes to worker tools,
+            # mutation leases, intercept rules, concurrency or model selection.
+            guidance = data.get("live_config", {}).get("artex_planner_guidance", "baseline")
+            if guidance in ("capabilities", "combined"):
+                goal["capabilities"] = (
+                    "Planner only: inspect in-scope client assets for routes and record their provenance. "
+                    "Treat client references as leads. Establish server effects with controls. Use record_capability "
+                    "for reusable prerequisites, naming the holder, verb, object and state. Mark required when "
+                    "needed, held with proving_ids or traffic_refs when demonstrated, closed with a reason only "
+                    "when unreachable. Link subsequent add_intent.consumes to those verified held IDs. "
+                    "Check actor, resource, session freshness and service boundaries at each step. A capability "
+                    "never grants permission or expands scope. Do not copy secrets into the graph.")
+            if guidance in ("coordination", "combined"):
+                goal["coordination"] = (
+                    "Planner only: check shared facts, active work, mutation leases and coverage before assignment. "
+                    "Keep independent checks parallel. Give each worker a distinct actor, action, resource or "
+                    "starting state. Reuse earlier evidence and avoid competing writes. Preserve separate "
+                    "controls and verification. For an exhausted prerequisite require a concrete new fact, "
+                    "link the earlier blocker as a source and identify what changed before retrying. "
+                    "A different worker or elapsed time alone is insufficient.")
             body["goal"] = json.dumps(goal, ensure_ascii=False, separators=(",", ":"))
         return body
 

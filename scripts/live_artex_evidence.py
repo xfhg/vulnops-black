@@ -1,5 +1,5 @@
 """Read-only ARTEX 0.7.1 diagnostics. No native record establishes independent proof."""
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import datetime, timezone
 import json
 import re
@@ -13,6 +13,7 @@ CALL_LIMIT = 200  # RecentSkillCalls silently resets larger requests to 50.
 PAGE_SIZE = 500
 OUTCOMES = {"reported", "no_issue_found", "ruled_out", "not_applicable", "needs_follow_up"}
 STATES = {"complete", "in_progress", "paused", "timeout", "budget", "aborted"}
+BLOCKER = re.compile(r"\[blocked-prerequisite:(account|role|approval|other)\]")
 # Worker labels are arbitrary text. Only publish known labels and their spellings.
 CLASSES = {
     "idor", "bola", "bfla", "authentication_bypass", "authorization_bypass",
@@ -136,15 +137,48 @@ def _blockers(client, tid):
         _owned(payload, tid)
         if payload.get("outcome") != "blocked":
             continue
-        marker = re.match(r"\[blocked-prerequisite:(account|role|approval|other)\]", payload["summary"])
+        marker = BLOCKER.match(payload["summary"])
         facts.append({"fact_id": identifier(row["id"]), "category": marker[1] if marker else "unspecified"})
     return {"task_id": tid, "facts": facts}
+
+
+def _traffic_result(counts, item):
+    """Count tool results. Never inspect tool arguments or error text."""
+    kind, tool = item.get("kind"), item.get("tool")
+    if not isinstance(kind, str) or not kind.strip():
+        counts["missing_fields"] = 1
+    elif kind != "tool_result":
+        return  # Model output and tool_use do not interrupt a sequence of results.
+    elif not isinstance(tool, str) or not tool.strip():
+        counts["missing_fields"] = 1
+    elif tool == "get_finding_traffic":
+        counts["attempts"] += 1
+        if item.get("is_error") is True:
+            counts["errors"] += 1
+            counts["run"] += 1
+            counts["longest_error_run"] = max(counts["longest_error_run"], counts["run"])
+            return
+        if item.get("is_error") is not False:
+            counts["missing_fields"] = 1
+    counts["run"] = 0  # Other results, successes and unknown events break the run.
+
+
+def _traffic_summary(groups, sequence_gap):
+    # In partial histories positive observations are lower bounds. Never turn
+    # an unobservable quantity into a clean zero.
+    missing = any(c["missing_fields"] for c in groups)
+    zero = None if missing or sequence_gap else 0
+    return {"attempts": sum(c["attempts"] for c in groups) or zero,
+            "errors": sum(c["errors"] for c in groups) or zero,
+            "longest_error_run": max((c["longest_error_run"] for c in groups), default=0) or zero,
+            "missing_fields": missing, "sequence_gap": sequence_gap}
 
 
 def _activity(client, tid):
     # Without an intent filter ActivityList returns this task only. Retain
     # worker event windows, never summaries, tool inputs or model messages.
-    cursor, windows = 0, {}
+    cursor, windows, lookups, gaps = 0, {}, defaultdict(Counter), 0
+    other = defaultdict(Counter)
     for _ in range(20):
         page = client.request("GET", f"/api/exploration/activity?task={tid}&since={cursor}&limit={PAGE_SIZE}")
         _owned(page, tid)
@@ -155,10 +189,22 @@ def _activity(client, tid):
             _owned(item, tid)
             if type(item["seq"]) is not int or item["seq"] <= cursor:
                 raise ValueError("invalid ARTEX activity sequence")
+            # seq is a shared BIGSERIAL, not a per-task row number. A gap
+            # need not mean a lost page, but cannot prove consecutive errors.
+            if cursor and item["seq"] != cursor + 1:
+                gaps += 1
             cursor = item["seq"]
-            if not re.fullmatch(r"work#[1-9][0-9]*", item["worker"]):
+            worker = re.fullmatch(r"work#[1-9][0-9]*", item["worker"])
+            # The planner and reporting agents can perform the same lookup.
+            # Keep their arbitrary labels in memory only, outside worker windows.
+            key = item["worker"], identifier(item["intent_id"]) if worker else str(item.get("intent_id", ""))
+            counts = (lookups if worker else other)[key]
+            if counts["gaps"] != gaps:
+                counts["run"] = 0
+                counts["gaps"] = gaps
+            _traffic_result(counts, item)
+            if not worker:
                 continue
-            key = item["worker"], identifier(item["intent_id"])
             when = datetime.fromisoformat(item["ts"])
             if when.tzinfo is None:
                 raise ValueError("missing ARTEX time zone")
@@ -184,7 +230,155 @@ def _activity(client, tid):
         if active[worker] == 0:
             del active[worker]
         peak = max(peak, len(active))
-    return {"task_id": tid, "windows": list(windows.values()), "peak_overlapping_workers": peak}
+    for key, window in windows.items():
+        window["traffic_lookups"] = _traffic_summary([lookups[key]], bool(gaps))
+    return {"task_id": tid, "windows": list(windows.values()), "peak_overlapping_workers": peak,
+            "other_traffic_lookups": _traffic_summary(other.values(), bool(gaps)),
+            "traffic_lookups": _traffic_summary(lookups.values(), bool(gaps))}
+
+
+def _nodes(client, tid):
+    """The paged node board excludes inherited rows. The graph endpoint does not."""
+    nodes, edges, total = {}, set(), None
+    for number in range(1, 11):
+        page = client.request("GET", f"/api/exploration/nodes?task={tid}&kind=fact,intent&page={number}&size=200")
+        _owned(page, tid)
+        if total is None:
+            total = page["total"]
+        if (any(type(page[k]) is not int for k in ("total", "page", "size"))
+                or not 0 <= total <= 2000 or page["total"] != total
+                or page["page"] != number or page["size"] != 200
+                or not isinstance(page["items"], list) or not isinstance(page["edges"], list)
+                or len(page["items"]) != min(200, total - len(nodes))):
+            raise ValueError("incomplete ARTEX node history")
+        for item in page["items"]:
+            _owned(item, tid)
+            node = identifier(item["id"])
+            if (node in nodes or item["type"] not in ("intent", "fact")
+                    or not isinstance(item["origin"], str) or not isinstance(item["state"], str)):
+                raise ValueError("invalid ARTEX node")
+            payload = json.loads(item["payload"])
+            _owned(payload, tid)
+            nodes[node] = (item["type"], item["state"], item["origin"], payload)
+        for edge in page["edges"]:
+            _owned(edge, tid)
+            if edge["rel"] in ("yields", "derived_from"):
+                edges.add((identifier(edge["src"]), edge["rel"], identifier(edge["dst"])))
+        if len(nodes) == total:
+            return nodes, edges
+    raise ValueError("ARTEX node history exceeds collection budget")
+
+
+def _capabilities(nodes):
+    """Native verified means ARTEX accepted a reference. It is not independent proof."""
+    records, links = {}, []
+    counts = dict.fromkeys(("held", "required", "closed", "verified"), 0)
+    intents = dict.fromkeys(("planner", "with_gains", "with_consumes", "unresolved_references"), 0)
+    for node, (kind, state, origin, payload) in nodes.items():
+        if (kind, state, origin, payload.get("subtype")) != ("fact", "confirmed", "planner", "capability"):
+            continue
+        status, verified = payload["status"], payload["verified"]
+        proofs, traffic = payload.get("proving_ids", []), payload.get("traffic_refs", [])
+        if (status not in ("held", "required", "closed")
+                or not isinstance(proofs, list) or not isinstance(traffic, list)
+                or verified is not (status == "held" and bool(proofs or traffic))):
+            raise ValueError("invalid ARTEX capability")
+        counts[status] += 1
+        counts["verified"] += int(verified)
+        records[node] = (status, verified)
+    for node, (kind, _, origin, payload) in nodes.items():
+        if kind != "intent" or origin != "planner":
+            continue
+        intents["planner"] += 1
+        for relation in ("gains", "consumes"):
+            refs = payload.get(relation, [])
+            if not isinstance(refs, list):
+                raise ValueError("invalid ARTEX intent dependencies")
+            intents["with_" + relation] += int(bool(refs))
+            seen = set()
+            for ref in refs:
+                # ARTEX also accepts free-form {verb, object} descriptions.
+                # Only a prior local fact ID establishes an explicit link.
+                key = str(ref).strip() if type(ref) in (str, int) else None
+                if key is None or key not in records or int(key) >= int(node):
+                    intents["unresolved_references"] += 1
+                    continue
+                if key in seen:
+                    continue
+                seen.add(key)
+                status, verified = records[key]
+                links.append({"intent_id": node, "capability_id": key, "relation": relation,
+                              "status": status, "verified": verified})
+                if len(links) > 4000:
+                    raise ValueError("ARTEX dependency history exceeds collection budget")
+    return {"capabilities": counts, "intents": intents, "links": links}
+
+
+def _blocked_work(nodes, edges, blockers, activity):
+    """Compare exact worker reports in memory. Publish only aggregate counts."""
+    if blockers is None:
+        return None
+    producers, parents = defaultdict(set), defaultdict(set)
+    for src, relation, dst in edges:
+        if relation == "yields" and src in nodes and nodes[src][0] == "intent":
+            producers[dst].add(src)
+        elif relation == "derived_from":
+            parents[dst].add(src)
+    blocked = {node: (origin, payload) for node, (kind, state, origin, payload) in nodes.items()
+               if kind == "fact" and state == "confirmed" and re.fullmatch(r"work#[1-9][0-9]*", origin)
+               and payload.get("outcome") == "blocked"}
+    if set(blocked) != {f["fact_id"] for f in blockers["facts"]}:
+        return None  # The two snapshots disagree.
+    windows = {(w["worker"], w["intent_id"]): (w["first_event"], w["last_event"])
+               for w in activity["windows"]} if activity else {}
+    counts = dict.fromkeys(("repeated_facts", "linked_retries", "same_evidence", "changed_evidence",
+                            "unknown_evidence", "unclassified"), 0)
+    seen, pairs, missing_window = defaultdict(dict), set(), False
+    for fact in sorted(blocked, key=int):
+        worker, payload = blocked[fact]
+        if not all(isinstance(payload.get(k, ""), str) for k in ("summary", "evidence", "revisit_condition", "test_dimension")):
+            return None
+        summary = payload["summary"].strip()
+        revisit = payload.get("revisit_condition", "").strip()
+        if (not BLOCKER.sub("", summary, count=1).strip() or not revisit or len(producers[fact]) != 1
+                or int(next(iter(producers[fact]))) >= int(fact)):
+            counts["unclassified"] += 1
+            continue
+        intent, = producers[fact]
+        assets = nodes[intent][3].get("asset_ids", [])
+        if not isinstance(assets, list):
+            return None
+        group = (summary, revisit, payload.get("test_dimension", ""), tuple(sorted(map(identifier, assets))))
+        previous = seen[group]
+        counts["repeated_facts"] += int(bool(previous))
+        # A second fact alone is not a retry. Require a later intent explicitly
+        # derived from the previous blocker and count that new intent once.
+        prior = parents[intent].intersection(previous)
+        if prior and not any(i == intent for _, i in previous.values()):
+            old = max(prior, key=int)
+            if int(old) < int(intent) < int(fact):
+                counts["linked_retries"] += 1
+                before, after = (blocked[k][1].get("evidence", "").strip() for k in (old, fact))
+                if not before or not after:
+                    counts["unknown_evidence"] += 1
+                else:
+                    counts["same_evidence" if before == after else "changed_evidence"] += 1
+        for other, prior_intent in previous.values():
+            if other == worker or prior_intent == intent:
+                continue
+            left, right = windows.get((worker, intent)), windows.get((other, prior_intent))
+            if left is None or right is None:
+                missing_window = True
+            elif max(left[0], right[0]) < min(left[1], right[1]):
+                pairs.add(tuple(sorted((intent, prior_intent))))
+        previous[fact] = (worker, intent)
+    return {**counts, "overlapping_pairs": None if missing_window or activity is None else len(pairs)}
+
+
+def _work(client, tid, evidence):
+    nodes, edges = _nodes(client, tid)
+    repeats = _sample(_blocked_work, nodes, edges, evidence.get("artex_blockers"), evidence.get("artex_activity"))
+    return {"task_id": tid, **_capabilities(nodes), "blocked_work": repeats}
 
 
 def _sample(read, *args):
@@ -206,4 +400,7 @@ def collect_artex_evidence(client, task_id):
         sample = _sample(read, client, tid)
         if sample is not None:
             evidence[key] = sample
+    work = _sample(_work, client, tid, evidence)
+    if work is not None:
+        evidence["artex_work"] = work
     return evidence

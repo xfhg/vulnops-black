@@ -18,7 +18,7 @@ from live_host import STATE
 from live_replay import helper_bytes, scope_hash
 from live_assignments import aggregate, history
 from live_coverage import check_session_evidence
-from live_risk import check_assessment, reporting, report_lines
+from live_risk import check_assessment, replay_conflicts, reporting, report_lines
 from live_supervisor import private_records, check_receipt
 from live_api import require_identity, owned_task
 
@@ -99,6 +99,8 @@ def check_replays(data, bundle, ids, outcome, scripts, response_urls):
             observed.update(result["response_urls"])
             decisive.append(rid)
     if outcome != "unresolved":
+        if any(set(ids).intersection(group) for group in replay_conflicts(bundle["replays"])):
+            raise ValueError("conflicting independent outcomes under matching conditions, keep the result unresolved")
         if not decisive or not urls or not set(urls) <= observed:
             raise ValueError("a decisive engine finding needs a successful independent replay of every claimed response")
         if data.get("scope") and not all(url_allowed(data["scope"], url) for url in urls):
@@ -248,6 +250,8 @@ def discovery_reviews(data, results, bundle):
         row["response_urls"] = list(dict.fromkeys(public_url(url) for url in row["response_urls"]))
         decisive = check_result(data, row, bundle, row["replays"])
         if row["outcome"] != "unresolved":
+            if decisive != row["replays"]:
+                raise ValueError("decisive discovery cannot mix unrelated or inconclusive replay receipts")
             for rid in decisive:
                 discovery_event(data, row, bundle["replays"][rid])
         if used.intersection(row["replays"]):

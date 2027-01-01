@@ -111,6 +111,31 @@ class Coverage(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "independent"):
             self.ledger([dict(self.row, replay=rid, status="demonstrated")])
 
+    def test_conflicting_witness_cannot_be_dropped_or_promoted(self):
+        from live_risk import replay_conflicts, reporting, report_lines
+        self.ledger([self.row])
+        first = self.run_probe(self.row)
+        other = self.run_probe(self.row, "contradicted")
+        for rid, status in ((first, "demonstrated"), (other, "tested_without_reproduction")):
+            with self.assertRaisesRegex(ValueError, "conflicting independent"):
+                self.ledger([dict(self.row, replay=rid, status=status)])
+        bundle = load_records(self.data, self.host.state)
+        review = reporting(self.data, bundle, [])
+        self.assertEqual(review["replay_conflicts"], [sorted([first, other])])
+        self.assertIn("Conflicting independent", "\n".join(report_lines(review, str)))
+        # A fresh session is expected. A changed initial state, role or service
+        # is a separate control, even on the same scenario.
+        event = bundle["replays"][other]["witness"]
+        event["session"] = event["identity"]["session"] = "new-visit"
+        self.assertTrue(replay_conflicts(bundle["replays"]))
+        for key in ("actor", "authority", "state", "method", "url", "event", "control", "assignment"):
+            before = event[key]
+            event[key] = "changed"
+            self.assertFalse(replay_conflicts(bundle["replays"]))
+            event[key] = before
+        bundle["replays"][other]["exit_code"] = 1
+        self.assertFalse(replay_conflicts(bundle["replays"]))
+
     def test_browser_and_session_evidence(self):
         row = dict(self.row, method="browser")
         self.ledger([row])

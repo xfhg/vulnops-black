@@ -67,6 +67,8 @@ class Orders:
             return {"calls": self.security}
         if path == f"/api/exploration/nodes?task={self.tid}&kind=fact&state=confirmed&q=blocked&page=1&size=200":
             return self.facts
+        if path == f"/api/exploration/nodes?task={self.tid}&kind=fact,intent&page=1&size=200":
+            return {"items": [], "total": 0, "page": 1, "size": 200, "edges": []}
         prefix = f"/api/exploration/activity?task={self.tid}&since="
         if path.startswith(prefix) and path.endswith("&limit=500"):
             since = int(path[len(prefix):].split("&")[0])
@@ -198,9 +200,10 @@ class ArtexEvidence(unittest.TestCase):
         receipt = dict(engine="artex", task_id="1", run=RUNS["1"],
                        **collect_artex_evidence(Orders("1"), "1"))
         self.assertIn("artex_ledger", receipt)
-        source.request.side_effect = [TimeoutError(PRIVATE), {}, None, APIError(PRIVATE), {"items": []}]
+        source.request.side_effect = [TimeoutError(PRIVATE), {}, None, APIError(PRIVATE), {"items": []}, APIError(PRIVATE)]
         self.assertEqual(collect_owned(source, receipt), source.collect.return_value)
         self.assertNotIn("artex_ledger", receipt)
+        self.assertNotIn("artex_work", receipt)
         self.assertIsNone(receipt["artex_skills"]["api-recon"])
         self.assertNotIn(PRIVATE, json.dumps(receipt))
         source.request.side_effect = TaskMismatch("ownership changed")
