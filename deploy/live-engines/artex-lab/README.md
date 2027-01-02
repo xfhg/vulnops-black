@@ -1,5 +1,10 @@
 # ARTEX discovery comparison
 
+See the [harder two-application benchmark](challenge/README.md),
+[matched Open Lab results](challenge/RESULTS.md) and
+[26-minute investigation](challenge/history.md). Keep this seven-effect suite
+for regression checks.
+
 The [eight Open Lab runs](RESULTS.md) support keeping the baseline planner.
 The results include independent controls, outstanding work and trial limits.
 
