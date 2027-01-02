@@ -1,0 +1,13 @@
+diff --git a/schemas/v2/live-engine.schema.json b/schemas/v2/live-engine.schema.json
+index 0ec0f9b..b434550 100644
+--- a/schemas/v2/live-engine.schema.json
++++ b/schemas/v2/live-engine.schema.json
+@@ -155,7 +155,7 @@
+           "type": "object", "additionalProperties": false,
+           "required": ["profile", "worker_prompt_version", "worker_prompt_sha256", "visible_skills", "api_security"],
+           "properties": {
+-            "profile": {"const": "vulnops-unattended-v1"},
++            "profile": {"enum": ["vulnops-unattended-v1", "artex-installed-v1"]},
+             "planner_guidance": {"enum": ["baseline", "capabilities", "coordination", "combined"]},
+             "worker_prompt_version": {"type": "integer", "minimum": 1},
+             "worker_prompt_sha256": {"$ref": "#/$defs/hash"},
